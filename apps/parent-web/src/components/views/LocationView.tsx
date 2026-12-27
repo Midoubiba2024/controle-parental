@@ -1,21 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, requestLocate, readLocateCommand, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
-  geofenceColor, activeSos, type LocateCommand } from "../../lib/location";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
+  geofenceColor, activeSos } from "../../lib/location";
 import { GEOFENCE_TYPE_LABEL } from "../../lib/location";
-import { commandView, isOpenCommand, isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
+import { isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
 import { fmtAgo, fmtDateTime, fmtDuration, localDayKey } from "../../lib/format";
 import { Crosshair, DoorOpen, House, Map as MapIcon, MapPin, Radio, ShieldCheck, Siren } from "lucide-react";
 import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { useI18n, Trans } from "../../i18n";
-import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
+import { MapCanvas, type MapCircle, type MapFocus, type MapMarker } from "../map/MapCanvas";
 import { PositionSharingCard } from "../map/PositionSharingCard";
+import { PeriodPicker } from "../map/PeriodPicker";
+import { TrackSteps, stepPoints, useStepTexts } from "../map/TrackSteps";
+import { LocateStatus } from "../map/LocateStatus";
 import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { localDayPeriod, useEraseSelection } from "../../lib/historyErase";
 import { useErased } from "../../lib/pageActions";
 import { dayStillThere } from "../../lib/pageLogic";
+import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
+import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
+import {
+  byDevice, dayKeyOf, dayStart, gapThresholdMs, locateAnswer, retentionGap, runsOf, stepsOf, zoneRefs,
+  type DayInfo, type Period, type Step,
+} from "../../lib/trajets";
 
 /* =============================================================================
    LOT 3 — Vue « Localisation » : carte (Leaflet + OpenStreetMap), dernière
@@ -23,21 +32,44 @@ import { dayStillThere } from "../../lib/pageLogic";
    TRANSPARENCE : positions de NOTRE app uniquement, jamais occultes, visibles de
    l'enfant. Le partage dépend du réglage (mode) piloté par le parent (plus bas
    sur cette page) et affiché à l'enfant dans « mes données ».
+
+   Trajets par période (observation n° 15 du 27/12/2026) : un jour, une semaine,
+   un mois ou deux dates, lus par location_track (migration 0109). Arrêts, trajets
+   et trous sont calculés ici (lib/trajets.ts). Un serveur qui n'a pas encore ces
+   fonctions : la page marche comme avant (« Récent » et les jours des 1 000
+   dernières positions), sans message d'erreur.
    ============================================================================= */
 
-// Suivi d'une demande de position (S6) : relue toutes les 5 s jusqu'à un statut
-// final ou la date limite. Horloge du bandeau SOS : 15 s.
-const LOCATE_POLL_MS = 5_000;
+// Horloge du bandeau SOS : 15 s.
 const SOS_TICK_MS = 15_000;
-
-interface TrackedLocate { childId: string; cmd: LocateCommand; fetchedAt: number }
+// Position reçue mais pas encore lue (le téléphone répond, puis l'envoie) : relue toutes les 3 s, 5 fois.
+const ANSWER_RETRY_MS = 3_000;
+const ANSWER_RETRIES = 5;
+// Au-delà, on ne dessine plus une pastille par position : le trait, les arrêts et les positions demandées suffisent.
+const MAX_DOTS = 400;
+// Jours listés d'emblée dans « Historique des positions » ; le reste à la demande.
+const FIRST_DAYS = 14;
 
 export function LocationView({ familyId, child }: { familyId: string; child: Child }) {
   const { t, fmt, locale } = useI18n();
   const loc = useLocation(familyId, child.id);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const days = useLocationDays(child.id);
+  const texts = useStepTexts();
+  // Serveur d'avant la migration 0109 : jour choisi parmi ceux des positions chargées.
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  // Période choisie, pour CET enfant (jamais reportée sur un autre).
+  const [choice, setChoice] = useState<{ childId: string; period: Period | null }>({ childId: child.id, period: null });
+  const [trackVersion, setTrackVersion] = useState(0);
+  const [focus, setFocus] = useState<(MapFocus & { step: Step | null }) | null>(null);
+  const mapBox = useRef<HTMLDivElement | null>(null);
+
+  const wanted = days.state === "ok" && choice.childId === child.id ? choice.period : null;
+  const track = useLocationTrack(child.id, wanted, trackVersion);
+  // Les deux fonctions arrivent ensemble ; si la seconde manque quand même, comme un serveur d'avant.
+  const byPeriod = days.state === "ok" && !track.absent;
+  const period = byPeriod ? wanted : null;
+  const today = dayKeyOf(new Date());
+  const choosePeriod = (p: Period | null) => { setChoice({ childId: child.id, period: p }); setFocus(null); };
 
   const last = loc.fixes[0] ?? null;
   const sos = activeSos(loc.sos);
@@ -45,40 +77,39 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   useClockTick(SOS_TICK_MS, sos != null);
   const sosPos = sos ? sosPositionState(sos, loc.fixes, Date.now()) : null;
 
-  // --- Demande de position suivie jusqu'au compte rendu du téléphone (S6) ------
-  const [locate, setLocate] = useState<TrackedLocate | null>(null);
-  const [locateTick, setLocateTick] = useState(0);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  // Une demande suivie n'est jamais affichée sous le prénom d'un autre enfant.
-  const tracked = locate && locate.childId === child.id ? locate : null;
-  const locateView = tracked ? commandView(tracked.cmd, Date.now(), tracked.fetchedAt) : null;
-  const locateOpen = locateView != null && isOpenCommand(locateView.status);
-  useEffect(() => {
-    if (!tracked || !locateOpen) return;
-    const id = window.setTimeout(() => {
-      // Page cachée : on attend (nouvel essai 5 s plus tard).
-      if (document.visibilityState !== "visible") { setLocateTick((n) => n + 1); return; }
-      const startedAt = Date.now();
-      void readLocateCommand(tracked.cmd.id).then((row) => {
-        if (!mounted.current) return;
-        if (row) setLocate((cur) => (cur && cur.cmd.id === row.id ? { ...cur, cmd: row, fetchedAt: startedAt } : cur));
-        setLocateTick((n) => n + 1);
-      });
-    }, LOCATE_POLL_MS);
-    return () => window.clearTimeout(id);
-  }, [tracked, locateOpen, locateTick]);
-  // Position envoyée : on relit les positions (au cas où le canal Realtime l'a manquée).
-  const locateStatus = locateView?.status ?? null;
-  const refreshLoc = loc.refresh;
-  useEffect(() => {
-    if (locateStatus === "acked") void refreshLoc();
-  }, [locateStatus, refreshLoc]);
+  // Appareil ACTIF le plus récent (un ancien appareil non retiré ne doit pas
+  // capter « Localiser maintenant »).
+  const device = latestActiveDevice(loc.devices) ?? loc.devices[0] ?? null;
   // Partage coupé (réglage du parent) : le téléphone répondrait « partage désactivé ».
   const availability = locateAvailability(loc.settings);
+  const zones = useMemo(() => zoneRefs(loc.geofences), [loc.geofences]);
 
-  // Jours disponibles (trajets), du plus récent au plus ancien.
-  const days = useMemo(() => {
+  // --- Demande de position suivie jusqu'au compte rendu du téléphone (S6), puis sa réponse en clair ---
+  const locate = useLocateRequest(familyId, child.id, device?.id ?? null, availability === "ok");
+  const locateStatus = locate.view?.status ?? null;
+  const answerFix = locate.requestedAt ? locateAnswer(loc.fixes, locate.requestedAt) : null;
+  const answerId = answerFix?.id ?? null;
+  const refreshLoc = loc.refresh;
+  // Position envoyée : on relit les positions (au cas où le canal Realtime l'a manquée).
+  useEffect(() => {
+    if (locateStatus !== "acked" || answerId) return;
+    void refreshLoc();
+    let n = 0;
+    const id = window.setInterval(() => { n += 1; void refreshLoc(); if (n >= ANSWER_RETRIES) window.clearInterval(id); }, ANSWER_RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [locateStatus, answerId, refreshLoc]);
+  // La position demandée est arrivée : retour à « Récent », et la carte se place dessus.
+  useEffect(() => {
+    if (!answerFix) return;
+    setChoice({ childId: child.id, period: null });
+    setSelectedDay(null);
+    setFocus({ key: `answer-${answerFix.id}`, points: [{ lat: answerFix.latitude, lng: answerFix.longitude }], step: null });
+  }, [answerId]);
+  const answer = answerFix ? locateSentence(child.display_name, answerFix, zones) : null;
+  const coarse = answerFix != null && (answerFix.accuracy_m ?? 0) > COARSE_ACCURACY_M && loc.settings?.high_accuracy !== true;
+
+  // Jours des positions chargées (les 1 000 dernières), du plus récent au plus ancien : serveur d'avant.
+  const loadedDays = useMemo(() => {
     const m = new Map<string, number>();
     for (const f of loc.fixes) {
       const k = localDayKey(f.captured_at);
@@ -86,10 +117,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     }
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [loc.fixes]);
-  const dayKeys = useMemo(() => days.map(([d]) => d), [days]);
+  const loadedDayKeys = useMemo(() => loadedDays.map(([d]) => d), [loadedDays]);
   // Jour effacé : retour à « Récent » pour de bon (il ne se rouvre pas tout seul si une position arrive).
-  const chosenDay = dayStillThere(selectedDay, dayKeys);
+  const chosenDay = dayStillThere(selectedDay, loadedDayKeys);
   if (chosenDay !== selectedDay) setSelectedDay(chosenDay);
+  const dayChips = days.state === "absent" || (days.state === "ok" && !byPeriod);
 
   // Relevés du jour sélectionné (sinon les 60 plus récents, tous confondus).
   const shown: LocationFix[] = useMemo(() => {
@@ -100,6 +132,23 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     return loc.fixes.slice(0, 60).slice().reverse();
   }, [loc.fixes, selectedDay]);
 
+  // --- Période : arrêts, trajets et trous de chaque appareil --------------------------------
+  const cadence = loc.settings?.mode === "periodic" ? loc.settings.periodic_interval_sec : null;
+  const periodView = useMemo(() => {
+    if (!period || !track.track) return null;
+    const gapMs = gapThresholdMs(track.track.stepSec, cadence);
+    const groups = byDevice(track.track).map((g) => ({
+      device: g.device, points: g.points, steps: stepsOf(g.points, { gapMs, zones }), runs: runsOf(g.points, gapMs),
+    }));
+    const steps = groups.flatMap((g) => g.steps);
+    return {
+      groups, total: track.track.points.length, stepSec: track.track.stepSec, truncated: track.track.truncated,
+      stops: steps.filter((s) => s.kind === "stop").length, moves: steps.filter((s) => s.kind === "move").length,
+    };
+  }, [period, track.track, cadence, zones]);
+  const retention = loc.settings?.retention_days ?? 30;
+  const notKept = period ? retentionGap(period, retention, today) : null;
+
   const circles: MapCircle[] = useMemo(() => loc.geofences.filter((g) => g.enabled).map((g) => ({
     id: g.id, lat: g.center_lat, lng: g.center_lng, radiusM: g.radius_m,
     color: geofenceColor(g.type),
@@ -108,56 +157,99 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
 
   const markers: MapMarker[] = useMemo(() => {
     const out: MapMarker[] = [];
-    // Trace : points intermédiaires en pastilles discrètes.
-    shown.forEach((f, i) => {
-      const isLastOfTrace = i === shown.length - 1;
-      if (isLastOfTrace) return; // le dernier est rendu comme « position »
-      out.push({
-        id: f.id, lat: f.latitude, lng: f.longitude, color: "var(--series-1)",
-        kind: "dot", label: t("views.location.map.traceDotLabel", { date: fmtDateTime(f.captured_at), accuracy: Math.round(f.accuracy_m ?? 0) }),
+    const spot = (date: string, accuracy: number | null) => ({ date: fmtDateTime(date), accuracy: Math.round(accuracy ?? 0) });
+    if (period) {
+      for (const g of periodView?.groups ?? []) {
+        const dots = periodView!.total <= MAX_DOTS;
+        g.points.forEach((p, i) => {
+          const id = `p-${p.dev}-${p.ms}`;
+          if (i === g.points.length - 1) {
+            // Dernière position de la période, pour cet appareil.
+            out.push({ id, lat: p.lat, lng: p.lng, color: p.src === "sos" ? "var(--danger)" : "var(--primary)",
+              kind: p.src === "sos" ? "sos" : "position",
+              label: t(p.src === "sos" ? "views.location.map.sosPositionLabel" : "views.location.map.positionLabel", spot(p.at, p.acc)) });
+          } else if (p.src === "sos") {
+            out.push({ id, lat: p.lat, lng: p.lng, color: "var(--danger)", kind: "dot", label: t("views.location.map.sosPositionLabel", spot(p.at, p.acc)) });
+          } else if (p.src === "on_demand") {
+            out.push({ id, lat: p.lat, lng: p.lng, color: "var(--series-3)", kind: "dot", label: t("views.location.map.requestedDotLabel", spot(p.at, p.acc)) });
+          } else if (dots) {
+            out.push({ id, lat: p.lat, lng: p.lng, color: "var(--series-1)", kind: "dot", label: t("views.location.map.traceDotLabel", spot(p.at, p.acc)) });
+          }
+        });
+        for (const s of g.steps) {
+          if (s.kind === "stop") out.push({ id: s.key, lat: s.lat, lng: s.lng, color: "var(--series-5)", kind: "stop", label: texts.label(s) });
+        }
+      }
+    } else {
+      // Trace : points intermédiaires en pastilles discrètes.
+      shown.forEach((f, i) => {
+        const isLastOfTrace = i === shown.length - 1;
+        if (isLastOfTrace) return; // le dernier est rendu comme « position »
+        out.push({
+          id: f.id, lat: f.latitude, lng: f.longitude, color: "var(--series-1)",
+          kind: "dot", label: t("views.location.map.traceDotLabel", spot(f.captured_at, f.accuracy_m)),
+        });
       });
-    });
-    // Dernière position connue (du trajet affiché, ou globale). Marquée « SOS »
-    // seulement si c'est vraiment une position diffusée pendant ce SOS.
-    const head = selectedDay ? shown[shown.length - 1] : last;
-    if (head) {
-      const headIsSos = sos != null && isSosFixOf(sos, head);
-      out.push({
-        id: `pos-${head.id}`, lat: head.latitude, lng: head.longitude,
-        color: headIsSos ? "var(--danger)" : "var(--primary)",
-        kind: headIsSos ? "sos" : "position",
-        label: t(headIsSos ? "views.location.map.sosPositionLabel" : "views.location.map.positionLabel",
-          { date: fmtDateTime(head.captured_at), accuracy: Math.round(head.accuracy_m ?? 0) }),
-      });
+      // Dernière position connue (du trajet affiché, ou globale). Marquée « SOS »
+      // seulement si c'est vraiment une position diffusée pendant ce SOS.
+      const head = selectedDay ? shown[shown.length - 1] : last;
+      if (head) {
+        const headIsSos = sos != null && isSosFixOf(sos, head);
+        out.push({
+          id: `pos-${head.id}`, lat: head.latitude, lng: head.longitude,
+          color: headIsSos ? "var(--danger)" : "var(--primary)",
+          kind: headIsSos ? "sos" : "position",
+          label: t(headIsSos ? "views.location.map.sosPositionLabel" : "views.location.map.positionLabel", spot(head.captured_at, head.accuracy_m)),
+        });
+      }
+    }
+    // Lieu désigné dans la liste (ou position demandée qui vient d'arriver) : un anneau autour.
+    if (focus && focus.points.length === 1) {
+      out.push({ id: `focus-${focus.key}`, lat: focus.points[0].lat, lng: focus.points[0].lng, color: "var(--primary)", kind: "focus",
+        label: focus.step ? texts.label(focus.step) : answer ?? "" });
     }
     return out;
-  }, [shown, last, selectedDay, sos, locale]);
+  }, [shown, last, selectedDay, sos, locale, period, periodView, focus, answer]);
 
-  const path = useMemo(() => shown.map((f) => ({ lat: f.latitude, lng: f.longitude })), [shown]);
+  // Un trait par suite de positions : jamais par-dessus un trou, jamais d'un appareil à l'autre.
+  const paths = useMemo(() => (period
+    ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
+    : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))]), [period, periodView, shown]);
 
-  // Appareil ACTIF le plus récent (un ancien appareil non retiré ne doit pas
-  // capter « Localiser maintenant »).
-  const device = latestActiveDevice(loc.devices) ?? loc.devices[0] ?? null;
-
-  async function doLocate() {
-    if (!device || availability !== "ok") return;
-    setBusy(true); setMsg(null);
-    // Début de la requête : la ligne renvoyée est au moins aussi récente.
-    const startedAt = Date.now();
-    const { error, command } = await requestLocate(familyId, child.id, device.id);
-    setBusy(false);
-    if (error || !command) { setMsg(error); setLocate(null); return; }
-    setLocate({ childId: child.id, cmd: command, fetchedAt: startedAt });
-  }
+  const showStep = (step: Step) => {
+    setFocus((cur) => ({ key: `${step.key}#${cur ? cur.key.length : 0}`, points: stepPoints(step), step }));
+    // Petit écran : la carte est plus haut que la liste.
+    mapBox.current?.scrollIntoView({ block: "nearest" });
+  };
 
   // LOT 25 — effacement : positions par JOUR (période locale), entrées et sorties par ligne.
+  const [allDays, setAllDays] = useState(false);
+  // Tant que le serveur n'a pas répondu (ou s'il n'a pas la fonction) : les jours des positions chargées, comme avant.
+  const listed: DayInfo[] = useMemo(() => (days.state === "ok" ? days.days
+    : loadedDays.map(([day, count]) => ({ day, count, firstAt: null, lastAt: null }))),
+  [days.state, days.days, loadedDays]);
+  const listedShown = days.state === "ok" && !allDays ? listed.slice(0, FIRST_DAYS) : listed;
+  const dayKeys = useMemo(() => listedShown.map((d) => d.day), [listedShown]);
   const daySel = useEraseSelection(dayKeys);
   const eventsShown = loc.events.slice(0, 20);
   const zoneSel = useEraseSelection(eventsShown.map((e) => e.id));
-  const positions = useErased(loc.reload);
+  const reloadDays = days.reload;
+  const reloadLoc = loc.reload;
+  // Les jours et la période affichée sont relus : ce qui est effacé ne reste nulle part à l'écran.
+  const positions = useErased(useCallback(() => {
+    void reloadDays();
+    setTrackVersion((n) => n + 1);
+    return reloadLoc();
+  }, [reloadDays, reloadLoc]));
   const passages = useErased(loc.reload);
 
   if (loc.loading) return <ViewSkeleton compact />;
+
+  const hasHours = listed.some((d) => d.firstAt && d.lastAt);
+  const deviceName = (id: string | null) => {
+    const d = loc.devices.find((x) => x.id === id);
+    return d ? d.label ?? d.model ?? d.platform : t("views.location.steps.otherDevice");
+  };
 
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -220,10 +312,12 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
           <div className="row" style={{ gap: 8 }}>
             {loc.live && <span className="muted small"><span className="dot-live" />{t("views.location.map.realtime")}</span>}
-            <button disabled={busy || !device || availability !== "ok" || locateOpen} onClick={doLocate}
+            {/* Jamais « disabled » pendant sa propre demande : il garde sa place et le focus. */}
+            <button type="button" disabled={!device || availability !== "ok"} aria-busy={locate.busy}
+              onClick={() => void locate.request()}
               aria-describedby={availability !== "ok" ? "locate-off-hint" : undefined}
               title={!device ? t("views.location.map.noDevice") : ""}>
-              <MapPin {...ic} size={18} />{busy ? t("common.busy") : t("views.location.map.requestCheckIn")}
+              <MapPin {...ic} size={18} />{t("views.location.map.requestCheckIn")}
             </button>
           </div>
         </div>
@@ -232,33 +326,83 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
             {t("views.location.locateSharingOff", { name: child.display_name })}
           </p>
         )}
-        {msg && <p className="msg error" style={{ marginTop: 0 }}>{msg}</p>}
-        {/* Suivi honnête de la demande : statut réel et, le cas échéant, la raison. */}
-        {locateView && (
-          <p className={`msg${locateView.tone === "warn" ? " error" : ""}`} role="status" style={{ marginTop: 0 }}>
-            <span className="badge">{t(`views.rules.instantControl.commandStatus.${locateView.status}`)}</span>{" "}
-            {locateView.reason
-              ? t(`views.rules.instantControl.result.${locateView.reason}`)
-              : locateView.status === "pending"
-                ? t("views.location.checkInRequested")
-                : t(`views.location.locateStatus.${locateView.status}`)}
-          </p>
-        )}
+        <LocateStatus locate={locate} answer={answer} />
+        {coarse && locateStatus === "acked" && <p className="card-sub" style={{ marginTop: 0 }}>{t("views.location.answer.coarse")}</p>}
 
-        {loc.fixes.length === 0 && circles.length === 0 ? (
+        {loc.fixes.length === 0 && circles.length === 0 && !period ? (
           <EmptyState icon={MapIcon} title={t("views.location.map.emptyTitle")}
             hint={t("views.location.map.emptyHint")} />
         ) : (
-          <div className="map-frame"><MapCanvas markers={markers} circles={circles} path={path} height={440} /></div>
+          <div className="map-frame" ref={mapBox}>
+            <MapCanvas markers={markers} circles={circles} paths={paths} focus={focus} height={440}
+              resetKey={`${child.id}|${period ? `${period.from}|${period.to}` : selectedDay ?? "recent"}`} />
+          </div>
         )}
 
-        {days.length > 0 && (
+        {byPeriod && (days.days.length > 0 || period) && (
+          <div style={{ marginTop: 14 }}>
+            <PeriodPicker period={period} today={today} onChange={choosePeriod} />
+            {!period && <p className="muted small" style={{ marginTop: 8, marginBottom: 0 }}>{t("views.location.period.recentHint")}</p>}
+          </div>
+        )}
+        {period && (
+          <div className="period-result" data-testid="period-result">
+            {track.error ? (
+              <p className="msg error" role="alert">
+                {t("views.location.period.failed", { error: track.error })}{" "}
+                <button type="button" className="link" onClick={track.retry}>{t("common.retry")}</button>
+              </p>
+            ) : !periodView ? (
+              <p className="muted small" role="status">{t("views.location.period.loading")}</p>
+            ) : (
+              <p className="muted small" role="status" aria-busy={track.loading}>
+                {periodView.total === 0 ? t("views.location.period.empty")
+                  : [t("views.location.period.summaryPoints", { count: periodView.total }),
+                    t("views.location.period.summaryStops", { count: periodView.stops }),
+                    t("views.location.period.summaryMoves", { count: periodView.moves })].join(" · ")}
+              </p>
+            )}
+            {notKept && (
+              <div className="note" data-testid="retention-note">
+                <div>
+                  <p style={{ margin: 0 }}>
+                    {t("views.location.period.retention", {
+                      count: retention, date: fmt.date(dayStart(notKept.firstKept), { day: "numeric", month: "long", year: "numeric" }),
+                    })}{" "}
+                    {t("views.location.period.retentionFuture")}
+                  </p>
+                  <button type="button" className="link" onClick={() => document.getElementById("location-retention")?.focus()}>
+                    {t("views.location.period.retentionButton")}
+                  </button>
+                </div>
+              </div>
+            )}
+            {periodView && periodView.stepSec > 0 && periodView.total > 0 && (
+              <p className="muted small">{t("views.location.period.thinned", { minutes: Math.round(periodView.stepSec / 60) })}</p>
+            )}
+            {periodView?.truncated && <p className="muted small">{t("views.location.period.truncated")}</p>}
+            {periodView && periodView.total > 0 && (
+              <>
+                <h3 className="trip-title">{t("views.location.steps.title")}</h3>
+                <p className="muted small" style={{ marginTop: 0 }}>{t("views.location.steps.hint")}</p>
+                {periodView.groups.map((g, n) => (
+                  <section key={g.device ?? n} aria-label={periodView.groups.length > 1 ? deviceName(g.device) : undefined}>
+                    {periodView.groups.length > 1 && <p className="trip-device">{deviceName(g.device)}</p>}
+                    <TrackSteps steps={g.steps} dayHeadings={period.from !== period.to} shownKey={focus?.step?.key ?? null} onShow={showStep} />
+                  </section>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+
+        {dayChips && loadedDays.length > 0 && (
           <>
             <div className="seg" style={{ marginTop: 14, flexWrap: "wrap" }}>
               <button type="button" className={selectedDay === null ? "on" : ""} aria-pressed={selectedDay === null} onClick={() => setSelectedDay(null)}>
                 {t("views.location.map.recent")}
               </button>
-              {days.slice(0, 7).map(([d, n]) => (
+              {loadedDays.slice(0, 7).map(([d, n]) => (
                 <button type="button" key={d} className={selectedDay === d ? "on" : ""} aria-pressed={selectedDay === d} onClick={() => setSelectedDay(d)}>
                   {t("views.location.map.dayChip", {
                     count: n, day: fmt.date(new Date(d + "T00:00:00"), { weekday: "short", day: "numeric", month: "short" }),
@@ -277,27 +421,38 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
 
       <PositionSharingCard child={child} loc={loc} />
 
-      {(days.length > 0 || positions.erased) && (
+      {(listed.length > 0 || positions.erased) && (
         <div className="card" id="positions-history" {...positions.page}>
           <h2>{t("erase.positionsTitle")} <span className="muted small" style={{ whiteSpace: "normal" }}>{t("erase.positionsSub")}</span></h2>
           <EraseBar kind="locations" familyId={familyId} child={child} sel={daySel} itemLabel="days"
             toScope={(ids) => ({ periods: ids.map(localDayPeriod) })} onErased={positions.onErased} />
-          {days.length > 0 && <div className="tbl-wrap"><table className="tbl compact">
+          {listed.length > 0 && <div className="tbl-wrap"><table className="tbl compact">
             <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
-              <th>{t("erase.colDay")}</th><th>{t("erase.colCount")}</th></tr></thead>
+              <th>{t("erase.colDay")}</th>{hasHours && <th>{t("erase.colHours")}</th>}<th>{t("erase.colCount")}</th></tr></thead>
             <tbody>
-              {days.map(([d, n]) => {
+              {listedShown.map(({ day: d, count: n, firstAt, lastAt }) => {
                 const label = fmt.date(new Date(d + "T00:00:00"), { weekday: "long", day: "numeric", month: "long" });
                 return (
                   <tr key={d}>
-                    <td className="col-check"><RowCheck sel={daySel} id={d} label={t("erase.dayRow", { day: label, count: n })} /></td>
+                    <td className="col-check"><RowCheck sel={daySel} id={d}
+                      label={n != null ? t("erase.dayRow", { day: label, count: n }) : label} /></td>
                     <td>{label}</td>
-                    <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colCount") })}>{n}</td>
+                    {hasHours && (
+                      <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colHours") })}>
+                        {firstAt && lastAt ? t("views.location.steps.span", { from: fmt.time(firstAt), to: fmt.time(lastAt) }) : t("common.none")}
+                      </td>
+                    )}
+                    <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colCount") })}>{n ?? t("common.none")}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table></div>}
+          {days.state === "ok" && listed.length > FIRST_DAYS && (
+            <button type="button" className="link" onClick={() => setAllDays((v) => !v)}>
+              {allDays ? t("common.showLess") : t("common.showMore", { count: listed.length - FIRST_DAYS })}
+            </button>
+          )}
         </div>
       )}
 
