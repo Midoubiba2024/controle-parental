@@ -5,7 +5,10 @@
        sites et noms d'applications Android, sans doublon ni ambiguïté, en phase
        avec la liste « réseaux sociaux » du téléphone ;
      * le tableau par jour de la page Applications (src/lib/socialVideoApps.ts) :
-       durée, ouvertures, dernière utilisation — rien d'autre.
+       durée, ouvertures, dernière utilisation — rien d'autre ;
+     * les liens vers les outils officiels (src/lib/officialTools.ts) : pages
+       publiques de Google, sans rien de la famille dedans ;
+     * les textes : l'encadré dit ce qui ne se voit pas, sans rien promettre.
    La vue du journal (socialVideoUsed, src/lib/filterJournal.ts) est vérifiée par
    scripts/check-filter.mjs, lancé avant chaque build.
    Données fictives.
@@ -284,4 +287,69 @@ test("tableau par jour : les relevés reçus ne sont pas modifiés", () => {
   const copie = JSON.parse(JSON.stringify(usage));
   socialVideoDays(usage, "2026-12-26", "2026-12-26");
   assert.deepEqual(usage, copie);
+});
+
+/* --------------------------- Outils officiels -------------------------------- */
+const outils = await charger("src/lib/officialTools.ts");
+
+test("outils officiels : des pages publiques de Google, en https, sans rien dans le lien", () => {
+  assert.ok(!/^\s*import\s/m.test(lire("src/lib/officialTools.ts")), "officialTools.ts ne doit rien importer");
+  const liens = Object.entries(outils.OFFICIAL_TOOLS);
+  assert.deepEqual(liens.map(([nom]) => nom).sort(), ["digitalWellbeingHelp", "familyLinkWellbeingHelp", "youtubeHistory", "youtubeParentHelp"]);
+  for (const [nom, lien] of liens) {
+    const url = new URL(lien);
+    assert.equal(url.protocol, "https:", nom);
+    assert.ok(["myactivity.google.com", "support.google.com"].includes(url.host), `${nom} : ${url.host} n'est pas une page officielle attendue`);
+    // Ni paramètre, ni ancre, ni identifiant : rien de la famille ne peut partir dans le lien.
+    assert.deepEqual([url.search, url.hash, url.username, url.password], ["", "", "", ""], nom);
+    assert.equal(url.href, lien, `${nom} : adresse à écrire sous sa forme exacte`);
+  }
+  assert.equal(new Set(liens.map(([, lien]) => lien)).size, liens.length, "deux liens identiques");
+});
+
+test("outils officiels : l'application parent n'y renvoie que par ces liens, dans un nouvel onglet, sans dire d'où l'on vient", () => {
+  const source = lire("src/components/SocialVideoHelp.tsx");
+  assert.ok(!/https?:\/\//.test(source), "aucune adresse en dur dans le composant : elles vivent dans officialTools.ts");
+  for (const nom of Object.keys(outils.OFFICIAL_TOOLS)) assert.ok(source.includes(`tool="${nom}"`), `lien « ${nom} » jamais proposé`);
+  const balises = source.match(/<a\s[^>]*>/g) ?? [];
+  assert.equal(balises.length, 1, "un seul gabarit de lien");
+  assert.match(balises[0], /target="_blank"/);
+  assert.match(balises[0], /rel="noopener noreferrer"/);
+  // Le composant ne lit et n'envoie rien : ni serveur, ni stockage, ni requête.
+  assert.ok(!/supabase|fetch\(|localStorage|sessionStorage|navigator\./.test(source), "le composant ne doit rien lire ni envoyer");
+});
+
+/* --------------------------- Encadré et guide : textes ----------------------- */
+/** Toutes les chaînes d'une branche du catalogue. */
+const chaines = (noeud) => (typeof noeud === "string" ? [noeud] : Object.values(noeud).flatMap(chaines));
+
+test("textes : l'encadré dit ce qui ne se voit pas et pourquoi, le guide dit où et avec qui regarder", () => {
+  const H = fr.views.filtering.socialVideoHelp;
+  assert.equal(H.unseen.title, "Ce qui ne se voit pas, et pourquoi");
+  assert.match(H.unseen.hidden, /pages ouvertes/);
+  assert.match(H.unseen.hidden, /vidéos regardées/);
+  assert.match(H.unseen.why, /ne lit ni l’écran ni le contenu/);
+  // Les outils officiels se lisent sur le téléphone ou le compte de l'enfant, avec lui.
+  assert.match(H.official.intro, /sur le téléphone de votre enfant ou avec son compte/);
+  assert.match(H.official.intro, /avec votre enfant/);
+  assert.match(H.official.intro, /ne vous demande jamais son mot de passe/);
+  for (const guide of [H.official.youtube, H.official.time]) {
+    const etapes = Object.keys(guide).filter((k) => /^step\d+$/.test(k));
+    assert.ok(etapes.length >= 3, "un guide pas à pas a au moins trois étapes");
+    assert.match(guide.step1, /téléphone de votre enfant/);
+    assert.match(guide.step1, /en sa présence/);
+  }
+  assert.match(H.official.youtube.limits, /incomplet/);
+});
+
+test("textes : des phrases pour un parent — « application parent », jamais « console »", () => {
+  const nouveaux = [...chaines(fr.views.filtering.socialVideoHelp), ...chaines(fr.views.applications.socialVideo),
+    fr.views.filtering.journal.socialVideoIntro, fr.views.filtering.journal.socialVideoEmpty, fr.views.filtering.journal.partialHintYoung];
+  assert.ok(nouveaux.length >= 30);
+  for (const texte of nouveaux) {
+    assert.ok(!/console/i.test(texte), `« console » dans : ${texte}`);
+    assert.ok(!/DNS|VPN|paquet|package|API/.test(texte), `mot technique dans : ${texte}`);
+  }
+  assert.match(fr.views.applications.socialVideo.listNote, /application parent/);
+  assert.match(fr.views.applications.socialVideo.sub.other, /Jamais ce qui a été regardé/);
 });

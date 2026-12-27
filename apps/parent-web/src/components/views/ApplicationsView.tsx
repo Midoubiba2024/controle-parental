@@ -12,6 +12,7 @@ import {
 import { Trans, useI18n } from "../../i18n";
 import { Bars, type Slice } from "../charts/ChartKit";
 import { EmptyState, useShowMore } from "../Ui";
+import { SocialVideoHelp } from "../SocialVideoHelp";
 import { icSm } from "../icons";
 import type { AppInventory } from "../../lib/types";
 
@@ -136,7 +137,7 @@ const SOCIAL_VIDEO_DAYS_SHOWN = 7;
 /**
  * Applications de réseaux sociaux et de vidéo, jour par jour, sur la période choisie en haut de la
  * page : durée, ouvertures, dernière utilisation. Uniquement le temps d'écran déjà relevé, rangé
- * autrement — jamais ce qui a été regardé.
+ * autrement — jamais ce qui a été regardé (dit dans l'encadré, avec les outils officiels).
  */
 function SocialVideoCard({ usage, from, to, period }: { usage: ObservationData["usage"]; from: string; to: string; period: Period }) {
   const { t, fmt } = useI18n();
@@ -159,6 +160,7 @@ function SocialVideoCard({ usage, from, to, period }: { usage: ObservationData["
           date: fmt.date(new Date(`${KNOWN_SERVICES_REVISED}T00:00:00`), { day: "numeric", month: "long", year: "numeric" }),
         })}
       </p>
+      <SocialVideoHelp />
     </div>
   );
 }

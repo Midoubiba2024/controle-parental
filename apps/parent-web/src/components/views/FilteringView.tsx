@@ -30,6 +30,7 @@ import { EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { SettingCheck } from "../SettingCheck";
 import { ConfirmBox } from "../ConfirmBox";
+import { SocialVideoHelp } from "../SocialVideoHelp";
 import { useReturnFocus } from "../../lib/focus";
 import { ageProfileLabel } from "../../lib/labels";
 import { filterCategoryIcon, ic, icSm } from "../icons";
@@ -849,6 +850,8 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
           )}
         </>
       )}
+      {/* Même sans aucune ligne : ce que le journal ne montre pas, et où le trouver. */}
+      {view === "socialVideo" && <SocialVideoHelp />}
 
       {!empty && (
         <div className="row" style={{ gap: 12, marginTop: 12 }}>

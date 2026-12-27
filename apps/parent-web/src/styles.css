@@ -1966,3 +1966,17 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   /* Écran étroit, texte agrandi : la valeur passe sous son libellé au lieu de sortir de la carte. */
   table.tbl.cols-fixes td { flex-wrap: wrap; }
 }
+
+/* Observation n° 14 — encadré « Ce qui ne se voit pas, et pourquoi » et guide des outils officiels
+   (components/SocialVideoHelp.tsx), sous le journal et sous le tableau par jour. */
+.social-video-help { margin-top: 20px; }
+.social-video-help > h3 { margin-top: 20px; }
+.social-video-help > .repli + .repli { margin-top: 10px; }
+.social-video-help > .repli + p { margin: 12px 0 0; }
+.social-video-help .repli-corps > p { margin: 0 0 8px; }
+/* Un nom de service ou une adresse très longs se replient au lieu d'élargir la page. */
+.social-video-unseen { min-width: 0; overflow-wrap: anywhere; }
+.social-video-unseen > strong { display: block; color: var(--c-ink); }
+.social-video-unseen > p { margin: 6px 0 0; }
+.guide-steps { margin: 4px 0 12px; padding-inline-start: 22px; }
+.guide-steps > li + li { margin-top: 6px; }

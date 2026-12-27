@@ -1319,6 +1319,44 @@ const fr = {
         safeBadgeVideo: "mode restreint",
         blockedBadge: "bloqué",
       },
+
+      // Observation n° 14 — encadré et guide montrés sous la vue « Réseaux sociaux et vidéo »
+      // du journal et sous le tableau de la page Applications (components/SocialVideoHelp.tsx).
+      socialVideoHelp: {
+        unseen: {
+          title: "Ce qui ne se voit pas, et pourquoi",
+          seen: "<b>Ce que vous voyez :</b> le nom des services contactés, avec le jour et l’heure (page Filtrage) ; le temps passé dans chaque application, le nombre d’ouvertures et la dernière utilisation (page Applications).",
+          hidden: "<b>Ce que vous ne voyez pas :</b> les pages ouvertes, les comptes suivis, les vidéos regardées, les recherches et les messages.",
+          why: "<b>Pourquoi :</b> l’application installée sur le téléphone de votre enfant ne lit ni l’écran ni le contenu des pages et des vidéos. Les échanges avec ces services sont chiffrés : le téléphone n’en connaît que le nom du site. Et YouTube, TikTok, Instagram ou Snapchat ne donnent leur historique à aucune autre application.",
+          browser: "Le temps passé sur un réseau social ou une vidéo ouverts dans le navigateur est compté avec le navigateur (Chrome, par exemple).",
+        },
+        official: {
+          title: "Pour en savoir plus : les outils officiels",
+          intro: "Deux outils officiels en disent plus : l’historique de YouTube, et le temps compté par le téléphone lui-même. Ils se lisent sur le téléphone de votre enfant ou avec son compte, <b>ensemble, avec votre enfant</b>. Cette application ne s’y connecte jamais et ne vous demande jamais son mot de passe.",
+          youtube: {
+            title: "Voir les vidéos regardées sur YouTube",
+            step1: "Prenez le téléphone de votre enfant, en sa présence. Vérifiez qu’il est bien connecté à son compte Google.",
+            step2: "Ouvrez la page « Mon activité » de Google avec le bouton ci-dessous : elle s’ouvre sur l’historique YouTube.",
+            step3: "Si la liste des vidéos n’apparaît pas, touchez « Historique YouTube », puis « Gérer l’historique ».",
+            step4: "Faites défiler la page : les vidéos regardées et les recherches sont rangées par jour.",
+            open: "Ouvrir « Mon activité » sur l’historique YouTube",
+            limits: "Cet historique peut être incomplet : il ne contient pas ce qui a été regardé sans compte, avec un autre compte ou en navigation privée, et il peut avoir été mis en pause ou effacé.",
+            help: "Aide de YouTube pour les parents",
+          },
+          time: {
+            title: "Voir le temps passé par application, compté par le téléphone",
+            step1: "Sur le téléphone de votre enfant, en sa présence, ouvrez « Paramètres ».",
+            step2: "Touchez « Bien-être numérique et contrôle parental ». Ce nom change un peu selon la marque du téléphone.",
+            step3: "Le graphique montre le temps d’aujourd’hui. Touchez-le pour voir chaque application et les autres jours.",
+            note: "Ces chiffres sont comptés par le téléphone lui-même : ils peuvent différer un peu de ceux de cette application.",
+            help: "Aide d’Android : Bien-être numérique",
+            familyLink: "Aide de Google, si le compte de votre enfant est géré avec Family Link",
+          },
+          // Lu par les lecteurs d'écran après le nom d'un lien.
+          newTab: "(nouvel onglet)",
+          changes: "Les écrans de Google changent souvent : si un menu ne porte plus ce nom, la page d’aide officielle fait foi.",
+        },
+      },
     },
     wellbeing: {
       loading: "Chargement de la sécurité ado…",
