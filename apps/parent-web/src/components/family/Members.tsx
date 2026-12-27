@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, LogOut, Mail, MessageCircle, ShieldCheck, ShieldOff, UserPlus, UserRound, Users } from "lucide-react";
 import { useI18n } from "../../i18n";
 import {
-  acceptInvitation, createInvitation, listInvitations, listMembers, removeMember, revokeInvitation,
+  acceptInvitation, createInvitation, inviteMailStatus, listInvitations, listMembers, removeMember, revokeInvitation,
   setMemberRole, setMyName, type InviteResult,
 } from "../../lib/family";
+import {
+  canResendMail, MAIL_ANSWER_TIMEOUT_MS, MAIL_POLL_DELAYS_MS, mailPollDelay, mailViewAfterCreate, mailViewAfterStatus,
+  type InviteMailView,
+} from "../../lib/inviteMail";
 import { appBaseUrl, formatCode, inviteUrl, isCode, normalizeCode } from "../../lib/accountLogic";
 import { clearPendingInvite, pendingInvite } from "../../lib/inviteLink";
 import { roleLabel } from "../../lib/labels";
@@ -213,19 +217,35 @@ function InviteForm({ familyId, invitations, onChanged }: {
   const [tickets, setTickets] = useState<InviteResult[]>([]);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
 
+  /** Une création à la fois (les boutons restent actifs : un second appui est ignoré). */
+  const creating = useRef(false);
+  /** Crée l'invitation d'une adresse, ou la recrée (« Renvoyer ») : nouveau code, et nouvel
+      e-mail si le serveur l'envoie lui-même (0110). Vrai si elle est créée. */
+  async function invite(address: string, asRole: string): Promise<boolean> {
+    if (creating.current) return false;
+    creating.current = true;
+    setInviting(address.trim().toLowerCase()); setErr(null);
+    const r = await createInvitation(familyId, address.trim(), asRole);
+    creating.current = false;
+    setInviting(null);
+    const created = r.data;
+    if (r.error || !created) { setErr(r.error ?? t("errors.generic")); return false; }
+    // Une seule invitation par adresse : le serveur vient d'annuler la précédente.
+    setTickets((list) => [...list.filter((i) => i.email !== created.email), created]);
+    onChanged();
+    return true;
+  }
+  /** Le formulaire est-il à l'origine de la création en cours ? (« Renvoyer » ne l'occupe pas.) */
+  const [submitting, setSubmitting] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    setInviting(email.trim().toLowerCase()); setErr(null);
-    const r = await createInvitation(familyId, email.trim(), role);
-    setInviting(null);
-    const created = r.data;
-    if (r.error || !created) { setErr(r.error ?? t("errors.generic")); return; }
-    // Une seule invitation par adresse : le serveur vient d'annuler la précédente.
-    setTickets((list) => [...list.filter((i) => i.email !== created.email), created]);
+    setSubmitting(true);
+    const created = await invite(email, role);
+    setSubmitting(false);
+    if (!created) return;
     setEmail("");
     inputSaved(form);
-    onChanged();
   }
   async function revoke(id: string) {
     const error = await revokeInvitation(id);
@@ -250,14 +270,14 @@ function InviteForm({ familyId, invitations, onChanged }: {
               <option value="guardian">{roleLabel("guardian")}</option>
             </select>
           </label>
-          <button type="submit" disabled={busy || !email.trim()}><UserPlus {...ic} size={18} />{busy ? t("common.busy") : t("views.family.invite.submit")}</button>
+          <button type="submit" disabled={!email.trim()} aria-busy={submitting}><UserPlus {...ic} size={18} />{submitting ? t("common.busy") : t("views.family.invite.submit")}</button>
         </div>
         {err && <p className="msg error" role="alert">{err}</p>}
       </form>
       {/* Même adresse invitée de nouveau : son ancien code, que le serveur annule, n'est plus
           affiché dès la demande. Il revient si la création échoue. */}
       {tickets.filter((i) => i.email !== inviting).map((i) => (
-        <InviteTicket key={i.invitation_id} invite={i} onNoted={() => {
+        <InviteTicket key={i.invitation_id} invite={i} onResend={() => void invite(i.email, i.role)} onNoted={() => {
           setTickets((list) => list.filter((x) => x !== i));
           titleRef.current?.focus();           // le bouton cliqué disparaît
         }} />
@@ -271,6 +291,10 @@ function InviteForm({ familyId, invitations, onChanged }: {
               <span style={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>
                 {t("views.family.invite.pendingItem", { email: i.email, role: roleLabel(i.role), date: when(i.expires_at) })}
               </span>
+              {/* Nouveau code pour la même adresse (l'ancien est annulé par le serveur). */}
+              <button type="button" className="ghost" aria-busy={inviting === i.email} data-testid="invite-resend"
+                aria-label={t("views.family.invite.resendLabel", { email: i.email })}
+                onClick={() => void invite(i.email, i.role)}>{t("views.family.invite.resend")}</button>
               <button type="button" className="ghost" aria-label={t("views.family.invite.revokeLabel", { email: i.email })}
                 onClick={() => void revoke(i.id)}>{t("views.family.invite.revoke")}</button>
             </div>
@@ -286,13 +310,22 @@ function useExpiryLabel(): (iso: string) => string {
   return (iso) => fmt.date(iso, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Code d'une invitation. Tant qu'il peut servir, la console ne se met pas à jour (LOT 35). */
-function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () => void }) {
+/**
+ * Code d'une invitation. Tant qu'il peut servir, la console ne se met pas à jour (LOT 35).
+ * 0110 — si le serveur envoie l'e-mail lui-même, le ticket le dit (« E-mail envoyé à … ») ;
+ * sinon, ou si l'envoi ne se confirme pas, il garde ses boutons de secours, sans message
+ * d'erreur : l'invitation, elle, est toujours valable.
+ */
+function InviteTicket({ invite, onNoted, onResend }: { invite: InviteResult; onNoted: () => void; onResend: () => void }) {
   const { t } = useI18n();
   const when = useExpiryLabel();
   const [copied, setCopied] = useState(false);
   const expired = useExpired(invite.expires_at);
   useReloadHold(!expired);
+  const [view, setView] = useState<InviteMailView>(() => mailViewAfterCreate(invite.mail));
+  /** « L’envoyer moi-même » : les boutons de secours, à la demande, quand l'e-mail est parti. */
+  const [myself, setMyself] = useState(false);
+  const manual = view === "manual" || view === "missed" || myself;
   const message = t("views.family.invite.message", {
     url: inviteUrl(appBaseUrl(window.location), { code: invite.code, email: invite.email }),
     email: invite.email, code: invite.code_display, date: when(invite.expires_at),
@@ -300,6 +333,31 @@ function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () =
   const mail = `mailto:${encodeURIComponent(invite.email).replace("%40", "@")}?subject=${encodeURIComponent(t("views.family.invite.subject"))}&body=${encodeURIComponent(message.replace(/\n/g, "\r\n"))}`;
   // Le ticket reçoit le focus (annoncé par un lecteur d'écran) ; « Copié » est annoncé poliment.
   const ref = useFocusOnMount<HTMLDivElement>();
+
+  // L'e-mail est-il parti ? Quelques questions au serveur, puis les boutons de secours.
+  useEffect(() => {
+    if (view !== "checking") return;
+    let stopped = false;
+    let timer = 0;
+    let call: AbortController | null = null;
+    const ask = (n: number, waited: number) => {
+      timer = window.setTimeout(async () => {
+        // Réseau qui ne répond plus (ni réponse ni erreur) : la question est abandonnée, pour
+        // que les boutons de secours arrivent quand même.
+        const asked = Date.now();
+        const current = new AbortController();
+        call = current;
+        const limit = window.setTimeout(() => current.abort(), MAIL_ANSWER_TIMEOUT_MS);
+        const status = await inviteMailStatus(invite.invitation_id, current.signal);
+        window.clearTimeout(limit);
+        if (stopped) return;
+        const next = mailViewAfterStatus(status, n >= MAIL_POLL_DELAYS_MS.length - 1);
+        if (next === "checking") ask(n + 1, Date.now() - asked); else setView(next);
+      }, mailPollDelay(n, waited));
+    };
+    ask(0, 0);
+    return () => { stopped = true; window.clearTimeout(timer); call?.abort(); };
+  }, [view, invite.invitation_id]);
 
   async function copy() {
     try { await navigator.clipboard.writeText(message); setCopied(true); window.setTimeout(() => setCopied(false), 2200); }
@@ -311,22 +369,39 @@ function InviteTicket({ invite, onNoted }: { invite: InviteResult; onNoted: () =
       <div style={{ minWidth: 0 }}>
         <p className="kicker" style={{ overflowWrap: "anywhere" }}>{t("views.family.invite.kicker", { email: invite.email })}</p>
         <p className="digits" translate="no" style={{ fontSize: 26, whiteSpace: "nowrap" }}>{invite.code_display}</p>
-        <p className="exp" style={{ display: "block" }}><b>{t("views.family.invite.noMail")}</b> {t("views.family.invite.howTo")}</p>
+        {/* Une seule ligne d'état, annoncée poliment quand elle change. */}
+        <p className="exp" style={{ display: "block", overflowWrap: "anywhere" }} role="status" data-testid="invite-mail-state" data-state={view}>
+          {view === "checking" ? t("views.family.invite.mailChecking", { email: invite.email })
+            : view === "sent" ? <><b>{t("views.family.invite.mailSent", { email: invite.email })}</b> {t("views.family.invite.mailSentHint")}</>
+            : <><b>{t(view === "missed" ? "views.family.invite.mailMissed" : "views.family.invite.noMail")}</b> {t("views.family.invite.howTo")}</>}
+        </p>
         <p className="exp">{expired ? t("views.family.pairing.expired") : t("views.family.invite.expiresAt", { date: when(invite.expires_at) })}</p>
       </div>
       <div className="row" style={{ gap: 8 }}>
-        {!expired && (
+        {!expired && manual && (
           <>
             <a className="copy" href={mail} data-testid="invite-mail"><Mail {...ic} />{t("views.family.invite.byMail")}</a>
             <a className="copy" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer"
               data-testid="invite-whatsapp"><MessageCircle {...ic} />{t("views.family.invite.byWhatsapp")}</a>
           </>
         )}
-        <button type="button" className={`copy${copied ? " done" : ""}`} onClick={copy} disabled={expired}>
-          {copied ? <Check {...ic} /> : <Copy {...ic} />}
-          <span aria-live="polite">{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
-        </button>
-        <button type="button" className="copy" onClick={onNoted}>{t("views.family.invite.noted")}</button>
+        {manual && (
+          <button type="button" className={`copy${copied ? " done" : ""}`} onClick={copy} disabled={expired}>
+            {copied ? <Check {...ic} /> : <Copy {...ic} />}
+            <span aria-live="polite">{copied ? t("views.family.invite.copied") : t("views.family.invite.copy")}</span>
+          </button>
+        )}
+        {!expired && canResendMail(view) && (
+          <button type="button" className="copy" onClick={onResend} data-testid="invite-resend-mail">{t("views.family.invite.resend")}</button>
+        )}
+        {!expired && view === "sent" && !myself && (
+          // Ce bouton disparaît au clic : le focus passe au ticket (sinon il retombe en haut de
+          // la page), et Tab mène aux boutons de secours. La page ne bouge pas.
+          <button type="button" className="copy" onClick={() => { setMyself(true); ref.current?.focus({ preventScroll: true }); }}>
+            {t("views.family.invite.sendMyself")}
+          </button>
+        )}
+        <button type="button" className="copy" onClick={onNoted}>{manual ? t("views.family.invite.noted") : t("views.family.invite.close")}</button>
       </div>
     </div>
   );

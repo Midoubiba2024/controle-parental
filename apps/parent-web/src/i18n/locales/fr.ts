@@ -2831,7 +2831,7 @@ const fr = {
       },
       invite: {
         title: "Inviter un adulte",
-        intro: "Indiquez l’adresse e-mail de son compte. Vous aurez une invitation à lui envoyer, avec un code : il ne fonctionne qu’avec ce compte, une seule fois, pendant 24 heures.",
+        intro: "Indiquez l’adresse e-mail de son compte. L’invitation contient un code : il ne fonctionne qu’avec ce compte, une seule fois, pendant 24 heures.",
         emailLabel: "Adresse e-mail de la personne",
         roleLabel: "Rôle",
         submit: "Créer l’invitation",
@@ -2840,6 +2840,17 @@ const fr = {
         // En gras, avant `howTo` : le parent attendait un e-mail automatique (25/12/2026).
         noMail: "Rien ne part tout seul : envoyez-lui l’invitation.",
         howTo: "Elle contient le lien, son adresse et ce code, à utiliser avec cette adresse seulement.",
+        // E-mail envoyé par l'application elle-même (demande du parent, 27/12/2026). Tant que
+        // cet envoi n'est pas mis en service, ou s'il ne se confirme pas, `noMail` ou
+        // `mailMissed` et les boutons ci-dessous restent : jamais de message d'erreur.
+        mailChecking: "Envoi de l’e-mail à {email}…",
+        mailSent: "E-mail envoyé à {email}.",
+        mailSentHint: "Il contient le lien et ce code. S’il n’arrive pas, regardez dans le courrier indésirable, ou renvoyez-le.",
+        mailMissed: "L’e-mail n’est pas parti tout seul cette fois : envoyez-lui l’invitation.",
+        resend: "Renvoyer",
+        resendLabel: "Renvoyer l’invitation à {email}",
+        sendMyself: "L’envoyer moi-même",
+        close: "Fermer",
         byMail: "Par e-mail",
         byWhatsapp: "Par WhatsApp",
         subject: "Invitation à rejoindre la famille",
@@ -3556,7 +3567,7 @@ const fr = {
       title: "Politique de confidentialité",
       s1: {
         title: "1. Qui est responsable de vos données",
-        body: "Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.\n\nLes données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement.\n\nIl n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.",
+        body: "Ce service de contrôle parental est installé et administré par votre famille, pour votre famille. Le responsable du traitement est le parent propriétaire de la famille dans la console. Pour toute question, adressez-vous à lui, puis à la personne qui administre l’hébergement du service.\n\nLes données sont hébergées chez Supabase (société américaine), dans son centre de données de Paris (Union européenne). La console parent est une page web publiée sur GitHub Pages. Les e-mails du compte (confirmation, mot de passe oublié) passent par le service d’envoi d’e-mails choisi par la personne qui administre l’hébergement. L’invitation d’un adulte peut partir par ce même service : elle porte son adresse, le nom affiché de l’adulte qui invite (à défaut son adresse e-mail) et le code d’invitation, jamais le nom de la famille ni celui d’un enfant.\n\nIl n’y a ni publicité, ni mesure d’audience, ni revente, ni partage des données de l’enfant à des fins commerciales.",
       },
       s2: {
         title: "2. Ce que le service enregistre sur l’enfant",

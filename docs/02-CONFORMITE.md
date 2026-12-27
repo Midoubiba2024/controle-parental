@@ -208,6 +208,18 @@ brouillon, ni cache), seule la position de la zone est enregistrée. La politiqu
 n'est recueilli sur l'enfant : aucune confirmation n'est redemandée au parent, et l'écran
 d'accord de l'enfant ne se rouvre pas.
 
+**27/12/2026, sans montée de version non plus** : l'invitation d'un adulte peut partir en
+e-mail automatique, de la boîte qui envoie déjà les e-mails du compte (migration 0110, livrée
+dormante — `docs/18-COMPTE-CONFORMITE.md` §1.3). L'e-mail porte l'adresse invitée, le nom affiché
+de l'adulte qui invite (à défaut son adresse), le code et le lien ; **jamais le nom d'un enfant
+ni celui de la famille**. Aucun nouveau prestataire : c'est le service d'envoi d'e-mails déjà
+nommé dans la politique de confidentialité, qui le dit en une ligne. Rien n'est recueilli ni
+transmis de plus sur l'enfant, l'application enfant n'est pas touchée : aucune confirmation
+n'est redemandée, l'écran d'accord de l'enfant ne se rouvre pas. Garde-fous : fonction sans clé
+ni accès à la base (toujours aucun `service_role`), requêtes signées, texte et destinataire
+fixés par le serveur (pas de relais ouvert), plafonds, aucune trace du code en clair, rien dans
+les journaux.
+
 Ne jamais monter les versions de CallMeBot ni de Telegram pour une autre raison qu'un
 changement de ces services : les alertes SOS par ces canaux s'arrêteraient jusqu'à une nouvelle
 attestation du parent.

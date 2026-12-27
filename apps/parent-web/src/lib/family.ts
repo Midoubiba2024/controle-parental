@@ -25,11 +25,31 @@ export async function listInvitations(familyId: string): Promise<FamilyInvitatio
   return error ? [] : (data as FamilyInvitation[]);
 }
 
-export interface InviteResult { invitation_id: string; code: string; code_display: string; expires_at: string; role: string; email: string }
+export interface InviteResult {
+  invitation_id: string; code: string; code_display: string; expires_at: string; role: string; email: string;
+  /** 0110 — l'e-mail automatique : absent sur un serveur plus ancien (lib/inviteMail.ts). */
+  mail?: { status?: string } | null;
+}
 
 export async function createInvitation(familyId: string, email: string, role: string): Promise<Result<InviteResult>> {
   const { data, error } = await supabase.rpc("family_invite_create", { p_family_id: familyId, p_email: email, p_role: role });
   return error ? { error: errorMessage(error) } : { data: data as InviteResult };
+}
+
+/**
+ * 0110 — L'e-mail de cette invitation est-il parti ? Rend l'état du serveur ("queued", "sent",
+ * "failed", "none") ; "absent" si le serveur n'a pas encore cette fonction ; null s'il n'a pas
+ * répondu (ou si la question a été abandonnée par `signal`). Jamais d'erreur affichée : sans
+ * confirmation, la page garde ses boutons de secours.
+ */
+export async function inviteMailStatus(invitationId: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const call = supabase.rpc("family_invite_mail_status", { p_invitation_id: invitationId });
+    const { data, error } = await (signal ? call.abortSignal(signal) : call);
+    if (error) return error.code === "PGRST202" || error.code === "42883" ? "absent" : null;
+    const status = (data as { status?: unknown } | null)?.status;
+    return typeof status === "string" ? status : "absent";
+  } catch { return null; }
 }
 
 export async function revokeInvitation(id: string): Promise<string | null> {

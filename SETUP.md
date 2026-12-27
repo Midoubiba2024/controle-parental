@@ -57,6 +57,10 @@ Certaines opérations ne passent pas par les migrations SQL :
    migration `0075` — voir [« Déploiement du LOT 22 »](#déploiement-du-lot-22--inscriptions-sur-invitation).
    Les inscriptions (e-mail et anonymes) restent **activées**.
 
+6. **E-mail d'invitation automatique (migration `0110`)** : livré **dormant**. Tant que la
+   section [« E-mail d'invitation automatique »](#e-mail-dinvitation-automatique-0110) n'est pas
+   suivie, rien ne change : le parent envoie lui-même l'invitation (E-mail, WhatsApp, Copier).
+
 ## Déploiement du LOT 12 — appairage par session anonyme
 
 L'appareil enfant n'utilise plus d'Edge Function : il ouvre une **session anonyme**
@@ -529,10 +533,13 @@ authentification inchangés). Faites les étapes **dans cet ordre** :
 
 **e) Parcours du second parent** (ou d'un tuteur) :
    1. le **propriétaire**, connecté, ouvre la page **Famille** → « Inviter un adulte », saisit
-      l'adresse e-mail de la personne et crée l'invitation ; la console affiche un **code** (une
-      seule fois) et l'envoie en un geste, « Par e-mail » ou « Par WhatsApp » (ou « Copier le
-      message »). **Rien ne part tout seul** : c'est le parent qui envoie le message, avec un lien
-      qui ouvre l'écran de création de compte, l'adresse et le code déjà remplis ;
+      l'adresse e-mail de la personne et crée l'invitation ; l'application parent affiche un
+      **code** (une seule fois). Tant que l'e-mail automatique n'est pas mis en service
+      ([section suivante](#e-mail-dinvitation-automatique-0110)), **rien ne part tout seul** : le
+      parent envoie le message en un geste, « Par e-mail » ou « Par WhatsApp » (ou « Copier le
+      message »), avec un lien qui ouvre l'écran de création de compte, l'adresse et le code déjà
+      remplis. Une fois mis en service, le même message part tout seul de la boîte de
+      l'application (« E-mail envoyé à … ») ; les trois boutons restent en secours ;
    2. la personne ouvre la console → « Créer un compte parent » avec **cette adresse-là**, dans
       les **24 h** (une autre adresse est refusée) ;
    3. elle **confirme son adresse** en cliquant le lien reçu par e-mail, puis se connecte.
@@ -545,6 +552,99 @@ authentification inchangés). Faites les étapes **dans cet ordre** :
 **Retour arrière** : désactiver le hook (`Authentication` → `Hooks` → Before User Created) ;
 les inscriptions redeviennent libres, la migration peut rester en place.
 
+## E-mail d'invitation automatique (0110)
+
+Observation n° 19 du parent (27/12/2026) : à l'invitation d'un adulte, un e-mail part tout seul
+de la boîte de l'application, avec le code et le nom de celui qui invite. Le code est livré
+**dormant** : chaque étape ci-dessous peut être faite seule, et tant qu'il en manque une, rien
+ne part et l'application parent garde ses boutons « Par e-mail », « Par WhatsApp » et « Copier ».
+Aucune valeur secrète n'est jamais écrite dans le dépôt, un journal ou une PR.
+
+Chemin d'un e-mail : `family_invite_create` (base) → requête **signée** par `pg_net` → fonction
+`invite-mail` (ni clé Supabase, ni accès à la base) → boîte d'envoi, **port 465** (TLS).
+Le destinataire et le texte sont fixés par le serveur : nom affiché de l'adulte qui invite (à
+défaut son adresse), code, lien, échéance. Jamais le nom d'un enfant ni de la famille.
+
+**a) Migration** `0110_invitation_par_email.sql` (`supabase db push`, ou le fichier dans le SQL
+Editor ; rejouable). Elle ne touche à aucun texte légal. Vérifier :
+```sql
+select function_url, app_url, enabled, smtp_ready from app.invite_mail_config;  -- vide, vide, true, false
+select name, keep from app.retention_rules where name = 'invitation_mails';     -- 1 day
+```
+À ce stade, l'application parent (ancienne ou nouvelle) fonctionne comme avant.
+
+**b) Fonction** (sans vérification de JWT : la requête est signée par la base) :
+`supabase functions deploy invite-mail --no-verify-jwt --project-ref xjfuaszukuumqxgzitzq`.
+
+**c) Secret de signature** de la fonction (Dashboard → Edge Functions → Secrets) :
+`INVITE_HMAC_SECRET` = résultat de `select hmac_secret from app.invite_mail_config;`
+(le lire et le coller sans le noter ailleurs).
+
+**d) Secrets de la boîte d'envoi — à faire par le parent**, connecté à la boîte Gmail qui envoie
+déjà les e-mails de l'application (celle de l'étape c du LOT 15) :
+   1. ouvrir `https://myaccount.google.com/apppasswords` (la validation en deux étapes doit
+      être activée sur ce compte Google) ;
+   2. nom : « Invitations » → **Créer** → copier les 16 lettres affichées ;
+   3. Supabase → Edge Functions → Secrets : `INVITE_SMTP_USER` = l'adresse de la boîte,
+      `INVITE_SMTP_PASS` = les 16 lettres → **Enregistrer**.
+   Ce mot de passe d'application est **distinct** de celui réglé dans `Authentication` →
+   `SMTP Settings` (qu'aucune fonction ne peut lire) : le révoquer côté Google n'arrête que les
+   invitations. Autre boîte que Gmail : ajouter `INVITE_SMTP_HOST` (le port reste 465).
+
+**e) Brancher la base** (SQL Editor), avec l'adresse de la fonction et celle de l'application
+parent (celle de la « Site URL », avec sa barre oblique finale) :
+```sql
+select app.invite_mail_configure(
+  'https://xjfuaszukuumqxgzitzq.supabase.co/functions/v1/invite-mail',
+  'https://<compte>.github.io/controle-parental/');
+-- une quinzaine de secondes plus tard :
+select app.invite_mail_probe();
+select smtp_ready, probe_error from app.invite_mail_config;   -- true, vide
+```
+`smtp_ready = false` : les secrets de l'étape d manquent (ou sont mal nommés) ; les corriger,
+puis refaire cette étape e en entier. `probe_error` rempli : la fonction n'a pas répondu (pas
+déployée, ou `INVITE_HMAC_SECRET` différent du secret de la base → `http_401`). La sonde ne
+contacte pas la boîte d'envoi : elle dit seulement si les secrets sont posés.
+
+**f) Essai réel — c'est lui qui prouve que le port 465 passe depuis une Edge Function** (la
+documentation de Supabase ne ferme que les ports 25 et 587 ; rien d'autre ne le garantit) :
+   1. le parent, page **Famille** → « Inviter un adulte » → **sa propre seconde adresse** ;
+   2. attendu en quelques secondes : « E-mail envoyé à … », et l'e-mail dans la boîte de
+      réception (sinon dans le courrier indésirable) ; il vient de la boîte de l'application et
+      se retrouve dans ses « Messages envoyés » ;
+   3. ouvrir le lien de l'e-mail : l'écran de création de compte s'ouvre, adresse et code remplis ;
+   4. si l'application parent montre à la place les boutons de secours (« L'e-mail n'est pas
+      parti tout seul cette fois ») :
+      ```sql
+      select status, last_error, provider_status, created_at
+        from app.invitation_mails order by created_at desc limit 5;
+      ```
+      | `last_error` | Cause | Que faire |
+      |---|---|---|
+      | `connect` ou `timeout` | la fonction ne joint pas la boîte d'envoi : **port 465 fermé** ou serveur injoignable | l'e-mail automatique n'est pas possible par ce chemin : couper (h) et garder les boutons de secours ; le signaler |
+      | `auth_535` (ou `auth_534`) | adresse ou mot de passe d'application refusés | refaire l'étape d |
+      | `rcpt_550`… | adresse invitée refusée par la boîte d'envoi | vérifier l'adresse saisie |
+      | `greeting_421`, ou un mot fini par un code 4xx (`end_452`…) | boîte d'envoi saturée ou indisponible | « Renvoyer » plus tard |
+      | `http_401` | `INVITE_HMAC_SECRET` ≠ secret de la base | refaire l'étape c |
+      | `not_configured` | secrets de la boîte d'envoi retirés depuis la sonde | refaire les étapes d et e |
+      | `no_response`, `http_404`, `http_500`… | fonction en panne ou non déployée | refaire l'étape b, lire les journaux de la fonction |
+      Les journaux de la fonction ne contiennent jamais le code, l'adresse ni le mot de passe.
+   5. annuler l'invitation d'essai (« Annuler » dans « Invitations en attente »).
+
+**g) Plafonds** (ligne unique `app.invite_mail_config`, modifiables par SQL) : `address_daily_cap`
+(3 e-mails par adresse et par 24 h, toutes familles confondues), `family_daily_cap` (10 par
+famille), `project_daily_cap` (50 pour tout le service). Au-delà, l'invitation est créée mais
+l'e-mail ne part pas : le parent utilise les boutons de secours. Le suivi
+(`app.invitation_mails`) ne garde ni le code ni l'adresse et s'efface après 24 h.
+
+**h) Couper, tourner le secret.** Couper sans rien défaire :
+`update app.invite_mail_config set enabled = false;` (rétablir : étape e). Rotation du secret de
+signature : `select app.invite_mail_rotate_secret();` puis reporter aussitôt la nouvelle valeur
+dans `INVITE_HMAC_SECRET` (entre-temps, les boutons de secours servent).
+
+**Retour arrière** : étape h (couper) ; la migration peut rester en place. Supprimer la fonction
+ou ses secrets a le même effet.
+
 ## Edge Functions déployées
 
 | Fonction | `verify_jwt` | Rôle |
@@ -555,6 +655,7 @@ les inscriptions redeviennent libres, la migration peut rester en place.
 | `dispatch-push` | ✅ | **À supprimer** (LOT 14) — ne pouvait rien envoyer |
 | `push-send` | ❌ (requête signée HMAC) | Notifications Web Push aux parents — mise en service : `docs/17-ALERTES-PARENT.md` §9 |
 | `sos-relay` | ❌ (requête signée HMAC) | LOT 20 — SOS relayé par SMS / WhatsApp (Twilio) — mise en service : « Déploiement du LOT 20 » ci-dessous |
+| `invite-mail` | ❌ (requête signée HMAC) | 0110 — e-mail d'invitation d'un adulte, par la boîte de l'application (SMTP, port 465) — mise en service : « E-mail d'invitation automatique » ci-dessus |
 
 Le dépôt ne garde de `create-family`, `pairing-start` et `pairing-complete` que des
 bouchons inertes (réponse 410, aucune clé ni accès à la base), au cas où on les

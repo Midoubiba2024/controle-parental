@@ -550,6 +550,29 @@ else
 fi
 rm -f "$PGDIR/relay.secret"
 
+# --- 4d quater) 0110 : contrat base ↔ Edge Function `invite-mail` ----------------------
+# Une VRAIE requête signée par app.invite_mail_post (dernière invitation de « Maman »
+# laissée par 50_invitation_mail_test.sql) est rejouée dans la fonction, devant un faux
+# serveur SMTP (Node, sans réseau) : la signature calculée par PostgreSQL doit être
+# acceptée telle quelle, et l'e-mail porter le code, le lien et l'échéance envoyés.
+"${PSQL[@]}" -d postgres -At -c "select convert_from(q.body, 'UTF8') from net.http_request_queue q
+  where convert_from(q.body, 'UTF8')::jsonb ->> 'kind' = 'invite'
+    and (convert_from(q.body, 'UTF8')::jsonb ->> 'payload') like '%Maman%' order by q.id desc limit 1" >"$PGDIR/invite.body"
+"${PSQL[@]}" -d postgres -At -c "select hmac_secret from app.invite_mail_config" >"$PGDIR/invite.secret"
+chmod 600 "$PGDIR/invite.secret"
+if command -v node >/dev/null 2>&1; then
+  if CP_INVITE_CONTRACT_BODY="$PGDIR/invite.body" CP_INVITE_CONTRACT_SECRET="$PGDIR/invite.secret" \
+     node --test "$FUNCS/invite-mail/core.test.ts" >"$PGDIR/node-invite.out" 2>&1 \
+     && ! grep -q '^# skipped [1-9]' "$PGDIR/node-invite.out"; then
+    echo "OK  EDGE invite-mail : $(grep -c '^ok ' "$PGDIR/node-invite.out") tests, dont le contrat de signature base ↔ fonction" >>"$OUT"
+  else
+    cat "$PGDIR/node-invite.out"; echo "ECHEC EDGE tests de invite-mail" >>"$OUT"
+  fi
+else
+  echo "   (node absent : tests de invite-mail non lancés — node --test supabase/functions/invite-mail/core.test.ts)"
+fi
+rm -f "$PGDIR/invite.secret"
+
 # --- 4e) LOT 14 : plus AUCUNE Edge Function n'utilise service_role ni la base -----
 if [ -e "$FUNCS/dispatch-push" ]; then
   echo "ECHEC EDGE dispatch-push existe encore (dernier usage de service_role)" >>"$OUT"
