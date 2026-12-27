@@ -8,7 +8,7 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir, normaliser, NonVerifiable } from "../lib/outils.mjs";
 import { texteAppli as T } from "../lib/textes.mjs";
-import { exiger, commander, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet, ONGLETS } from "./commun.mjs";
+import { exiger, commander, etatCommande, STATUTS_FINAUX, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet, ONGLETS } from "./commun.mjs";
 import { boutonsDUrgence, estComposeur, ouvrirComposeur, verifierOnglet, versionInstallee } from "./s20-sos-onglets.mjs";
 
 // Canaux des messages « En petit » (CommandExecutor.kt, AttentionPolicy.SmallChannel).
@@ -132,7 +132,7 @@ export default {
     "S30.1": "Message « En grand », « Sans son » : la carte s'affiche en grand et l'appli ne lance aucun son",
     "S30.2": "Message « En petit », « Sans son » : la notification s'affiche (canal en bandeau), sans son ni vibration, et l'appli ne lance aucun son",
     "S30.3": "Message « En grand », « Avec son » : la carte s'affiche en grand et un son se lance, que le mode silencieux ne coupe pas",
-    "S30.4": "« En petit », « Avec son » juste après un autre son : au plus un son toutes les 2 minutes, les deux tailles confondues ; la notification s'affiche quand même, sans bruit",
+    "S30.4": "Deux messages « En petit », « Avec son » envoyés ensemble : un seul sonne (au plus un son toutes les 15 secondes, les deux tailles confondues) ; l'autre s'affiche quand même, sans bruit",
     "S30.5": "« En petit », « Avec son », sans autre son récent : la notification arrive avec son, comme avant",
     "S30.6": "Chez une enfant de 6 ans : le SOS et l'appel d'urgence (112) sont sur l'accueil, une seule fois, à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; sur les cinq onglets, le numéro de version de l'appli est écrit une fois, en haut à gauche, sans les toucher",
     "S30.7": "Composeur ouvert sur le 112 (jamais appelé) : un message « En petit » arrive sans son, sans vibration et sans bandeau, même envoyé « Avec son » ou sans choix du son",
@@ -151,7 +151,7 @@ export default {
       etape("l'appli repart de zéro : aucun son récent, aucune retenue après un appel d'urgence");
       await relireLesRegles(tel);
 
-      // « Sans son » D'ABORD : plus tard, la règle des 2 minutes suffirait à empêcher le son.
+      // « Sans son » D'ABORD : juste après un autre son, la règle des 15 secondes suffirait à empêcher le son.
       await verifier("S30.1", async () => {
         const r = await envoyerEnGrand(ctx, cible, "Range ta chambre (essai S30)", false, "message-grand-sans-son", "« En grand », « Sans son » : la carte s'affiche, sans bruit");
         exiger(r.resultat === "message_fullscreen_sound_off", `Compte rendu inattendu : ${r.resultat} (attendu : message_fullscreen_sound_off).`);
@@ -178,14 +178,34 @@ export default {
       });
 
       await verifier("S30.4", async () => {
-        const r = await envoyerEnPetit(ctx, cible, "Pense à tes dents (essai S30)", { sound: true });
-        await exigerBandeauSansBruit(tel, r, "message_shown_sound_limited");
-        return `Moins de 2 minutes après le son du message en grand : notification sur le canal « ${CANAL_SANS_BRUIT} » (bandeau${r.bandeau ? " vu à l'écran" : ""}, ni son ni vibration) ; le compte rendu dit que le son n'a pas été joué à l'arrivée, sans dire pourquoi.`;
+        if (sonnerie.mode !== "NORMAL" || !(sonnerie.volume > 0)) throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en sonnerie normale (mode ${sonnerie.mode}, volume ${sonnerie.volume}).`);
+        await relireLesRegles(tel);   // appli relancée : aucun son récent, le premier des deux messages peut sonner
+        // Envoyés ENSEMBLE, en une seule écriture : le téléphone les relève d'un coup et les traite l'un
+        // après l'autre, à moins de 15 secondes d'écart quel que soit le rythme de ses relèves.
+        const textes = ["Pense à tes dents (essai S30)", "Et à ton cartable (essai S30)"];
+        const envoyes = await ctx.etat.parent.inserer("commands", textes.map((message) => ({
+          family_id: cible.familleId, child_id: cible.enfantId, device_id: cible.appareilId, type: "message", payload: { message, level: "normal", sound: true },
+        })));
+        exiger(envoyes.length === 2, `Deux commandes attendues, ${envoyes.length} créée(s).`);
+        const fins = await jusqua(async () => {
+          const etats = await Promise.all(envoyes.map((c) => etatCommande(ctx.base, c.id)));
+          return etats.every((e) => STATUTS_FINAUX.includes(e.statut)) ? etats : null;
+        }, { delai: 60_000, pas: 2_000, quoi: "le compte rendu des deux messages envoyés ensemble" });
+        exiger(fins.every((f) => f.statut === "acked"), `Messages envoyés ensemble : ${fins.map((f) => `${f.statut} (${f.resultat})`).join(", ")}.`);
+        const resultats = fins.map((f) => f.resultat).sort();
+        exiger(resultats[0] === "message_shown_sound_limited" && resultats[1] === "message_shown_sound_on",
+          `Comptes rendus inattendus : ${resultats.join(", ")} (attendu : un « avec son » et un « son non joué à l'arrivée »).`);
+        // Les deux messages ont le même numéro de notification : le second traité, celui qui n'a pas sonné, reste affiché.
+        const muet = envoyes[fins.findIndex((f) => f.resultat === "message_shown_sound_limited")].payload.message;
+        const notification = await jusqua(async () => (await tel.notifications(APPLI)).find((n) => n.texte.includes(muet)),
+          { delai: 15_000, pas: 500, quoi: "la notification du message qui n'a pas sonné" });
+        await exigerBandeauSansBruit(tel, { resultat: "message_shown_sound_limited", canal: notification.canal }, "message_shown_sound_limited");
+        return `Deux messages « Avec son » envoyés ensemble : un seul compte rendu « avec son » ; l'autre s'affiche sur le canal « ${CANAL_SANS_BRUIT} » (bandeau, ni son ni vibration), et son compte rendu dit que le son n'a pas été joué à l'arrivée, sans dire pourquoi.`;
       });
 
       await verifier("S30.5", async () => {
         if (sonnerie.mode !== "NORMAL" || !(sonnerie.volume > 0)) throw new NonVerifiable(`Le téléphone virtuel n'a pas pu être mis en sonnerie normale (mode ${sonnerie.mode}, volume ${sonnerie.volume}).`);
-        await relireLesRegles(tel);   // appli relancée : comme si le dernier son datait de plus de 2 minutes
+        await relireLesRegles(tel);   // appli relancée : comme si le dernier son datait de plus de 15 secondes
         const r = await envoyerEnPetit(ctx, cible, "On part dans dix minutes (essai S30)", { sound: true });
         exiger(r.resultat === "message_shown_sound_on", `Compte rendu inattendu : ${r.resultat} (attendu : message_shown_sound_on).`);
         exiger(r.canal === CANAL_AVEC_SON, `Notification sur le canal « ${r.canal} » (attendu : « ${CANAL_AVEC_SON} »).`);

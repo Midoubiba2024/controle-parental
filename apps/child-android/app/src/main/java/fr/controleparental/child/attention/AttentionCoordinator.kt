@@ -681,7 +681,7 @@ object AttentionCoordinator {
 
     /**
      * Le message en grand [id] peut-il sonner maintenant ? Jamais pendant un appel ni pendant
-     * une sonnerie ; « Ne pas déranger » respecté ; au plus un son toutes les 2 minutes.
+     * une sonnerie ; « Ne pas déranger » respecté ; au plus un son toutes les 15 secondes.
      */
     private fun canChime(app: Context, id: String): Boolean {
         if (RingController.session.value != null) return false

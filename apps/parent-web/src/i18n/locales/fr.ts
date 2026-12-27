@@ -854,12 +854,12 @@ const fr = {
           important: "« En grand » : au milieu de l’écran, avec un bouton « J’ai lu » : vous voyez quand l’enfant l’a lu. Écran éteint, il s’affiche par-dessus l’écran verrouillé si l’autorisation « Notifications plein écran » est accordée sur le téléphone (sur Android 14 et plus, l’enfant l’accorde avec le bouton « Autoriser » de la carte ou de la notification du message ; sinon, une notification prioritaire), sans le texte tant que le téléphone n’est pas déverrouillé. Il n’est jamais posé par-dessus certains écrans du téléphone (urgence, SOS) : il s’affiche alors plus tard, jusqu’à 2 minutes après.",
           normal: "« En petit » : dans une notification, comme les autres applications, sans bouton « J’ai lu ».",
         },
-        messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 2 minutes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche en haut de l’écran, sans bruit.",
+        messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 15 secondes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche en haut de l’écran, sans bruit.",
         // Ce que le téléphone a décidé en recevant le message : jamais « son joué ».
         soundResult: {
           on: "Avec son : accepté par le téléphone.",
           off: "Sans son, comme demandé.",
-          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 2 minutes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
+          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 15 secondes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
           unsupported: "Cette version de l’appli enfant ne tient pas encore compte du choix du son.",
         },
         readAt: "Lu à {time}",

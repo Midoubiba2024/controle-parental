@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (11 ans et plus)
 
-Version du 2026-12-27. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-26. Texte affiché dans la console parent, page Confidentialité.
 
 ## L’idée
 

@@ -22,7 +22,7 @@ import org.json.JSONObject
  *     de la remise ; après le bouton « 112 » de la carte, plus rien n'est posé
  *     tant qu'un appel dure et pendant [EMERGENCY_HOLD_MS] ensuite ;
  *   * l'enfant peut toujours fermer la carte (« J'ai lu ») et appeler le 112 ;
- *   * un message ne sonne qu'une fois toutes les 2 minutes au plus ([chimeAllowed],
+ *   * un message ne sonne qu'une fois toutes les 15 secondes au plus ([chimeAllowed],
  *     [ChimeCounter]) : pas de harcèlement par sonneries ;
  *   * LOT 36 — la taille et le son sont deux choix séparés du parent ([levelOf],
  *     [soundOf]) ; un message en petit reçu pendant un appel ou un SOS arrive sans
@@ -353,8 +353,8 @@ object AttentionPolicy {
 
     // --- Son ------------------------------------------------------------------
 
-    /** 2 minutes (5 jusqu'au 27/12/2026 : deux messages envoyés de suite, le second restait muet). */
-    const val CHIME_MIN_INTERVAL_MS = 2 * 60_000L
+    /** 15 secondes (5 minutes jusqu'au 27/12/2026 ; délai choisi par le parent : seule une rafale est tue). */
+    const val CHIME_MIN_INTERVAL_MS = 15_000L
     const val CHIME_MAX_MS = 4_000L
     /** Durée du bip de secours, quand le son de notification du téléphone ne peut pas être joué. */
     const val CHIME_BEEP_MS = 600

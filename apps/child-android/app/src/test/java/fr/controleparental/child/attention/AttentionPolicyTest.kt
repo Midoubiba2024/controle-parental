@@ -218,9 +218,9 @@ class AttentionPolicyTest {
     @Test fun chimeIsRateLimitedAndNeverDuringACall() {
         val all = RingPolicy.FILTER_ALL
         assertTrue(AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_NORMAL, all, null))
-        assertFalse("une minute après le précédent", AttentionPolicy.chimeAllowed(10_000L, 70_000L, AudioManager.MODE_NORMAL, all, null))
-        assertTrue("2 minutes après", AttentionPolicy.chimeAllowed(10_000L, 10_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS, AudioManager.MODE_NORMAL, all, null))
-        assertEquals("deux minutes entre deux sons (27/12/2026)", 120_000L, AttentionPolicy.CHIME_MIN_INTERVAL_MS)
+        assertFalse("cinq secondes après le précédent", AttentionPolicy.chimeAllowed(10_000L, 15_000L, AudioManager.MODE_NORMAL, all, null))
+        assertTrue("15 secondes après", AttentionPolicy.chimeAllowed(10_000L, 10_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS, AudioManager.MODE_NORMAL, all, null))
+        assertEquals("15 secondes entre deux sons (délai choisi par le parent, 27/12/2026)", 15_000L, AttentionPolicy.CHIME_MIN_INTERVAL_MS)
         assertTrue("horloge repartie de zéro (redémarrage)", AttentionPolicy.chimeAllowed(500_000L, 1_000L, AudioManager.MODE_NORMAL, all, null))
         assertFalse("appel en cours", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_IN_CALL, all, null))
         assertFalse("téléphone qui sonne", AttentionPolicy.chimeAllowed(null, 10_000L, AudioManager.MODE_RINGTONE, all, null))
@@ -265,7 +265,7 @@ class AttentionPolicyTest {
         assertEquals("message_fullscreen", codeEnGrand(null))
         assertEquals("message_waiting", codeEnGrand(null, AttentionPolicy.Display.DEFER))
         assertEquals(avecSon to "message_shown", enPetit(null))
-        assertEquals("la limite de 2 minutes ne concerne pas ces messages", avecSon to "message_shown", enPetit(null, peutSonner = false, audible = false))
+        assertEquals("la limite de 15 secondes ne concerne pas ces messages", avecSon to "message_shown", enPetit(null, peutSonner = false, audible = false))
     }
 
     @Test
@@ -275,7 +275,7 @@ class AttentionPolicyTest {
         assertEquals("message_fullscreen_sound_limited", codeEnGrand(true, premier = false))
         assertEquals("message_fullscreen_sound_limited", codeEnGrand(true, peutSonner = false))
         assertEquals("message_priority_notification_sound_on", codeEnGrand(true, AttentionPolicy.Display.PRIORITY_NOTIFICATION))
-        // En petit : un autre son il y a moins de 2 minutes (ou sonnerie en cours) → bandeau, sans bruit.
+        // En petit : un autre son il y a moins de 15 secondes (ou sonnerie en cours) → bandeau, sans bruit.
         assertEquals(sansBruit to "message_shown_sound_limited", enPetit(true, peutSonner = false))
         // Téléphone en silencieux ou « Ne pas déranger » : c'est le système qui tait le canal habituel.
         assertEquals(avecSon to "message_shown_sound_limited", enPetit(true, audible = false))
@@ -324,16 +324,16 @@ class AttentionPolicyTest {
     }
 
     @Test
-    fun unSeulSonToutesLesDeuxMinutesPourLesDeuxTailles() {
+    fun unSeulSonToutesLesQuinzeSecondesPourLesDeuxTailles() {
         val compteur = AttentionPolicy.ChimeCounter()
         fun peutSonner(id: String, t: Long) = AttentionPolicy.chimeSpaced(compteur.lastFor(id), t)
         assertTrue("jamais sonné", peutSonner("petit-1", 1_000L))
         compteur.take("petit-1", 1_000L)
-        assertFalse("en grand, une minute après un message en petit", peutSonner("grand-1", 61_000L))
+        assertFalse("en grand, cinq secondes après un message en petit", peutSonner("grand-1", 6_000L))
         assertTrue("le message qui a pris le son n'est pas bloqué par lui-même", peutSonner("petit-1", 1_500L))
         val apres = 1_000L + AttentionPolicy.CHIME_MIN_INTERVAL_MS
         assertFalse(peutSonner("grand-1", apres - 1))
-        assertTrue("2 minutes après", peutSonner("grand-1", apres))
+        assertTrue("15 secondes après", peutSonner("grand-1", apres))
         compteur.take("grand-1", apres)
         assertFalse("en petit, juste après un message en grand", peutSonner("petit-2", apres + 1_000L))
     }

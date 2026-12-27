@@ -9,11 +9,6 @@
 --    (`access_policies.limit_set_aside`) : la console la réaffiche, le téléphone ne la voit pas.
 --    Rien ne change pour une famille tant qu'elle n'enregistre pas.
 --    Le fichier de réglages (0103) emporte aussi la limite mise de côté, et la remet.
--- 3. Textes légaux du 2026-12-27 : la recherche d'une adresse (zones de sécurité) passe par le
---    service public des adresses. À APPLIQUER AVANT DE PUBLIER LA CONSOLE qui affiche ces textes
---    (LEGAL_VERSION, apps/parent-web/src/lib/legal.ts) : le serveur ne reconnaît pas une
---    attestation plus récente que sa propre version. Seule la version EN VIGUEUR monte : celles
---    de base, de CallMeBot, de Telegram et des appels ne bougent pas (rien ne s'arrête).
 -- =============================================================================
 
 create or replace function app.sos_realert_due(p_last timestamptz, p_now timestamptz)
@@ -328,11 +323,3 @@ revoke execute on function public.settings_export(uuid) from public, anon;
 grant  execute on function public.settings_export(uuid) to authenticated;
 revoke execute on function public.settings_restore(uuid, jsonb) from public, anon;
 grant  execute on function public.settings_restore(uuid, jsonb) to authenticated;
-
--- --- Textes légaux du 2026-12-27 ------------------------------------------------------------
-create or replace function app.legal_version()
-returns text
-language sql immutable set search_path = ''
-as $$ select '2026-12-27'::text; $$;
-revoke execute on function app.legal_version() from public, anon;
-grant  execute on function app.legal_version() to authenticated;

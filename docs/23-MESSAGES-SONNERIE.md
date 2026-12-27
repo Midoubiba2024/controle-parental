@@ -56,7 +56,7 @@ composeur d'urgence.
   même si le processus meurt, et jamais par-dessus un réglage changé entre-temps ; une sonnerie
   qui commence retrouve d'abord le volume de l'enfant. Si le son de notification du téléphone ne
   peut pas être joué (aucun son choisi, fichier retiré), un bip court le remplace.
-* **Au plus un son toutes les 2 minutes** (5 jusqu'au 27/12/2026), pour les deux tailles
+* **Au plus un son toutes les 15 secondes** (5 minutes jusqu'au 27/12/2026 ; délai choisi par le parent), pour les deux tailles
   ensemble (pas de harcèlement par sonneries) : au-delà, la carte ou la notification s'affiche
   quand même, en bandeau, sans son. Un message en petit sans champ `sound` n'est pas compté : il ne change pas.
 * « Sans son » est gardé avec le message en grand qui attend : affiché plus tard, ou après
@@ -136,7 +136,7 @@ rapport dérivé d'un appel. En particulier :
 * un message Important différé est rapporté `message_waiting` (« pas encore affiché en
   grand, il le sera dès que possible ») sans cause : l'appareil ne remonte aucune raison
   « appel » ;
-* `_sound_limited` est le même pour un son joué il y a moins de 2 minutes, un téléphone en
+* `_sound_limited` est le même pour un son joué il y a moins de 15 secondes, un téléphone en
   silencieux, une sonnerie en cours ou un téléphone occupé : il ne révèle pas un appel ;
 * seule l'inférence « occupé » d'une action du parent impossible à exécuter
   (`ring_in_call`, préexistante) subsiste, divulguée par le LOT 21.
@@ -213,7 +213,7 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
 
 * JVM : `AttentionPolicyTest` (dont l'ordre « sonnerie coupée avant le composeur », la
   retenue armée par le composeur, les quatre combinaisons taille × son, la limite des
-  2 minutes, le bandeau garanti téléphone libre, le volume relevé puis remis, et les suffixes), `RingStopTest`, `AttentionUrgenceVisibleTest`
+  15 secondes, le bandeau garanti téléphone libre, le volume relevé puis remis, et les suffixes), `RingStopTest`, `AttentionUrgenceVisibleTest`
   (Robolectric : 112 et « J'ai lu » entiers, cliquables, hors défilement — message de
   500 caractères, texte à 200 %, 320 / 360 × 640 dp et paysage ; écran de sonnerie).
 * Banc SQL : `supabase/tests/09_l19_messages_sonnerie_test.sql` et, pour 0090 et 0091,
@@ -228,5 +228,5 @@ Ajouts isolés dans des fichiers nouveaux (LOT 16 possède l'interface principal
   déverrouiller, arrêt depuis la console, touche volume, bouton 112 de la sonnerie qui
   coupe le son avant le composeur, volume d'alarme rétabli). S23 envoie sans champ `sound` :
   il prouve « absent = comme avant ». `S30` : les quatre combinaisons taille × son, la limite
-  des 2 minutes, et deux messages en petit reçus sans bruit ni bandeau devant le composeur
+  des 15 secondes (deux messages envoyés ensemble : un seul son), et deux messages en petit reçus sans bruit ni bandeau devant le composeur
   ouvert sur le 112 (jamais appelé).

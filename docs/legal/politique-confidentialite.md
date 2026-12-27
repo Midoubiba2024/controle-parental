@@ -3,7 +3,7 @@
 
 # Politique de confidentialité
 
-Version du 2026-12-27. Texte affiché dans la console parent, page Confidentialité.
+Version du 2026-12-26. Texte affiché dans la console parent, page Confidentialité.
 
 ## 1. Qui est responsable de vos données
 

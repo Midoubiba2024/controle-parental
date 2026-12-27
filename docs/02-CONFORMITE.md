@@ -199,15 +199,13 @@ migration 0098) ; l'application enfant redemande l'avis de l'enfant à la mise �
 | 2026-12-12 | + Telegram (`app.legal_telegram_version()`, **inchangé**) |
 | 2026-12-26 | + détail des appels (`app.legal_calls_version()`, `app.calls_terms_ok`) |
 
-**2026-12-27** (`LEGAL_VERSION`, `app.legal_version()`, migration 0108) : la politique de
-confidentialité nomme un destinataire de plus. Pour placer une zone de sécurité, le parent peut
-chercher une adresse : le texte qu'il tape part au service public français des adresses
-(Géoplateforme de l'IGN, sans compte ni clé), qui voit ce texte et l'adresse internet du parent,
-jamais l'enfant ni sa position ; l'adresse n'est pas gardée, seule la position de la zone l'est.
-Seule la version en vigueur monte : aucune attestation existante ne perd d'effet. Le texte des
-notices enfant ne change pas (rien de nouveau n'est recueilli chez l'enfant) ; leur version suit
-celle des textes du parent, comme toujours (`CHILD_NOTICE_VERSION`), et l'écran d'accord de
-l'enfant se rouvre une fois à la mise à jour, sans rien bloquer.
+**27/12/2026, sans montée de version** (décision du parent) : pour placer une zone de sécurité,
+le parent peut taper une adresse au lieu de viser la carte. Les adresses proposées viennent du
+service public français des adresses (Géoplateforme de l'IGN, sans compte ni clé), qui reçoit le
+texte tapé par le parent, jamais l'enfant ni sa position ; l'adresse n'est pas gardée, seule la
+position de la zone l'est. La politique de confidentialité le dit en une ligne. Rien de nouveau
+n'est recueilli sur l'enfant : aucune confirmation n'est redemandée au parent, et l'écran
+d'accord de l'enfant ne se rouvre pas.
 
 Ne jamais monter les versions de CallMeBot ni de Telegram pour une autre raison qu'un
 changement de ces services : les alertes SOS par ces canaux s'arrêteraient jusqu'à une nouvelle
