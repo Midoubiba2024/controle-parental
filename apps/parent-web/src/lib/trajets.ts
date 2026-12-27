@@ -48,6 +48,21 @@ export function daysInclusive(from: string, to: string): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000) + 1;
 }
 
+/* ------------------------------- Volume ------------------------------------- */
+
+/** Au-delà, la page dit au parent combien de positions ce réglage fait garder. */
+export const VOLUME_WARN = 20_000;
+
+/**
+ * Positions gardées, environ, pour un partage périodique : une par `cadenceSec`
+ * pendant `retentionDays` jours, arrondi au millier (c'est un ordre de grandeur :
+ * le téléphone n'envoie rien éteint, ni quand le partage est coupé).
+ */
+export function positionsKept(retentionDays: number, cadenceSec: number): number {
+  if (!(retentionDays > 0) || !(cadenceSec > 0)) return 0;
+  return Math.round((retentionDays * 86_400) / cadenceSec / 1000) * 1000;
+}
+
 /* ------------------------------ Périodes ------------------------------------ */
 
 export type PeriodKind = "day" | "week" | "month" | "custom";
@@ -216,6 +231,14 @@ export function distanceM(a: LatLng, b: LatLng): number {
 /** Zone de sécurité, réduite à ce qu'il faut pour situer un point. */
 export interface ZoneRef extends LatLng { id: string; name: string; radiusM: number }
 
+/** Les zones ACTIVES du parent (celles dessinées sur la carte). */
+export function zoneRefs(geofences: readonly {
+  id: string; name: string; center_lat: number; center_lng: number; radius_m: number; enabled: boolean;
+}[]): ZoneRef[] {
+  return geofences.filter((g) => g.enabled)
+    .map((g) => ({ id: g.id, name: g.name, lat: g.center_lat, lng: g.center_lng, radiusM: g.radius_m }));
+}
+
 export type Place =
   | { kind: "inside"; zone: ZoneRef }
   | { kind: "near"; zone: ZoneRef; distanceM: number };
@@ -345,6 +368,12 @@ export function stepsOf(points: readonly TrackPoint[], opts: StepOptions): Step[
 
 /** Horloge du téléphone un peu en retard sur celle du serveur : tolérance. */
 const LOCATE_CLOCK_SLACK_MS = 2 * 60_000;
+
+/** Début de la fenêtre où chercher la réponse à une demande (ISO), ou null si la date est illisible. */
+export function locateSince(requestedAt: string): string | null {
+  const since = Date.parse(requestedAt) - LOCATE_CLOCK_SLACK_MS;
+  return Number.isNaN(since) ? null : new Date(since).toISOString();
+}
 
 /**
  * La position envoyée en réponse à « Demander la position » : la plus récente position

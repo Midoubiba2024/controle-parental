@@ -283,3 +283,27 @@ test("réponse à « Demander la position » : la position à la demande relevé
   assert.equal(T.locateAnswer(fixes, "?"), null);
   assert.equal(T.locateAnswer([...fixes, fix("14:32:40", "on_demand", "seconde")], "2026-12-27T14:31:50Z").id, "seconde", "la plus récente");
 });
+
+test("réponse à « Demander la position » : la lecture part de deux minutes avant la demande", () => {
+  assert.equal(T.locateSince("2026-12-27T14:31:50Z"), "2026-12-27T14:29:50.000Z");
+  assert.equal(T.locateSince("?"), null);
+});
+
+/* ------------------------ Zones et volume gardé ------------------------------ */
+
+test("zones du parent : seules les zones actives servent à nommer un lieu", () => {
+  const zone = (name, enabled) => ({ id: name, name, center_lat: 45.7772, center_lng: 4.8556, radius_m: 150, enabled });
+  assert.deepEqual(T.zoneRefs([zone("Maison", true), zone("Ancienne école", false)]),
+    [{ id: "Maison", name: "Maison", lat: 45.7772, lng: 4.8556, radiusM: 150 }]);
+});
+
+test("positions gardées : fréquence serrée et longue conservation font beaucoup de lignes", () => {
+  assert.equal(T.positionsKept(90, 60), 130_000, "une par minute pendant 90 jours (129 600, arrondi au millier)");
+  assert.equal(T.positionsKept(90, 300), 26_000);
+  assert.equal(T.positionsKept(30, 900), 3_000, "le réglage conseillé : un quart d'heure, 30 jours");
+  assert.equal(T.positionsKept(7, 60), 10_000);
+  assert.ok(T.positionsKept(90, 300) >= T.VOLUME_WARN, "5 minutes sur 90 jours : annoncé au parent");
+  assert.ok(T.positionsKept(90, 900) < T.VOLUME_WARN, "un quart d'heure sur 90 jours : rien à annoncer");
+  assert.ok(T.positionsKept(7, 60) < T.VOLUME_WARN);
+  assert.equal(T.positionsKept(30, 0), 0, "fréquence illisible : aucun chiffre inventé");
+});
