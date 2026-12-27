@@ -53,6 +53,9 @@ export function PeriodPicker({ period, today, onChange }: {
       })
         : upper(fmt.date(dayStart(period.from), { month: "long", year: "numeric" }));
 
+  const shift = (dir: -1 | 1) => {
+    if (period && canShift(period, dir, today)) onChange(shiftPeriod(period, dir));
+  };
   const kinds = ["day", "week", "month"] as const;
   return (
     <div className="period-picker">
@@ -73,15 +76,16 @@ export function PeriodPicker({ period, today, onChange }: {
 
       {period && period.kind !== "custom" && (
         <div className="period-nav">
-          <button type="button" className="icon-btn" disabled={!canShift(period, -1, today)}
+          {/* Au bout (aujourd'hui, 90 jours), la flèche n'est jamais « disabled » : elle garde le focus du clavier, sans effet. */}
+          <button type="button" className="icon-btn" aria-disabled={!canShift(period, -1, today)}
             aria-label={t(`views.location.period.previous.${period.kind}`)} title={t(`views.location.period.previous.${period.kind}`)}
-            onClick={() => onChange(shiftPeriod(period, -1))}>
+            onClick={() => shift(-1)}>
             <ChevronLeft {...ic} className="flip-rtl" />
           </button>
           <strong className="period-label" aria-live="polite">{label}</strong>
-          <button type="button" className="icon-btn" disabled={!canShift(period, 1, today)}
+          <button type="button" className="icon-btn" aria-disabled={!canShift(period, 1, today)}
             aria-label={t(`views.location.period.next.${period.kind}`)} title={t(`views.location.period.next.${period.kind}`)}
-            onClick={() => onChange(shiftPeriod(period, 1))}>
+            onClick={() => shift(1)}>
             <ChevronRight {...ic} className="flip-rtl" />
           </button>
         </div>

@@ -1220,6 +1220,10 @@ a.copy { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; 
 .period-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .period-nav { display: flex; align-items: center; gap: 10px; max-width: 100%; }
 .period-label { min-width: 0; font-size: 15px; text-align: center; overflow-wrap: anywhere; }
+/* Flèche arrivée au bout : même aspect qu'un bouton désactivé, mais elle garde le focus du clavier. */
+.period-nav .icon-btn[aria-disabled="true"], .period-nav .icon-btn[aria-disabled="true"]:hover {
+  background: var(--c-sunken); color: var(--c-muted); border-color: var(--c-border); cursor: not-allowed; transform: none;
+}
 .period-custom { max-width: 100%; }
 .period-custom .inline { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .period-custom .msg { margin-top: 8px; }
