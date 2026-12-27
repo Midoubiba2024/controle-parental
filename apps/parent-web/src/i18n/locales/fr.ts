@@ -1280,7 +1280,7 @@ const fr = {
         emptyTitle: "Aucun événement",
         emptyHint: "Les sites bloqués (et autorisés, si activé) remonteront ici.",
         viewsLabel: "Vue du journal",
-        view: { sites: "Sites", search: "Moteurs de recherche", video: "Vidéo" },
+        view: { sites: "Sites", search: "Moteurs de recherche", socialVideo: "Réseaux sociaux et vidéo" },
         searchLabel: "Rechercher un site",
         searchPlaceholder: "Rechercher un site…",
         filterLabel: "Afficher",
@@ -1314,15 +1314,62 @@ const fr = {
         periodMore: "Il y a des lignes plus anciennes : « Charger les lignes plus anciennes », en bas du journal.",
         periodAll: "Pas de ligne plus ancienne.",
         searchIntro: "Moteurs de recherche dont une adresse a été contactée par le téléphone, y compris en arrière-plan : le navigateur contacte parfois Google tout seul. Cela ne prouve pas une recherche, et les mots recherchés ne sont jamais connus.",
-        videoIntro: "Services de vidéo dont une adresse a été contactée par le téléphone, y compris en arrière-plan ou par une vidéo intégrée à un autre site. Cela ne prouve pas qu’une vidéo a été regardée, et les vidéos ne sont jamais connues.",
         searchEmpty: "Aucun moteur de recherche dans le journal chargé",
-        videoEmpty: "Aucun service de vidéo dans le journal chargé",
         partialHint: "Seuls les blocages et les passages par la recherche sécurisée sont consignés. Pour voir aussi les services simplement contactés, cochez « Consigner aussi les sites autorisés ».",
+        // Profil « jeune enfant » : le serveur refuse de consigner les sites autorisés.
+        partialHintYoung: "Pour un jeune enfant, seuls les blocages et les passages par la recherche sécurisée ou le mode restreint sont notés. Les sites simplement ouverts ne le sont jamais.",
+        // Vue « Réseaux sociaux et vidéo » : services connus (lib/knownServices.ts), détail par jour.
+        socialVideoIntro: "Réseaux sociaux et services de vidéo dont une adresse a été contactée ou bloquée sur le téléphone, y compris en arrière-plan ou par un contenu intégré à un autre site. Vous voyez le nom du service, le jour et l’heure. Cela ne prouve pas qu’une page a été ouverte ni qu’une vidéo a été regardée.",
+        socialVideoEmpty: "Aucun réseau social ni service de vidéo dans le journal chargé",
+        kind: { social: "Réseau social", video: "Vidéo" },
+        colDay: "Jour",
+        colAddresses: "Adresses relevées",
         // {count} = nombre de jours distincts, {when} = dernière fois
         serviceSeen: { one: "relevé sur {count} jour — dernière fois {when}", other: "relevé sur {count} jours — dernière fois {when}" },
         safeBadgeSearch: "recherche sécurisée",
         safeBadgeVideo: "mode restreint",
         blockedBadge: "bloqué",
+      },
+
+      // Observation n° 14 — encadré et guide montrés sous la vue « Réseaux sociaux et vidéo »
+      // du journal et sous le tableau de la page Applications (components/SocialVideoHelp.tsx).
+      socialVideoHelp: {
+        unseen: {
+          title: "Ce qui ne se voit pas, et pourquoi",
+          seen: "<b>Ce que vous voyez :</b> le nom des services contactés, avec le jour et l’heure (page Filtrage) ; le temps passé dans chaque application, le nombre d’ouvertures et la dernière utilisation (page Applications).",
+          hidden: "<b>Ce que vous ne voyez pas :</b> les pages ouvertes, les comptes suivis, les vidéos regardées, les recherches et les messages.",
+          why: "<b>Pourquoi :</b> l’application installée sur le téléphone de votre enfant ne lit ni l’écran ni le contenu des pages et des vidéos. Les échanges avec ces services sont chiffrés : elle n’en voit que le nom du site. Et YouTube, TikTok, Instagram ou Snapchat ne donnent leur historique à aucune autre application.",
+          browser: "Le temps passé sur un réseau social ou une vidéo ouverts dans le navigateur est compté avec le navigateur (Chrome, par exemple).",
+        },
+        official: {
+          title: "Pour en savoir plus : les outils officiels",
+          intro: "Deux outils officiels en disent plus : l’historique de YouTube, et le temps compté par le téléphone lui-même. Ils se lisent sur le téléphone de votre enfant ou avec son compte, <b>ensemble, avec votre enfant</b>. Cette application ne s’y connecte jamais et ne vous demande jamais son mot de passe.",
+          youtube: {
+            title: "Voir les vidéos regardées sur YouTube",
+            step1: "Prenez le téléphone de votre enfant, en sa présence. Vérifiez qu’il est bien connecté à son compte Google.",
+            // {address} = adresse de « Mon activité », à taper sur le téléphone de l'enfant (lib/officialTools.ts)
+            step2: "Sur ce téléphone, ouvrez le navigateur (Chrome, par exemple) et tapez l’adresse {address} : c’est la page « Mon activité » de Google.",
+            step3: "Touchez « Historique YouTube », puis « Gérer l’historique » : la liste des vidéos s’affiche.",
+            step4: "Faites défiler la page : les vidéos regardées et les recherches sont rangées par jour.",
+            // Le bouton ouvre la page là où l'application parent est ouverte : presque jamais le téléphone de l'enfant.
+            here: "Le bouton ci-dessous ouvre cet historique sur l’appareil que vous utilisez en ce moment. Il montre l’historique du compte Google connecté sur cet appareil : si ce n’est pas le téléphone de votre enfant, vous verrez votre propre historique, pas le sien.",
+            open: "Ouvrir l’historique YouTube sur cet appareil",
+            limits: "Cet historique peut être incomplet : il ne contient pas ce qui a été regardé sans compte, avec un autre compte ou en navigation privée, et il peut avoir été mis en pause ou effacé.",
+            help: "Aide de YouTube pour les parents",
+          },
+          time: {
+            title: "Voir le temps passé par application, compté par le téléphone",
+            step1: "Sur le téléphone de votre enfant, en sa présence, ouvrez « Paramètres ».",
+            step2: "Touchez « Bien-être numérique et contrôle parental ». Ce nom change un peu selon la marque du téléphone.",
+            step3: "Le graphique montre le temps d’aujourd’hui. Touchez-le pour voir chaque application et les autres jours.",
+            note: "Ces chiffres sont comptés par le téléphone lui-même : ils peuvent différer un peu de ceux de cette application.",
+            help: "Aide d’Android : Bien-être numérique",
+            familyLink: "Aide de Google, si le compte de votre enfant est géré avec Family Link",
+          },
+          // Lu par les lecteurs d'écran après le nom d'un lien.
+          newTab: "(nouvel onglet)",
+          changes: "Les écrans de Google changent souvent : si un menu ne porte plus ce nom, la page d’aide officielle fait foi.",
+        },
       },
     },
     wellbeing: {
@@ -3089,6 +3136,25 @@ const fr = {
         usage: { one: "Usage du dernier jour", other: "Usage des {count} derniers jours" },
         noUsage: "Pas d’usage mesuré sur la période.",
         lastUsed: "Dernière utilisation : {date}",
+      },
+      // Observation n° 14 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
+      socialVideo: {
+        title: "Réseaux sociaux et vidéo, jour par jour",
+        // {count} = nombre de jours de la période choisie en haut de la page
+        sub: {
+          one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+          other: "Applications de réseaux sociaux et de vidéo utilisées sur les {count} derniers jours : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+        },
+        empty: "Aucune application de réseaux sociaux ou de vidéo utilisée sur la période",
+        // {duration} = durée cumulée de ces applications ce jour-là
+        dayTotal: "({duration} au total)",
+        colApp: "Application",
+        colKind: "Type",
+        colTime: "Durée",
+        colLaunches: "Ouvertures",
+        colLastUsed: "Dernière utilisation",
+        // {date} = date de la dernière relecture de la liste des services connus
+        listNote: "Une application est rangée ici si elle fait partie des services connus de l’application parent (liste revue le {date}), ou si elle se déclare elle-même « Réseaux sociaux » ou « Vidéo » sur le téléphone. Une application qui ne se déclare pas ainsi peut manquer ici : elle reste dans la liste complète, en haut de la page.",
       },
     },
     calls: {

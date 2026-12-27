@@ -1956,3 +1956,42 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .adresse-liste > li > svg { flex: none; color: var(--c-accent-text); }
 .adresse-liste > li:is(:hover, .visee) { background: var(--c-accent-soft); }
 .adresse-liste[hidden] { display: none; }
+
+/* Observation n° 14 — réseaux sociaux et vidéo : services du journal (Filtrage), tableau par jour (Applications). */
+.service-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 18px 0 2px; }
+.service-head > h3 { margin: 0; }
+/* Petits tableaux empilés (un par service, un par jour) : mêmes colonnes de l'un à l'autre (<colgroup>),
+   le texte long va à la ligne au lieu d'élargir le tableau. Sur téléphone, le tableau n'a plus de colonnes. */
+@media (min-width: 641px) {
+  table.tbl.cols-fixes { table-layout: fixed; }
+  table.tbl.cols-fixes td { white-space: normal; overflow-wrap: anywhere; }
+  /* .valeurs-courtes (tableau par jour des applications) : type, durée et nombre ne se coupent jamais
+     et ne passent jamais sur la colonne voisine. Les largeurs du <colgroup> ne sont alors qu'un souhait,
+     tenu dès que la place suffit ; dans une fenêtre étroite (tablette, petit portable), chaque colonne
+     garde la largeur de son contenu et le tableau défile dans son cadre, comme les autres tableaux. */
+  table.tbl.cols-fixes.valeurs-courtes { table-layout: auto; }
+  table.tbl.cols-fixes.valeurs-courtes td { white-space: nowrap; overflow-wrap: normal; }
+  /* Le nom de l'application, la date écrite en entier et un titre de colonne de deux mots peuvent aller à la ligne. */
+  table.tbl.cols-fixes.valeurs-courtes td:is(:first-child, :last-child) { white-space: normal; min-width: 6em; }
+  table.tbl.cols-fixes.valeurs-courtes th { white-space: normal; }
+}
+@media (max-width: 640px) {
+  table.tbl.cols-fixes colgroup { display: none; }
+  /* Écran étroit, texte agrandi : la valeur passe sous son libellé au lieu de sortir de la carte. */
+  table.tbl.cols-fixes td { flex-wrap: wrap; }
+}
+
+/* Observation n° 14 — encadré « Ce qui ne se voit pas, et pourquoi » et guide des outils officiels
+   (components/SocialVideoHelp.tsx), sous le journal et sous le tableau par jour. */
+.social-video-help { margin-top: 20px; }
+.social-video-help > h3 { margin-top: 20px; }
+.social-video-help > .repli + .repli { margin-top: 10px; }
+.social-video-help > .repli + p { margin: 12px 0 0; }
+.social-video-help .repli-corps > p { margin: 0 0 8px; }
+/* Un nom de service ou une adresse très longs se replient au lieu d'élargir la page. */
+.social-video-unseen { min-width: 0; overflow-wrap: anywhere; }
+.social-video-unseen > strong { display: block; color: var(--c-ink); }
+.social-video-unseen > p { margin: 6px 0 0; }
+/* overflow-wrap : l'adresse à taper (étape 2 du guide de YouTube) se replie sur un écran étroit au texte agrandi. */
+.guide-steps { margin: 4px 0 12px; padding-inline-start: 22px; overflow-wrap: anywhere; }
+.guide-steps > li + li { margin-top: 6px; }
