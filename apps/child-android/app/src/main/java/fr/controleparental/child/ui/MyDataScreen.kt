@@ -1019,10 +1019,15 @@ fun MyDataScreen(
             files: List<fr.controleparental.child.data.MessageAttachments.PendingFile>,
         ) {
             if (chat.sending) return
-            val id = UUID.randomUUID().toString()
+            // Point B10 : même texte + mêmes pièces après un échec d'envoi -> même identifiant
+            // de message (upsert idempotent : jamais de texte en double à la reprise).
+            val retryKey = text + "|" + files.joinToString(",") { it.id }
+            val id = unsent?.takeIf { it.second == retryKey }?.first ?: UUID.randomUUID().toString()
+            unsent = id to retryKey
             chat = chat.copy(sending = true, sendFailed = false)
             scope.launch {
                 val ok = runCatching { messageClient.sendMessageWithAttachments(context, id, text, files) }.getOrDefault(false)
+                if (ok) unsent = null
                 chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
                 else chat.copy(sending = false, sendFailed = true)
                 if (ok) {

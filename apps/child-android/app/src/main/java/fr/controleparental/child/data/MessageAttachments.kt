@@ -6,8 +6,10 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import fr.controleparental.child.R
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -145,6 +147,34 @@ object MessageAttachments {
         else -> ""
     }
 
+    /** Plafond en octets par catégorie de pièce jointe. */
+    fun maxBytesFor(kind: Kind): Long = when (kind) {
+        Kind.IMAGE -> MAX_IMAGE_BYTES
+        Kind.VIDEO -> MAX_VIDEO_BYTES
+        Kind.AUDIO -> MAX_AUDIO_BYTES
+        Kind.DOCUMENT -> MAX_DOC_BYTES
+    }
+
+    /**
+     * Lecture bornée par blocs : lit au plus [maxBytes] octets et s'arrête aussitôt
+     * au (maxBytes + 1)-ième octet (renvoie null → TOO_LARGE, sans jamais charger un
+     * fichier arbitrairement grand en mémoire).
+     */
+    fun readStreamBounded(input: InputStream, maxBytes: Long): ByteArray? {
+        if (maxBytes <= 0L) return null
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     /** Logique PURE : vérifie les règles B3 avant ajout à la liste en attente. */
     fun validateAddition(
         existing: List<PendingFile>,
@@ -237,8 +267,13 @@ object MessageAttachments {
             return PendingFile(kind = Kind.IMAGE, mimeType = "image/jpeg", fileName = cleanName, sizeBytes = jpeg.size.toLong(), bytes = jpeg) to null
         }
 
+        val maxBytes = maxBytesFor(kind)
+        if (size > maxBytes) return null to ValidationError.TOO_LARGE
         val rawBytes = if (size <= 0L) {
-            runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            val stream = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return null to ValidationError.TOO_LARGE
+            val bounded = runCatching { stream.use { readStreamBounded(it, maxBytes) } }.getOrNull()
+                ?: return null to ValidationError.TOO_LARGE
+            bounded
         } else null
         val finalSize = if (size > 0L) size else rawBytes?.size?.toLong() ?: -1L
         val durationSec = if (kind == Kind.VIDEO || kind == Kind.AUDIO) {
@@ -272,9 +307,18 @@ object MessageAttachments {
         return File(dir, "capture-${UUID.randomUUID()}.jpg")
     }
 
-    fun formatSize(bytes: Long): String = when {
-        bytes < 1024L * 1024L -> "${(bytes / 1024L).coerceAtLeast(1L)} Ko"
-        else -> String.format(java.util.Locale.FRANCE, "%.1f Mo", bytes / (1024.0 * 1024.0))
+    /** Supprime une capture temporaire dès qu'elle n'est plus utile (préparation, annulation, retrait, envoi). */
+    fun cleanupCaptureFile(file: File?) {
+        if (file != null) runCatching { file.delete() }
+    }
+
+    fun cleanupCaptureDir(context: Context) {
+        runCatching { File(context.cacheDir, "msg-capture").deleteRecursively() }
+    }
+
+    fun formatSize(context: Context, bytes: Long): String = when {
+        bytes < 1024L * 1024L -> context.getString(R.string.messages_attach_size_kb, (bytes / 1024L).coerceAtLeast(1L))
+        else -> context.getString(R.string.messages_attach_size_mb, bytes / (1024.0 * 1024.0))
     }
 
     /** Téléverse et rattache les pièces jointes préparées à un message. */
@@ -289,7 +333,9 @@ object MessageAttachments {
         val ids = JSONArray()
         for (f in files) {
             val payload = f.bytes ?: f.uri?.let { uri ->
-                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { readStreamBounded(it, maxBytesFor(f.kind)) }
+                }.getOrNull()
             } ?: return false
 
             val args = JSONObject()

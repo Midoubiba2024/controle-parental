@@ -149,5 +149,11 @@ class DeviceWakeEndToEndTest {
         assertTrue("Un second signal pendant la relève doit conserver le WakeLock", SupervisionService.isWakeLockHeldForTest())
         SupervisionService.runWithWakeLockRelease(wakeRequested = SupervisionService.consumeWakePendingForTest()) { /* seconde relève terminée */ }
         assertFalse("Le WakeLock est libéré une fois la seconde relève terminée", SupervisionService.isWakeLockHeldForTest())
+
+        // 7. Point C16 : si Android refuse le démarrage du service en arrière-plan, wakeNow rend le WakeLock et remet wakePending à faux.
+        SupervisionService.startServiceForWake = { false }
+        svc.onMessage(msg, "default")
+        assertFalse("Sur refus de démarrage, wakePending doit revenir à faux", SupervisionService.isWakePendingForTest())
+        assertFalse("Sur refus de démarrage, le WakeLock doit être libéré", SupervisionService.isWakeLockHeldForTest())
     }
 }

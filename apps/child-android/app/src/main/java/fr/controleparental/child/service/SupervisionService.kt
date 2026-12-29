@@ -781,6 +781,7 @@ class SupervisionService : Service() {
 
         private val wakePending = java.util.concurrent.atomic.AtomicBoolean(false)
         internal var wakeEnrollmentCheck: (Context) -> Boolean = { SupervisionStore(it).isEnrolled }
+        internal var startServiceForWake: (Context) -> Boolean = { start(it, FgsPolicy.Origin.APP) }
 
         internal fun isWakePendingForTest(): Boolean = wakePending.get()
         internal fun consumeWakePendingForTest(): Boolean = wakePending.getAndSet(false)
@@ -790,6 +791,7 @@ class SupervisionService : Service() {
             releaseWakeLock()
             synchronized(wakeLockMonitor) { wakeLock = null }
             wakeEnrollmentCheck = { SupervisionStore(it).isEnrolled }
+            startServiceForWake = { start(it, FgsPolicy.Origin.APP) }
         }
 
         internal fun acquireWakeLock(context: Context) {
@@ -825,7 +827,14 @@ class SupervisionService : Service() {
             acquireWakeLock(context)
             wakePending.set(true)
             if (!foregroundActive) {
-                runCatching { start(context, FgsPolicy.Origin.APP) }
+                val started = runCatching { startServiceForWake(context) }.getOrDefault(false)
+                if (!started) {
+                    wakePending.set(false)
+                    releaseWakeLock()
+                    runCatching {
+                        SupervisionWatchdog.onStartRefused(context.applicationContext ?: context, FgsPolicy.Origin.APP)
+                    }
+                }
             }
         }
 

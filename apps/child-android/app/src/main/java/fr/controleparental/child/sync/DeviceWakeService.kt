@@ -2,6 +2,7 @@ package fr.controleparental.child.sync
 
 import android.content.Context
 import android.content.pm.PackageManager
+import fr.controleparental.child.BuildConfig
 import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
@@ -11,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
@@ -226,18 +230,38 @@ object DeviceWakeClient {
         }
     }
 
-    suspend fun unregister(context: Context, notifyDistributor: Boolean = true) {
+    suspend fun unregister(
+        context: Context,
+        notifyDistributor: Boolean = true,
+        previousEnrollment: SupervisionStore.Enrollment? = null,
+    ) {
         val app = context.applicationContext ?: context
         if (notifyDistributor) runCatching { UnifiedPush.unregister(app) }
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val store = runCatching { SupervisionStore(app) }.getOrNull()
-        val e = store?.load()
-        if (store != null && e != null) {
+        val live = store?.load()
+        if (store != null && live != null) {
             runCatching {
                 SupabaseClient(store, Http.syncClient).rpc(
                     "device_push_unregister",
-                    JSONObject().put("p_device_id", e.deviceId),
+                    JSONObject().put("p_device_id", live.deviceId),
                 )
+            }
+        } else if (previousEnrollment != null && previousEnrollment.accessToken.isNotBlank()) {
+            // C15 : lors d'un désappairage, SupervisionStore a déjà vidé les préférences.
+            // On notifie le serveur en best-effort avec le jeton capturé juste avant (en complément du trigger serveur).
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val body = JSONObject().put("p_device_id", previousEnrollment.deviceId).toString()
+                        .toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val req = Request.Builder()
+                        .url("${BuildConfig.SUPABASE_URL.trimEnd('/')}/rest/v1/rpc/device_push_unregister")
+                        .header("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                        .header("Authorization", "Bearer ${previousEnrollment.accessToken}")
+                        .post(body)
+                        .build()
+                    Http.syncClient.newCall(req).execute().close()
+                }
             }
         }
         prefs.edit().clear().apply()

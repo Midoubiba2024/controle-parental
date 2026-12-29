@@ -275,13 +275,11 @@ begin
     raise exception 'family_storage_full' using errcode = 'P0001';
   end if;
 
+  -- Réservation toujours avec message_id NULL : le rattachement passe uniquement par
+  -- attachment_attach_message (qui vérifie l'auteur, la présence Storage, la taille/MIME
+  -- réels et les quotas cumulés par message).
   if p_message_id is not null then
-    if not exists (
-      select 1 from public.messages m
-       where m.id = p_message_id and m.child_id = p_child_id and m.family_id = v_family
-    ) then
-      raise exception 'invalid_message' using errcode = '22023';
-    end if;
+    raise exception 'invalid_message' using errcode = '22023';
   end if;
 
   v_path := v_family::text || '/' || p_child_id::text || '/' || v_id::text || app.attachment_safe_ext(p_mime_type);
@@ -290,7 +288,7 @@ begin
     id, family_id, child_id, message_id, sender_role, sender_user_id,
     kind, mime_type, file_name, size_bytes, duration_sec, storage_path, expires_at
   ) values (
-    v_id, v_family, p_child_id, p_message_id, v_role, v_uid,
+    v_id, v_family, p_child_id, null, v_role, v_uid,
     p_kind, lower(p_mime_type), v_clean_name, p_size_bytes, p_duration_sec, v_path, v_expires
   );
 
@@ -352,16 +350,18 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_uid        uuid := (select auth.uid());
-  v_msg        public.messages;
-  v_imgs       integer := 0;
-  v_others     integer := 0;
-  v_linked     integer := 0;
-  v_att        record;
-  v_meta       jsonb;
-  v_real_size  bigint;
-  v_real_mime  text;
-  v_max_bytes  bigint;
+  v_uid          uuid := (select auth.uid());
+  v_msg          public.messages;
+  v_imgs         integer := 0;
+  v_others       integer := 0;
+  v_exist_imgs   integer := 0;
+  v_exist_others integer := 0;
+  v_linked       integer := 0;
+  v_att          record;
+  v_meta         jsonb;
+  v_real_size    bigint;
+  v_real_mime    text;
+  v_max_bytes    bigint;
 begin
   if v_uid is null then
     raise exception 'unauthenticated' using errcode = '28000';
@@ -370,13 +370,29 @@ begin
     raise exception 'invalid_attachments' using errcode = '22023';
   end if;
 
-  select * into v_msg from public.messages where id = p_message_id;
+  select * into v_msg from public.messages where id = p_message_id for update;
   if v_msg.id is null then
     raise exception 'invalid_message' using errcode = '22023';
   end if;
-  if not (app.is_parent_of(v_msg.family_id) or coalesce(v_msg.child_id = app.current_child_id(), false)) then
+  -- Vérifier l'auteur du message : un parent ne peut rattacher qu'à un message parent,
+  -- et l'enfant uniquement à un message enfant (empêche de joindre des fichiers au message de l'autre).
+  if v_msg.sender = 'parent' then
+    if not app.is_parent_of(v_msg.family_id) then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  elsif v_msg.sender = 'child' then
+    if not coalesce(v_msg.child_id = app.current_child_id(), false) then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  else
     raise exception 'forbidden' using errcode = '42501';
   end if;
+
+  select count(*) filter (where a.kind = 'image')::integer,
+         count(*) filter (where a.kind <> 'image')::integer
+    into v_exist_imgs, v_exist_others
+    from public.message_attachments a
+   where a.message_id = v_msg.id;
 
   select count(*) filter (where a.kind = 'image')::integer,
          count(*) filter (where a.kind <> 'image')::integer
@@ -390,7 +406,9 @@ begin
   if (v_imgs + v_others) <> cardinality(p_attachment_ids) then
     raise exception 'invalid_attachments' using errcode = '22023';
   end if;
-  if v_imgs > 3 or v_others > 1 or (v_imgs > 0 and v_others > 0) then
+  if (v_exist_imgs + v_imgs) > 3
+     or (v_exist_others + v_others) > 1
+     or ((v_exist_imgs + v_imgs) > 0 and (v_exist_others + v_others) > 0) then
     raise exception 'too_many_attachments_per_message' using errcode = '22023';
   end if;
 
@@ -484,7 +502,11 @@ begin
             select q.id, q.storage_path, q.queued_at as sort_at
               from app.attachment_purge_queue q
              where q.family_id = v_family
-               and (p_child_id is null or q.child_id = p_child_id or q.child_id is null)
+               and (
+                 p_child_id is null
+                 or q.child_id = p_child_id
+                 or (q.child_id is null and app.is_parent_of(v_family))
+               )
           ) u
          order by sort_at asc
          limit 50
@@ -517,12 +539,13 @@ begin
       raise exception 'forbidden' using errcode = '42501';
     end if;
   else
-    if not exists (
-      select 1 from public.memberships m
-       where m.family_id = p_family_id and m.user_id = v_uid and m.role = 'owner'
-    ) then
+    -- Mêmes garde-fous que rgpd_delete_family : propriétaire + second facteur (app.is_owner_of).
+    if not app.is_owner_of(p_family_id) then
       raise exception 'forbidden' using errcode = '42501';
     end if;
+  end if;
+  if not app.recent_auth(600) then
+    raise exception 'reauthentication_needed' using errcode = '42501';
   end if;
 
   update public.message_attachments a
@@ -582,6 +605,43 @@ end;
 $$;
 revoke execute on function public.attachments_mark_purged(uuid[]) from public, anon;
 grant  execute on function public.attachments_mark_purged(uuid[]) to authenticated;
+
+create or replace function app.family_has_storage_attachments(p_family_id uuid)
+returns boolean
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_exists boolean := false;
+begin
+  if to_regclass('storage.objects') is null then
+    return false;
+  end if;
+  execute 'select exists (select 1 from storage.objects where bucket_id = $1 and name like $2)'
+    into v_exists using 'message-attachments', p_family_id::text || '/%';
+  return coalesce(v_exists, false);
+end;
+$$;
+revoke execute on function app.family_has_storage_attachments(uuid) from public, anon, authenticated;
+
+-- Garde serveur : empêche la suppression d'une famille (rgpd_delete_family ou delete_my_account)
+-- tant qu'il reste au moins un fichier de cette famille dans storage.objects (évite tout fichier orphelin).
+create or replace function app.trg_families_block_delete_with_storage_attachments()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if app.family_has_storage_attachments(old.id) then
+    raise exception 'family_attachments_not_purged' using errcode = 'P0001';
+  end if;
+  return old;
+end;
+$$;
+revoke execute on function app.trg_families_block_delete_with_storage_attachments() from public, anon, authenticated;
+
+drop trigger if exists trg_families_block_delete_with_storage_attachments on public.families;
+create trigger trg_families_block_delete_with_storage_attachments
+  before delete on public.families
+  for each row execute function app.trg_families_block_delete_with_storage_attachments();
 
 -- Compartiment privé Supabase Storage + politiques RLS strictes (uniquement en prod Supabase).
 do $$

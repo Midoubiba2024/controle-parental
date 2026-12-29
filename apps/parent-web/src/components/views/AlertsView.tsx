@@ -147,7 +147,8 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   const isFiltered = status !== "all" || type !== "" || child !== "";
 
   const renderAlert = (a: ParentAlert, pinned = false) => {
-    const Icon = ICONS[a.type];
+    const Icon = (ICONS as Record<string, LucideIcon | undefined>)[a.type] ?? BellRing;
+    const typeLabel = isAlertType(a.type) ? t(`enums.alertType.${a.type}`) : t("views.alerts.title");
     const read = isRead(a);
     const push = alertPushLabel(a);
     const childName = children.length > 1 && a.child_id ? childNames.get(a.child_id) : null;
@@ -163,14 +164,14 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
         onPointerDown={pinned ? undefined : () => startLongPress(a.id)}
         onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress}>
         {selecting && !pinned && (
-          <RowCheck sel={sel} id={a.id} label={`${t(`enums.alertType.${a.type}`)} — ${fmtDateTime(a.occurred_at)}`} />
+          <RowCheck sel={sel} id={a.id} label={`${typeLabel} — ${fmtDateTime(a.occurred_at)}`} />
         )}
         <span className={`tile-ic alert-ic ${toneOf(a)}`} aria-hidden="true"><Icon {...ic} size={18} /></span>
         <div className="alert-body">
           <div className="alert-head">
             <span className="alert-head-left">
               {!read && <span className="unread-dot" aria-label={t("views.alerts.unread")} title={t("views.alerts.unread")} />}
-              <span className="alert-type">{t(`enums.alertType.${a.type}`)}</span>
+              <span className="alert-type">{typeLabel}</span>
               {a.severity === "critical" && <span className="badge danger">{t("views.alerts.severity.critical")}</span>}
               {a.repeat_count > 1 && <span className="badge">{t("views.alerts.repeated", { count: a.repeat_count })}</span>}
               {childName && <span className="badge alert-child-pill">{childName}</span>}

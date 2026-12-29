@@ -196,17 +196,18 @@ class PolicyClient(private val store: SupervisionStore) {
         val since = URLEncoder.encode(sinceEffective, "UTF-8")
         // Lot B7 : les messages miroirs d'une commande « À l'écran » (source_command_id non null)
         // ont déjà été affichés par la commande : ne pas les notifier une seconde fois.
-        // Repli transparent sans le filtre si le serveur n'a pas encore la migration 0116.
+        // Repli sans le filtre UNIQUEMENT si le serveur renvoie « colonne inconnue » (0116 pas encore appliquée),
+        // jamais sur une panne réseau.
         val filtered = client.get(
             "messages",
             "child_id=eq.${e.childId}&sender=eq.parent&source_command_id=is.null&created_at=gt.$since" +
                 "&order=created_at.asc&select=id,body,created_at",
         )
-        val res = if (filtered is SupabaseClient.GetResult.Ok) filtered else client.get(
+        val res = if (isMissingColumn(filtered, "source_command_id")) client.get(
             "messages",
             "child_id=eq.${e.childId}&sender=eq.parent&created_at=gt.$since" +
                 "&order=created_at.asc&select=id,body,created_at",
-        )
+        ) else filtered
         val arr = rows(res) ?: return emptyList()
         val out = mutableListOf<MessageRow>()
         for (i in 0 until arr.length()) {
@@ -227,8 +228,9 @@ class PolicyClient(private val store: SupervisionStore) {
         val tail = "&created_at=gt.$since&order=created_at.desc&limit=${Conversation.MAX_SHOWN}"
         val threadRes = client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at,source_command_id")
         val thread = rows(
-            if (threadRes is SupabaseClient.GetResult.Ok) threadRes
-            else client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at"),
+            if (isMissingColumn(threadRes, "source_command_id"))
+                client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at")
+            else threadRes,
         ) ?: return null
         // Reçus par CET appareil seulement ; illisibles : le fil s'affiche sans eux.
         val commands = rows(client.get(
@@ -237,29 +239,33 @@ class PolicyClient(private val store: SupervisionStore) {
         val mirroredCommandIds = thread.objects().mapNotNull { o ->
             if (o.isNull("source_command_id")) null else o.optString("source_command_id").takeIf { it.isNotBlank() }
         }.toSet()
-        // Lot B3 : pièces jointes liées aux messages (silencieux si 0115 pas encore en base).
-        val attArr = rows(client.get(
-            "message_attachments",
-            "child_id=eq.${e.childId}&message_id=not.is.null&order=created_at.asc&limit=200" +
-                "&select=id,message_id,kind,file_name,size_bytes,duration_sec,storage_path,expires_at,purged_at",
-        )) ?: JSONArray()
+        // Lot B3 : lire UNIQUEMENT les pièces jointes des messages affichés (sans troncature à 200).
+        val messageIds = thread.objects().mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.distinct()
         val nowMs = System.currentTimeMillis()
         val byMsg = HashMap<String, MutableList<MessageAttachments.AttachmentUi>>()
-        for (o in attArr.objects()) {
-            val mid = o.optString("message_id").takeIf { it.isNotBlank() } ?: continue
-            val kind = MessageAttachments.Kind.fromWire(o.optString("kind")) ?: continue
-            val expMs = ParentMessages.epochMs(o.optString("expires_at")) ?: 0L
-            val expired = !o.isNull("purged_at") || (expMs > 0L && expMs <= nowMs)
-            byMsg.getOrPut(mid) { mutableListOf() } += MessageAttachments.AttachmentUi(
-                id = o.optString("id"),
-                messageId = mid,
-                kind = kind,
-                fileName = o.optString("file_name"),
-                sizeBytes = o.optLong("size_bytes", 0L),
-                durationSec = if (o.isNull("duration_sec")) null else o.optInt("duration_sec"),
-                storagePath = o.optString("storage_path"),
-                expired = expired,
-            )
+        for (chunk in messageIds.chunked(40)) {
+            val inList = chunk.joinToString(",")
+            val attArr = rows(client.get(
+                "message_attachments",
+                "child_id=eq.${e.childId}&message_id=in.($inList)&order=created_at.asc" +
+                    "&select=id,message_id,kind,file_name,size_bytes,duration_sec,storage_path,expires_at,purged_at",
+            )) ?: continue
+            for (o in attArr.objects()) {
+                val mid = o.optString("message_id").takeIf { it.isNotBlank() } ?: continue
+                val kind = MessageAttachments.Kind.fromWire(o.optString("kind")) ?: continue
+                val expMs = ParentMessages.epochMs(o.optString("expires_at")) ?: 0L
+                val expired = !o.isNull("purged_at") || (expMs > 0L && expMs <= nowMs)
+                byMsg.getOrPut(mid) { mutableListOf() } += MessageAttachments.AttachmentUi(
+                    id = o.optString("id"),
+                    messageId = mid,
+                    kind = kind,
+                    fileName = o.optString("file_name"),
+                    sizeBytes = o.optLong("size_bytes", 0L),
+                    durationSec = if (o.isNull("duration_sec")) null else o.optInt("duration_sec"),
+                    storagePath = o.optString("storage_path"),
+                    expired = expired,
+                )
+            }
         }
         return Conversation.merge(
             thread.objects().mapNotNull { o ->
@@ -302,6 +308,12 @@ class PolicyClient(private val store: SupervisionStore) {
     }
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+
+    /** Repli colonne absente (migration 0116 pas encore appliquée) : jamais sur panne réseau (http_0 / 5xx). */
+    private fun isMissingColumn(res: SupabaseClient.GetResult, col: String): Boolean {
+        val code = (res as? SupabaseClient.GetResult.Error)?.code ?: return false
+        return "42703" in code || col in code || code.startsWith("http_400:PGRST204")
+    }
 
     /** Message de l'enfant à ses parents. [id] : généré par l'écran, un nouvel essai ne fait pas de doublon. */
     suspend fun sendMessage(id: String, body: String): Boolean {

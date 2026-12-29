@@ -184,20 +184,59 @@ select t.ok(:purged_q = 1
         and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path2'),
   '55 E fichier supprimé de Storage puis retiré de la file (zéro reste)');
 
--- Préparation de l'effacement RGPD d'un enfant : rend effaçables les pièces encore actives AVANT rgpd_delete_child.
+-- Préparation de l'effacement RGPD d'un enfant : exige authentification récente (A1),
+-- puis rend effaçables les pièces encore actives AVANT rgpd_delete_child.
 select t.act(:'PA', false); set role authenticated;
 select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'photo3.jpg', 200000)) ->> 'id' as att3 \gset
+-- A4 : p_message_id non nul refusé dans attachment_prepare_upload (pas de contournement).
+select t.err($$select public.attachment_prepare_upload('$$ || :'lea' || $$', 'image', 'image/jpeg', 'bypass.jpg', 10000, null, '$$ || :'msg1' || $$')$$,
+  'invalid_message', '55 A4 attachment_prepare_upload refuse p_message_id non nul');
+-- A4 : l'enfant ne peut pas rattacher une pièce au message du parent ; le cumul > 3 images est refusé.
 reset role;
 select storage_path as path3 from public.message_attachments where id = :'att3' \gset
 select t.act(:'PA', false); set role authenticated;
 insert into storage.objects (bucket_id, name, owner, metadata)
 values ('message-attachments', :'path3', :'PA', jsonb_build_object('size', 200000, 'mimetype', 'image/jpeg'));
+reset role;
+select t.act(:'AL', true); set role authenticated;
+select t.errstate($$select public.attachment_attach_message(array['$$ || :'att_child' || $$']::uuid[], '$$ || :'msg1' || $$')$$,
+  '42501', '55 A4 l''enfant ne peut pas rattacher de pièce au message d''un parent');
+reset role;
+-- A4 : cumul au-delà de 3 images sur un même message (2 + 2) refusé.
+select t.act(:'PA', false); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Test cumul 3 images') returning id as msg_cumul \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'c1.jpg', 10000)) ->> 'id' as c1 \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'c2.jpg', 10000)) ->> 'id' as c2 \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'c3.jpg', 10000)) ->> 'id' as c3 \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'c4.jpg', 10000)) ->> 'id' as c4 \gset
+reset role;
+insert into storage.objects (bucket_id, name, owner, metadata)
+select 'message-attachments', storage_path, :'PA', jsonb_build_object('size', 10000, 'mimetype', 'image/jpeg')
+  from public.message_attachments where id in (:'c1', :'c2', :'c3', :'c4');
+select t.act(:'PA', false); set role authenticated;
+select public.attachment_attach_message(array[:'c1', :'c2']::uuid[], :'msg_cumul') \g /dev/null
+select t.err($$select public.attachment_attach_message(array['$$ || :'c3' || $$','$$ || :'c4' || $$']::uuid[], '$$ || :'msg_cumul' || $$')$$,
+  'too_many_attachments_per_message', '55 A4 attacher 2 + 2 images sur le même message dépasse la limite de 3');
+reset role;
+delete from storage.objects where bucket_id = 'message-attachments'
+  and name in (select storage_path from public.message_attachments where id in (:'c1', :'c2', :'c3', :'c4'));
+delete from public.message_attachments where id in (:'c1', :'c2', :'c3', :'c4');
+delete from public.messages where id = :'msg_cumul';
+
+-- A1 : attachments_prepare_erasure refuse sans authentification récente (< 10 min) et sans second facteur pour toute la famille.
+select t.act3(:'PA', false, 'aal1', interval '20 minutes'); set role authenticated;
+select t.err($$select public.attachments_prepare_erasure('$$ || :'fd' || $$', '$$ || :'lea' || $$')$$,
+  'reauthentication_needed', '55 A1 attachments_prepare_erasure (enfant) exige une authentification récente');
+select t.err($$select public.attachments_prepare_erasure('$$ || :'fd' || $$', null)$$,
+  'reauthentication_needed', '55 A1 attachments_prepare_erasure (famille) exige une authentification récente');
+reset role;
+select t.act3(:'PA', false, 'aal1'); set role authenticated;
 select public.attachments_prepare_erasure(:'fd', :'lea') as prep_erase \gset
 delete from storage.objects where bucket_id = 'message-attachments' and name = :'path3';
 reset role;
 select t.ok(exists (select 1 from jsonb_array_elements(:'prep_erase'::jsonb) e where e ->> 'storage_path' = :'path3')
         and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path3'),
-  '55 E attachments_prepare_erasure permet d''effacer les fichiers actifs avant rgpd_delete_child');
+  '55 E attachments_prepare_erasure (avec ré-authentification) permet d''effacer les fichiers actifs avant rgpd_delete_child');
 
 -- F — Point D : allowed_mime_types sur le compartiment + contrôle serveur taille/MIME réels
 select t.ok((select 'image/jpeg' = any(allowed_mime_types)
@@ -248,6 +287,25 @@ reset role;
 select t.ok((:'del_child_res'::jsonb ->> 'deleted') = 'child'
         and exists (select 1 from app.attachment_purge_queue where family_id = :'fd' and child_id is null and storage_path = :'path4'),
   '55 E2 rgpd_delete_child réussit avec pièce jointe restante et enfile le chemin avec child_id = NULL');
+-- C13 : une ligne de file sans enfant (child_id IS NULL) n'est PAS exposée à un autre enfant de la famille, seulement au parent.
+insert into public.children (family_id, display_name, age_profile) values (:'fd', 'Hugo', 'preteen') returning id as hugo \gset
+insert into auth.users (id, is_anonymous) values ('55000000-0000-0000-0000-000000000004', true);
+select t.act(:'PA', false); set role authenticated;
+select (public.pairing_start(:'fd', :'hugo', 'standard'))->>'code' as code_h \gset
+reset role;
+select t.act('55000000-0000-0000-0000-000000000004', true); set role authenticated;
+select public.pairing_complete(:'code_h', '{"platform":"android","model":"Tablette Hugo"}'::jsonb) \g /dev/null
+select public.attachments_expired_paths(:'fd', :'hugo') as exp_hugo \gset
+reset role;
+select t.ok(not exists (select 1 from jsonb_array_elements(:'exp_hugo'::jsonb) e where e ->> 'storage_path' = :'path4'),
+  '55 C13 un autre enfant ne reçoit pas les lignes de file sans child_id qu''il ne peut pas purger');
+
+-- A2 : rgpd_delete_family est refusé tant qu'un fichier de la famille existe encore dans storage.objects.
+select t.act3(:'PA', false, 'aal1'); set role authenticated;
+select t.err($$select public.rgpd_delete_family('$$ || :'fd' || $$')$$,
+  'family_attachments_not_purged', '55 A2 rgpd_delete_family refusé tant qu''un fichier reste dans storage.objects');
+reset role;
+
 select t.act(:'PA', false); set role authenticated;
 select public.attachments_expired_paths(:'fd', null) as exp_after_child \gset
 select t.ok(exists (select 1 from jsonb_array_elements(:'exp_after_child'::jsonb) e where e ->> 'storage_path' = :'path4'),
@@ -262,7 +320,27 @@ select t.ok(:purged_after_child = 1
         and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path4'),
   '55 E2 le parent efface le fichier de l''enfant supprimé puis vide la file');
 
+-- A2 suite : une fois les fichiers effacés de Storage, rgpd_delete_family réussit.
+select t.act3(:'PA', false, 'aal1'); set role authenticated;
+select public.rgpd_delete_family(:'fd') as del_fam_res \gset
+reset role;
+select t.ok((:'del_fam_res'::jsonb ->> 'deleted') = 'family',
+  '55 A2 rgpd_delete_family réussit une fois tous les fichiers Storage purgés');
+
+-- A2 compte : delete_my_account (action = delete) est lui aussi bloqué tant qu'un fichier reste dans Storage.
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'fm' || '/00000000-0000-0000-0000-000000000000/reste.jpg', :'PB', jsonb_build_object('size', 1234, 'mimetype', 'image/jpeg'));
+select t.act3(:'PB', false, 'aal1'); set role authenticated;
+select t.err($$select public.delete_my_account(jsonb_build_array(jsonb_build_object('family_id', '$$ || :'fm' || $$', 'action', 'delete')))$$,
+  'family_attachments_not_purged', '55 A2 delete_my_account refusé tant qu''un fichier de la famille reste dans storage.objects');
+reset role;
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'fm' || '/00000000-0000-0000-0000-000000000000/reste.jpg';
+select t.act3(:'PB', false, 'aal1'); set role authenticated;
+select public.delete_my_account(jsonb_build_array(jsonb_build_object('family_id', :'fm', 'action', 'delete'))) as del_acc_res \gset
+reset role;
+select t.ok((:'del_acc_res'::jsonb ->> 'deleted')::boolean = true,
+  '55 A2 delete_my_account réussit une fois les fichiers Storage de la famille purgés');
+
 -- Nettoyage des acteurs du test
 select set_config('request.jwt.claims', '', false) \g /dev/null
-delete from public.families where id in (:'fd', :'fm');
-delete from auth.users where id in (:'PA', :'PB', :'AL');
+delete from auth.users where id in (:'PA', :'AL', '55000000-0000-0000-0000-000000000004');

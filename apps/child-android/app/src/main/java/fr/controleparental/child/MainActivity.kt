@@ -171,6 +171,7 @@ class MainActivity : ComponentActivity() {
                         PairingScreen(
                             store = store,
                             notice = unenrolled,
+                            legacyBlocked = legacyAppInstalled,
                             topBanner = if (legacyAppInstalled) {
                                 { LegacyAppBanner { openLegacyUninstall() } }
                             } else {
@@ -184,8 +185,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openLegacyUninstall() {
-        runCatching { startActivity(LegacyAppGuard.uninstallIntent()) }
-            .onFailure { runCatching { startActivity(LegacyAppGuard.detailsIntent()) } }
+        runCatching { startActivity(LegacyAppGuard.detailsIntent()) }
     }
 
     private fun openNotificationSettings() {

@@ -292,7 +292,7 @@ L’application enfant utilise désormais l’identifiant **`fr.coconfamilial.en
 
 1. **Autoriser chaque téléphone de la famille chez Google** (une seule fois par téléphone, 50 au maximum) : sur Android Developer Console, ouvrez l’onglet **Appareils**, générez le QR code ou le lien d’autorisation, et validez-le sur le téléphone de l’enfant.
 2. **Ne jamais laisser les deux applications installées ensemble** (deux services de supervision et deux filtres réseau entreraient en conflit — l’application affiche un bandeau d’alerte si l’ancienne est encore présente) :
-   - dans l’application parent (**Appareils**), retirez d’abord l’ancien téléphone ;
+   - dans l’application parent (**Famille**), retirez d’abord l’ancien téléphone ;
    - désinstallez l’ancienne application sur le téléphone de l’enfant ;
    - installez le nouvel APK signé (`fr.coconfamilial.enfant`) ;
    - refaites l’appairage (§4) et réactivez les autorisations demandées (§5).

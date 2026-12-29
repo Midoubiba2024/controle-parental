@@ -230,6 +230,7 @@ class SupervisionStore(context: Context) {
      * rendre le statut de propriétaire de l'appareil ([UnenrollReason.DEVICE_REMOVED]).
      */
     fun unenroll(reason: UnenrollReason, majority: Boolean = false) {
+        val previous = load()
         prefs.edit().clear()
             .putString(KEY_UNENROLL_REASON, reason.name)
             // LOT 21 — fin à 18 ans : seulement le message de l'écran d'appairage.
@@ -240,7 +241,7 @@ class SupervisionStore(context: Context) {
         _current.value = null
         _callConsents.value = null
         _unenrolled.value = reason
-        Unenrollment.releaseAsync(appContext, reason)
+        Unenrollment.releaseAsync(appContext, reason, previous)
     }
 
     /** Message de désenrôlement affiché : consommé par l'écran d'appairage. */

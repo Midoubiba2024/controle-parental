@@ -282,6 +282,9 @@ begin
     raise exception 'invalid_calls' using errcode = '22023';
   end if;
 
+  -- Verrou identique à calls_consent_stop / calls_consent_answer : sérialise tout envoi
+  -- avec un arrêt ou un retrait d'accord, afin qu'aucun numéro complet ne survive à l'arrêt.
+  perform app.calls_consent_lock(d.child_id);
   select s.since, s.text_version into v_since, v_version
     from public.call_sharing s where s.device_id = d.id for share;
   if app.calls_sharing_status(d.id) <> 'on' then
@@ -358,8 +361,9 @@ declare
   v_secret text;
   v_lim    integer := greatest(1, least(coalesce(p_limit, 500), 1000));
 begin
-  -- Lot B2 : si l'enfant a refusé ou retiré son accord sur tous ses appareils actifs,
-  -- plus aucun appel n'est visible.
+  -- Lot B2 : lorsque le partage n'est actif sur aucun appareil, calls_list_with_numbers
+  -- ne déchiffre aucun numéro et renvoie [] ; l'historique déjà partagé dans comm_events
+  -- reste régi par docs/26 (effacement par le parent ou expiration à 90 jours).
   if not exists (
     select 1 from public.devices d
      where d.child_id = c.id
@@ -384,7 +388,10 @@ begin
                  'counterparty_hash', e.counterparty_hash,
                  'counterparty_last4', e.counterparty_last4,
                  'full_number', case
-                   when fn.number_enc is not null and v_secret is not null
+                   when fn.number_enc is not null
+                    and v_secret is not null
+                    and ed.revoked_at is null
+                    and app.calls_sharing_status(e.device_id) = 'on'
                      then extensions.pgp_sym_decrypt(fn.number_enc, v_secret)
                    else null
                  end,
@@ -394,6 +401,7 @@ begin
                  'created_at', e.created_at
                ) as row_json
           from public.comm_events e
+          left join public.devices ed on ed.id = e.device_id
           left join app.call_full_numbers fn on fn.comm_event_id = e.id
           left join public.call_contacts cc
             on cc.child_id = e.child_id and cc.counterparty_hash = e.counterparty_hash
@@ -407,7 +415,26 @@ $$;
 revoke execute on function public.calls_list_with_numbers(uuid, integer) from public, anon;
 grant  execute on function public.calls_list_with_numbers(uuid, integer) to authenticated;
 comment on function public.calls_list_with_numbers(uuid, integer) is
-  'Lot B2 + Lot 39 : appels de l''enfant avec numéro entier déchiffré (si accord actif sur textes B2) et nom donné par le parent. Renvoie [] si le partage n''est pas actif.';
+  'Lot B2 + Lot 39 : appels de l''enfant avec numéro entier déchiffré uniquement si l''accord est actif sur l''appareil d''origine non révoqué, et nom donné par le parent. Renvoie [] si le partage n''est actif sur aucun appareil (l''historique déjà partagé reste géré selon docs/26).';
+
+-- Retrait d'un appareil (revoked_at) : effacement immédiat côté serveur des numéros complets chiffrés de cet appareil.
+create or replace function app.trg_devices_revoke_purge_calls()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if old.revoked_at is null and new.revoked_at is not null then
+    delete from app.call_full_numbers where device_id = new.id;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.trg_devices_revoke_purge_calls() from public, anon, authenticated;
+
+drop trigger if exists trg_devices_revoke_purge_calls on public.devices;
+create trigger trg_devices_revoke_purge_calls
+  after update of revoked_at on public.devices
+  for each row execute function app.trg_devices_revoke_purge_calls();
 
 -- 8) Export RGPD pour call_contacts
 create or replace function app.export_call_contacts(p_child uuid)

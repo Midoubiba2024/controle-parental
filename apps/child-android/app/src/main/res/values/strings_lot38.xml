@@ -26,10 +26,10 @@
     </string-array>
     <string name="calls_know_title">Bon à savoir</string>
     <string-array name="calls_know_lines">
-        <item>Tu peux arrêter dans «\u00A0Appareil\u00A0» : c\'est tout de suite, tous les numéros complets enregistrés sont effacés immédiatement, et rien d\'autre ne change dans l\'application.</item>
+        <item>Tu peux arrêter dans «\u00A0Appareil\u00A0» : arrêt immédiat sur ce téléphone, tous les numéros complets enregistrés sont effacés dès le retour du réseau, et rien d\'autre ne change dans l\'application.</item>
         <item>Tes parents voient ce que tu as choisi. Eux aussi peuvent arrêter le partage, mais jamais l\'activer à ta place.</item>
         <item>Si tu refuses ou arrêtes le partage, tes parents ne voient plus aucun appel.</item>
-        <item>Les numéros complets sont chiffrés sur le serveur de l\'application et effacés automatiquement au bout de 90 jours au plus, ou tout de suite dès que le partage s\'arrête.</item>
+        <item>Les numéros complets sont chiffrés sur le serveur de l\'application et effacés automatiquement au bout de 90 jours au plus, ou dès l\'arrêt du partage (arrêt immédiat sur ce téléphone, effacement dès le retour du réseau).</item>
     </string-array>
     <!-- Deux réponses de même importance. -->
     <string name="calls_accept">J\'accepte</string>
