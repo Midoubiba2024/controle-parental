@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
-import { purgeAllAttachmentsBeforeDelete } from "../../lib/attachments";
+import { purgeAllAttachmentsBeforeDelete, purgeExpiredAttachments } from "../../lib/attachments";
 import type { Child, Family } from "../../lib/types";
 import { Download, FileText, Trash2 } from "lucide-react";
 import { ic } from "../icons";
@@ -187,8 +187,13 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
     setBusy(true); setErr(null);
     const failed = await reauth.confirm();
     if (failed) { setBusy(false); setErr(failed); return; }
-    await purgeAllAttachmentsBeforeDelete(child.family_id, child.id).catch(() => {});
+    // Enfant seul : on purge les fichiers avant, puis si un reste survit, la file
+    // familiale prend le relais juste après rgpd_delete_child.
+    const purged = await purgeAllAttachmentsBeforeDelete(child.family_id, child.id);
     const { error } = await supabase.rpc("rgpd_delete_child", { p_child_id: child.id });
+    if (!error && purged.remaining > 0) {
+      void purgeExpiredAttachments(child.family_id, null);
+    }
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }
     setStep(0); setConfirmText(""); reauth.reset();
@@ -243,7 +248,14 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
     setBusy(true); setErr(null);
     const failed = await reauth.confirm();
     if (failed) { setBusy(false); setErr(failed); return; }
-    await purgeAllAttachmentsBeforeDelete(family.id, null).catch(() => {});
+    // Famille entière : une fois supprimée, plus personne n'a le droit d'effacer les fichiers.
+    // On refuse donc de continuer s'il reste des fichiers non effacés après réessai.
+    const purged = await purgeAllAttachmentsBeforeDelete(family.id, null);
+    if (purged.remaining > 0 || purged.error) {
+      setBusy(false);
+      setErr(t("views.privacy.attachmentsPurgeFailed"));
+      return;
+    }
     const { error } = await supabase.rpc("rgpd_delete_family", { p_family_id: family.id });
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }

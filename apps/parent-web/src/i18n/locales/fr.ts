@@ -1911,8 +1911,10 @@ const fr = {
         not_arrived: "L’arrivée de {name} dans la zone « {zone} », attendue à {time}, n’est pas encore signalée.",
         not_arrived_silent: "L’arrivée de {name} dans la zone « {zone} », attendue à {time}, n’est pas signalée. Son téléphone ne donnait plus de nouvelles : il est peut-être éteint ou sans réseau.",
         social_video_limit: "{name} a atteint {minutes} min de réseaux sociaux et de vidéo aujourd’hui (seuil d’alerte : {threshold} min, sans blocage).",
-        storage_warning: "Le serveur atteint {percent} % de sa limite gratuite. Au-delà de 80 %, les données les plus anciennes (hors 7 derniers jours et SOS) sont nettoyées semaine par semaine.",
+        storage_warning: "Le serveur atteint {percent}\u00A0% de sa limite gratuite. Au-delà de 80\u00A0%, les données les plus anciennes (hors 7 derniers jours et SOS) sont nettoyées semaine par semaine.",
+        storage_warning_attachments: "L’espace de fichiers joints atteint {percent}\u00A0% de la limite familiale (700\u00A0Mo). Au-delà de 80\u00A0%, les pièces jointes de plus de 7 jours sont retirées semaine par semaine.",
         storage_pruned: "Nettoyage automatique effectué pour libérer de la place sur le serveur : {category} de la semaine du {week}. Les 7 derniers jours, les SOS et vos réglages ne sont jamais touchés.",
+        storage_pruned_attachments: "Nettoyage automatique des fichiers joints pour libérer de la place : pièces jointes de la semaine du {week}. Les 7 derniers jours ne sont jamais touchés.",
       },
       storageCategory: {
         attachments: "pièces jointes",
@@ -2873,6 +2875,7 @@ const fr = {
         confirmLabel: "Saisissez « {name} » pour confirmer",
         confirmButton: "Confirmer la suppression de la famille",
       },
+      attachmentsPurgeFailed: "Des fichiers joints n’ont pas pu être effacés. Réessayez dans un instant.",
     },
     family: {
       childrenTitle: "Enfants",

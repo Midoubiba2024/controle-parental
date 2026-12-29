@@ -200,6 +200,36 @@ select t.ok(exists (select 1 from jsonb_array_elements(:'prep_erase'::jsonb) e w
         and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path3'),
   '55 E attachments_prepare_erasure permet d''effacer les fichiers actifs avant rgpd_delete_child');
 
+-- Cas bloquant (Point B.1) : suppression d'un enfant qui a ENCORE un fichier présent (ex. coupure réseau).
+-- rgpd_delete_child doit réussir, mettre le chemin en file avec child_id = NULL, et le parent peut purger ensuite.
+select t.act(:'PA', false); set role authenticated;
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'photo4-cascade.jpg', 150000)) ->> 'id' as att4 \gset
+reset role;
+select storage_path as path4 from public.message_attachments where id = :'att4' \gset
+select t.act(:'PA', false); set role authenticated;
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path4', :'PA', jsonb_build_object('size', 150000, 'mimetype', 'image/jpeg'));
+reset role;
+select t.act3(:'PA', false, 'aal1'); set role authenticated;
+select public.rgpd_delete_child(:'lea') as del_child_res \gset
+reset role;
+select t.ok((:'del_child_res'::jsonb ->> 'deleted') = 'child'
+        and exists (select 1 from app.attachment_purge_queue where family_id = :'fd' and child_id is null and storage_path = :'path4'),
+  '55 E2 rgpd_delete_child réussit avec pièce jointe restante et enfile le chemin avec child_id = NULL');
+select t.act(:'PA', false); set role authenticated;
+select public.attachments_expired_paths(:'fd', null) as exp_after_child \gset
+select t.ok(exists (select 1 from jsonb_array_elements(:'exp_after_child'::jsonb) e where e ->> 'storage_path' = :'path4'),
+  '55 E2 la famille retrouve le chemin dans attachments_expired_paths après suppression de l''enfant');
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'path4';
+select public.attachments_mark_purged(array[(
+  select (e ->> 'id')::uuid from jsonb_array_elements(:'exp_after_child'::jsonb) e where e ->> 'storage_path' = :'path4' limit 1
+)]) as purged_after_child \gset
+reset role;
+select t.ok(:purged_after_child = 1
+        and not exists (select 1 from app.attachment_purge_queue where storage_path = :'path4')
+        and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path4'),
+  '55 E2 le parent efface le fichier de l''enfant supprimé puis vide la file');
+
 -- Nettoyage des acteurs du test
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');

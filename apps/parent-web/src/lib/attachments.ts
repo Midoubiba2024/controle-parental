@@ -340,7 +340,7 @@ export async function loadAttachmentsByMessage(
 }
 
 /** Nettoie discrètement les fichiers expirés (> 30 jours) ou mis en file dans Supabase Storage (sans service_role). */
-export async function purgeExpiredAttachments(familyId: string, childId: string): Promise<void> {
+export async function purgeExpiredAttachments(familyId: string, childId: string | null = null): Promise<void> {
   const { data, error } = await supabase.rpc("attachments_expired_paths", {
     p_family_id: familyId,
     p_child_id: childId,
@@ -355,34 +355,65 @@ export async function purgeExpiredAttachments(familyId: string, childId: string)
   }
 }
 
+const RPC_MISSING = new Set(["PGRST202", "42883"]);
+
 /**
  * Point B : efface tous les fichiers joints d'un enfant (ou de toute la famille)
- * dans Supabase Storage AVANT rgpd_delete_child / rgpd_delete_family, tant que le
- * parent dispose encore des droits RLS sur ces objets.
+ * dans Supabase Storage AVANT rgpd_delete_child / rgpd_delete_family / delete_my_account,
+ * tant que le parent dispose encore des droits RLS sur ces objets.
+ * Réessaie une fois si des fichiers restent, puis renvoie le nombre de fichiers restants
+ * (jamais d'échec silencieux).
  */
 export async function purgeAllAttachmentsBeforeDelete(
   familyId: string,
   childId: string | null = null,
-): Promise<void> {
-  const { data, error } = await supabase.rpc("attachments_prepare_erasure", {
-    p_family_id: familyId,
-    p_child_id: childId,
-  });
-  if (error || !Array.isArray(data) || data.length === 0) return;
-  const rows = data as { id: string; storage_path: string }[];
-  const byPath = new Map(rows.map((r) => [r.storage_path, r.id]));
-  const idsToMark: string[] = [];
-  for (const batch of chunkStoragePaths(rows.map((r) => r.storage_path), 50)) {
-    const rm = await supabase.storage.from(BUCKET).remove(batch);
-    if (rm.error) continue;
-    for (const p of batch) {
-      const id = byPath.get(p);
-      if (id) idsToMark.push(id);
+): Promise<{ remaining: number; error: string | null }> {
+  let lastError: string | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const prep = await supabase.rpc("attachments_prepare_erasure", {
+      p_family_id: familyId,
+      p_child_id: childId,
+    });
+    if (prep.error) {
+      // Serveur antérieur à 0115 : aucune table de pièces jointes, rien à purger.
+      if (RPC_MISSING.has(prep.error.code ?? "")) return { remaining: 0, error: null };
+      lastError = errorMessage(prep.error);
+      continue;
+    }
+    const rows = Array.isArray(prep.data) ? (prep.data as { id: string; storage_path: string }[]) : [];
+    if (rows.length === 0) return { remaining: 0, error: null };
+
+    const byPath = new Map(rows.map((r) => [r.storage_path, r.id]));
+    const idsToMark: string[] = [];
+    for (const batch of chunkStoragePaths(rows.map((r) => r.storage_path), 50)) {
+      const rm = await supabase.storage.from(BUCKET).remove(batch);
+      if (rm.error) {
+        lastError = errorMessage(rm.error);
+        continue;
+      }
+      for (const p of batch) {
+        const id = byPath.get(p);
+        if (id) idsToMark.push(id);
+      }
+    }
+    if (idsToMark.length > 0) {
+      const mk = await supabase.rpc("attachments_mark_purged", { p_ids: idsToMark });
+      if (mk.error) lastError = errorMessage(mk.error);
+    }
+
+    const check = await supabase.rpc("attachments_expired_paths", {
+      p_family_id: familyId,
+      p_child_id: childId,
+    });
+    if (!check.error && Array.isArray(check.data) && check.data.length === 0) {
+      return { remaining: 0, error: null };
+    }
+    const remaining = Array.isArray(check.data) ? check.data.length : rows.length;
+    if (attempt === 1) {
+      return { remaining, error: lastError ?? t("views.privacy.attachmentsPurgeFailed") };
     }
   }
-  if (idsToMark.length > 0) {
-    await supabase.rpc("attachments_mark_purged", { p_ids: idsToMark });
-  }
+  return { remaining: 1, error: lastError ?? t("views.privacy.attachmentsPurgeFailed") };
 }
 
 export function fmtFileSize(bytes: number): string {

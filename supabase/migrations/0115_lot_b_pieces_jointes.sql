@@ -80,9 +80,16 @@ begin
   if old.purged_at is null and old.storage_path is not null then
     -- N'enfile que si la famille existe encore (en cas de suppression entière de la
     -- famille, les fichiers doivent déjà avoir été effacés avant rgpd_delete_family).
+    -- Si l'enfant est en cours de suppression (rgpd_delete_child / majorité), sa ligne
+    -- public.children n'existe déjà plus : on met child_id à NULL pour ne jamais violer
+    -- la clé étrangère attachment_purge_queue_child_id_fkey.
     if exists (select 1 from public.families f where f.id = old.family_id) then
       insert into app.attachment_purge_queue (family_id, child_id, storage_path)
-      values (old.family_id, old.child_id, old.storage_path)
+      values (
+        old.family_id,
+        (select c.id from public.children c where c.id = old.child_id),
+        old.storage_path
+      )
       on conflict (storage_path) do nothing;
     end if;
   end if;

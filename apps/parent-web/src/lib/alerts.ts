@@ -260,10 +260,16 @@ export function alertText(a: ParentAlert, children: Child[]): string {
         threshold: typeof d.threshold_minutes === "number" ? d.threshold_minutes : 60,
       });
     case "storage_warning":
-      return t("views.alerts.text.storage_warning", {
-        percent: typeof d.percent === "number" ? d.percent : 70,
-      });
+      return t(
+        d.space === "attachments" ? "views.alerts.text.storage_warning_attachments" : "views.alerts.text.storage_warning",
+        { percent: typeof d.percent === "number" ? d.percent : 70 },
+      );
     case "storage_pruned": {
+      if (d.space === "attachments") {
+        return t("views.alerts.text.storage_pruned_attachments", {
+          week: typeof d.week_start === "string" ? d.week_start : t("common.none"),
+        });
+      }
       const cat = typeof d.category === "string" ? d.category : "";
       const catLabel = (["attachments", "locations", "web", "messages", "calls", "zones"] as const).includes(cat as never)
         ? t(`views.alerts.storageCategory.${cat as "attachments" | "locations" | "web" | "messages" | "calls" | "zones"}`)
