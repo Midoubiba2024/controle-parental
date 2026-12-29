@@ -1270,7 +1270,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
         }));
         assert.deepEqual(deborde, [], `${largeur} px ${sens} (${quoi}) : contenu hors de sa carte`);
       };
-      // Page repliée : toutes les 8 parties tiennent sans déborder.
+      // Page repliée : toutes les 9 parties tiennent sans déborder.
       await verifierCartes("repliée");
       // Pause & verrouillage : durée de pause bien entière, boutons >= 40px.
       const zone = await ouvrir(page, "instant");
@@ -1305,14 +1305,14 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
 });
 
 /* ------------------------------------------------------- 6. Demandes du parent (Lot A2) */
-essai("Page rangée : 8 parties repliées à l'arrivée, une seule ouverte à la fois, chacune avec son état", async () => {
+essai("Page rangée : 9 parties repliées à l'arrivée, une seule ouverte à la fois, chacune avec son état", async () => {
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.commande("lock_now", { ilYaMs: 3 * H, statut: "acked", resultat: "screen_locked" });
   await avecPage(serveur, async (page) => {
     const parties = page.locator(".rules-cols details.regles-partie");
     const ouvertes = () => page.locator(".rules-cols details.regles-partie[open]").evaluateAll((els) => els.map((el) => el.dataset.testid));
     assert.deepEqual(await parties.locator("summary h2").allInnerTexts(), [
-      "Pause & verrouillage", "Temps d’écran", "Plannings", "Règles par application",
+      "Pause & verrouillage", "Temps d’écran", "Offrir un bonus", "Plannings", "Règles par application",
       "Règles par catégorie", "Mode vacances & verrous", "Sauvegarde des réglages", "Dernières commandes",
     ]);
     assert.deepEqual(await ouvertes(), []);
@@ -1321,12 +1321,12 @@ essai("Page rangée : 8 parties repliées à l'arrivée, une seule ouverte à la
     assert.ok(etats.every((texte) => texte.trim().length > 0), `une partie sans état : ${JSON.stringify(etats)}`);
     assert.match(etats[0], /^Rien en cours$/);
     assert.match(etats[1], /^Aujourd’hui : /);
-    assert.match(etats[2], /^1 planning appliqué$/);
-    assert.match(etats[4], /^2 règles$/);
-    assert.match(etats[7], /^La dernière commande envoyée au téléphone$/);
+    assert.match(etats[3], /^1 planning appliqué$/);
+    assert.match(etats[5], /^2 règles$/);
+    assert.match(etats[8], /^La dernière commande envoyée au téléphone$/);
     const hauteur = await page.evaluate(() => document.querySelector(".rules-cols").getBoundingClientRect().height);
     if (captures) await page.screenshot({ path: join(captures, "page-rangee-390.png"), fullPage: true });
-    ok("8 parties repliées à l'arrivée dans l'ordre du parent, chacune avec son état en une ligne");
+    ok("9 parties repliées à l'arrivée dans l'ordre du parent, chacune avec son état en une ligne");
 
     await temps(page).locator("summary").click();
     assert.deepEqual(await ouvertes(), ["regles-time"]);
@@ -1616,6 +1616,39 @@ essai("La carte ouverte reste dans sa rangée", async () => {
       assert.equal(await carte.getAttribute("open"), null);
       ok("Carte fixe et panneau sous sa rangée à " + width);
     }
+  });
+});
+
+essai("Bonus ciblé par catégorie et application", async () => {
+  const serveur = new ServeurRegles();
+  const jeux = serveur.tables.app_inventory.filter((a) => a.category === "game");
+  serveur.tables.app_inventory.push({ ...jeux[0], id: "doublon" }, { ...jeux[0], id: "retire", package_name: "retire", removed_at: serveur.heure() });
+  await avecPage(serveur, async (page) => {
+    assert.equal(await page.getByTestId("regles-bonus").count(), 1);
+    const zone = await ouvrir(page, "bonus");
+    const cible = zone.getByLabel("Pour", { exact: true });
+    assert.equal(await cible.inputValue(), "all");
+    await cible.selectOption("category");
+    await zone.getByLabel("Catégorie", { exact: true }).selectOption("game");
+    await zone.getByLabel("min", { exact: true }).fill("17");
+    await bouton(zone, "Offrir").click();
+    await serveur.calme(page);
+    assert.deepEqual(serveur.tables.time_grants.map((g) => g.scope_package).sort(), jeux.map((a) => a.package_name).sort());
+    await cible.selectOption("apps");
+    await zone.getByRole("searchbox").fill("duolingo");
+    await zone.getByRole("checkbox", { name: /Duolingo/ }).check();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (captures) await page.screenshot({ path: join(captures, `bonus-cible-${width}.png`), fullPage: true });
+    }
+    await bouton(zone, "Offrir").click();
+    await serveur.calme(page);
+    assert.equal(serveur.tables.time_grants.at(-1).scope_package, "com.duolingo");
+    const apps = await ouvrir(page, "apps");
+    await apps.locator(".rule-filters button").first().click();
+    await apps.getByRole("searchbox").fill("duolingo");
+    assert.match(await apps.locator(".app-rule-row", { hasText: "Duolingo" }).innerText(), /17.min de bonus/);
+    ok("Bonus ciblés sans doublon et visibles par application");
   });
 });
 

@@ -11,10 +11,11 @@ import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, dayKey, fmtDuration, shiftDay } from "../../lib/format";
 import { SCHOOL_ZONES, keepZone, nextHolidays, readZone } from "../../lib/schoolHolidays";
 import type { CSSProperties } from "react";
-import { CalendarDays, Check, CircleCheck, Clock, LayoutGrid, Palmtree, Plus, Smartphone, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, CircleCheck, Clock, Gift, LayoutGrid, Palmtree, Plus, Smartphone, Trash2, X } from "lucide-react";
 import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { SettingsFileCard } from "../rules/SettingsFileCard";
 import { InstantControlCard } from "../rules/InstantControlCard";
+import { GrantBonus } from "../rules/GrantBonus";
 import { CommandsHistory } from "../rules/CommandsHistory";
 import { PartieRegles, RulesAccordionProvider } from "../rules/PartieRegles";
 import { SavedField, useEmptiedField } from "../rules/SavedField";
@@ -77,11 +78,15 @@ export function RulesView({ familyId, child, children = [], obs }: {
         </div>
       )}
 
-      {/* Lot A2 : 8 parties repliées à l'arrivée, une seule ouverte à la fois, dans l'ordre retenu. */}
+      {/* Lot A2 : 9 parties repliées à l'arrivée, une seule ouverte à la fois, dans l'ordre retenu. */}
       <div className="rules-cols">
         <InstantControlCard child={child} children={children} obs={obs} familyId={familyId}
           commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
         <TimeLimitsCard {...card} advised={child.age_profile} today={dailyUsage(obs, r)} />
+        <PartieRegles id="bonus" groupe={t("views.rules.groups.apps")} titre={t("views.rules.bonusTitle")}
+          icone={Gift} tone="sage" resume={t("views.rules.bonusSummary")}>
+          <GrantBonus familyId={familyId} children={[child]} onDone={r.reload} />
+        </PartieRegles>
         <SchedulesCard {...card} childName={child.display_name} />
         <AppRulesCard {...card} inventory={obs.inventory} devices={obs.devices} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
         <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
@@ -668,6 +673,8 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
           {visible.map((a) => {
             const rule = ruleFor(a.package_name);
             const ms = usageByPkg.get(a.package_name) ?? 0;
+            const bonus = r.grantsToday.reduce((sum, g) =>
+              g.scope_package === a.package_name ? sum + g.bonus_minutes : sum, 0);
             // « Valider » sort l'application de l'attente SANS la dispenser des limites.
             const awaitsValidation = awaits(a);
             const isValidated = r.validatedApps.has(a.package_name);
@@ -686,6 +693,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
                   <div className="app-rule-info">
                     <div className="app-rule-title-row">
                       <span className="nm">{label}</span>
+                      {bonus > 0 && <span className="badge sage">{t("views.rules.timeLimits.bonusToday", { minutes: bonus })}</span>}
                       {awaitsValidation && isValidated && (
                         <span className="badge sage">{t("views.rules.appRules.validated")}</span>
                       )}

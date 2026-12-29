@@ -1,9 +1,10 @@
+import { GrantBonus } from "../rules/GrantBonus";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { markSaved, useActions, useErased } from "../../lib/pageActions";
-import { latestReads, newId } from "../../lib/pageLogic";
+import { useActions, useErased } from "../../lib/pageActions";
+import { latestReads } from "../../lib/pageLogic";
 import { REQUEST_KIND_LABEL, answerRequest, isNewAppRequest, withdrawTodayAnswer } from "../../lib/rules";
 import { answerDetail, isActiveToday, type RequestAnswerChoice } from "../../lib/requestAnswer";
 import { RequestAnswer } from "../RequestAnswer";
@@ -177,7 +178,10 @@ export function RequestsView({ familyId, children, onChanged }: {
       </div>
 
       <div className="stack">
-        <GrantBonusCard familyId={familyId} children={children} onDone={refresh} />
+        <div className="card">
+          <h2 className="row"><Gift {...ic} />{t("views.requests.grantBonus.title")}</h2>
+          <GrantBonus familyId={familyId} children={children} onDone={refresh} />
+        </div>
         <div className="card">
           {(history.length > 0 || erased) ? (
             <EraseBar compact kind="requests" familyId={familyId} child={eraseChild} sel={sel}
@@ -251,59 +255,6 @@ function ConflictBox({ site, blockers, onConfirm, onCancel }: {
         </button>
         <button type="button" className="ghost" onClick={onCancel}>{t("views.filtering.conflict.cancel")}</button>
       </div>
-    </div>
-  );
-}
-
-function GrantBonusCard({ familyId, children, onDone }: {
-  familyId: string; children: Child[]; onDone: () => Promise<unknown>;
-}) {
-  const { t } = useI18n();
-  const [childId, setChildId] = useState(children[0]?.id ?? "");
-  const [minutes, setMinutes] = useState("15");
-  const giving = useActions();
-  const [done, setDone] = useState<string | null>(null);
-  // Bonus pas encore confirmé : le même essai, refait après une réponse perdue, reprend son
-  // identifiant et n'en crée pas un second.
-  const unconfirmed = useRef<{ id: string; of: string } | null>(null);
-
-  function grant(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fields = Array.from(e.currentTarget.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select"),
-      (field) => [field, field.value] as const);
-    const row = { child_id: childId, bonus_minutes: Math.max(0, parseInt(minutes, 10) || 0), grant_date: dayKey(0) };
-    void giving.run("bonus", async () => {
-      setDone(null);
-      const of = Object.values(row).join("|");
-      if (unconfirmed.current?.of !== of) unconfirmed.current = { id: newId(), of };
-      const { error } = await supabase.from("time_grants")
-        .insert({ id: unconfirmed.current.id, family_id: familyId, source: "manual", ...row });
-      if (error && error.code !== "23505") return { error: errorMessage(error) };   // 23505 : déjà créé
-      unconfirmed.current = null;
-      setDone(t("views.requests.grantBonus.done", {
-        count: row.bonus_minutes, name: children.find((c) => c.id === row.child_id)?.display_name ?? "" }));
-      fields.forEach(([field, value]) => markSaved(field, value));
-      return { error: null };
-    }, onDone);
-  }
-
-  if (children.length === 0) return null;
-  return (
-    <div className="card">
-      <h2 className="row" style={{ gap: 10 }}><span className="tile-ic tone-accent"><Gift {...ic} size={18} /></span>{t("views.requests.grantBonus.title")}</h2>
-      <p className="muted small" style={{ marginTop: -8 }}>{t("views.requests.grantBonus.hint")}</p>
-      <form className="inline" onSubmit={grant}>
-        {children.length > 1 && (
-          <select aria-label={t("views.requests.grantBonus.childLabel")} value={childId} onChange={(e) => setChildId(e.target.value)}>
-            {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-          </select>
-        )}
-        <input type="number" inputMode="numeric" min={0} aria-label={t("views.requests.grantBonus.unit")} value={minutes} onChange={(e) => setMinutes(e.target.value)} style={{ width: 96 }} />
-        <span className="muted small" style={{ alignSelf: "center" }}>{t("views.requests.grantBonus.unit")}</span>
-        <button aria-busy={giving.busy("bonus")} type="submit">{t("views.requests.grantBonus.submit")}</button>
-      </form>
-      <ActionError text={giving.errorOf("bonus")} />
-      {done && <p className="msg ok" role="status" style={{ marginTop: 8 }}>{done}</p>}
     </div>
   );
 }

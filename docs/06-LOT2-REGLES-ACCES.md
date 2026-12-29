@@ -475,11 +475,15 @@ Règles d'accès › « Sauvegarde des réglages ».
 
 Demandes du parent du 27/12/2026 (migration 0108, `RulesView.tsx`, `e2e/regles.mjs`) :
 
-- **Page rangée** : « Pause & verrouillage » reste ouverte ; chaque autre sujet (Temps d'écran,
-  Règles par catégorie, Règles par application, Mode vacances & verrous, Plannings, Sauvegarde des
-  réglages, Historique des commandes) est une **partie repliable** qui dit son état en une ligne
-  (`rules/PartieRegles.tsx`). Le choix est gardé pour l'onglet du navigateur ; le contenu reste
-  monté, une saisie en cours n'est jamais perdue en repliant.
+- **Page rangée** (mise à jour du 29/12) — Une seule carte ouverte à la fois. Son panneau
+  se place sous la rangée sur ordinateur et sous la carte sur téléphone. Le contenu reste
+  monté pour garder les saisies en cours.
+- **Bonus manuel** dans Demandes ou Règles & pauses — 1 à 1 440 minutes dans la console
+  (un jour, le schéma accepte tout entier non négatif). Pour tout, une ligne sans paquet.
+  Pour des applications, une ligne par paquet. Une catégorie désigne ses applications
+  installées au moment du choix, hors appareils révoqués, sans doublon. Les minutes
+  s’ajoutent à chaque limite applicable, sans lever un blocage. Pas de retrait de bonus.
+  Le retrait d’un accord de déblocage pour la journée reste disponible dans Demandes.
 - **Une seule limite de temps à la fois** : la limite quotidienne OU les limites par jour de la
   semaine, chacune avec son bouton « Enregistrer ». `public.time_limits_save` écrit celle que le
   parent enregistre et met l'autre **en réserve** (`access_policies.limit_set_aside`, jamais lue
@@ -489,8 +493,8 @@ Demandes du parent du 27/12/2026 (migration 0108, `RulesView.tsx`, `e2e/regles.m
   tant que le parent n'enregistre rien, et la page le dit. Un repère par âge (semaine et week-end
   différents) s'écrit comme sept limites par jour. Le fichier de réglages emporte la réserve.
 - **Pause** : en plus des durées proposées, « Autre durée… » accepte 1 à 1 440 minutes.
-- **« Nouvelles apps »** est coché à l'ouverture ; la recherche porte toujours sur toutes les
-  applications, et sans application récente la page propose « Voir toutes les applications ».
+- **Nouvelles** est le filtre initial des règles par application. Le texte recherché se
+  combine avec le filtre. Les compteurs tiennent compte de la recherche.
 - **Plus rien ne se grise pendant un enregistrement** (les écritures se suivent déjà une à une) :
   cocher une case ne désactive plus les listes des autres cartes.
 - **« Dernières commandes »** n'est plus dans « Pause & verrouillage » : l'état de la dernière

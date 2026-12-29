@@ -785,6 +785,8 @@ const fr = {
       },
       // Pastille d'une partie (même repliée) où un refus ou une saisie non enregistrée attend
       toCheck: "À vérifier",
+      bonusTitle: "Offrir un bonus",
+      bonusSummary: "Minutes en plus pour aujourd’hui",
       resumeRules: { zero: "Aucune règle", one: "{count} règle", other: "{count} règles" },
       explain: {
         title: "Comprendre les choix",
@@ -1172,6 +1174,14 @@ const fr = {
       grantBonus: {
         childLabel: "Enfant qui reçoit le bonus",
         title: "Octroyer un bonus",
+        for: "Pour",
+        all: "Tout",
+        apps: "Des applications",
+        category: "Une catégorie",
+        choose: "Choisir une catégorie",
+        appsHint: "Chaque application cochée reçoit ces minutes en plus sur ses limites. Le temps affiché est celui d’aujourd’hui.",
+        categoryHint: "Chaque application actuellement installée de cette catégorie reçoit ces minutes. Les installations futures ne sont pas incluses.",
+        review: "+ {minutes} min pour {recipients} aujourd’hui",
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
@@ -3846,7 +3856,7 @@ const fr = {
       add_schedule: "Crée un planning (coucher, école, temps calme) applicable à un ou plusieurs enfants, visible dans « Mes règles ».",
       approve: "Accepte la demande de votre enfant. Il reçoit la réponse sur son téléphone.",
       deny: "Refuse la demande de votre enfant, avec la raison éventuelle que vous écrivez. Il la lit sur son téléphone.",
-      bonus: "Ajoute des minutes de temps d’écran en plus pour aujourd’hui. L’enfant voit aussitôt son bonus.",
+      bonus: "Ajoute des minutes aujourd’hui pour tout ou pour chaque application choisie. Une catégorie inclut les applications actuellement installées.",
       mark_read: "Marque cette alerte comme lue dans votre application parent uniquement.",
       mark_all_read: "Marque toutes les alertes comme lues dans votre application parent.",
       select_mode: "Affiche les cases à cocher pour choisir les éléments à supprimer.",

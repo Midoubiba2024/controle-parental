@@ -12,7 +12,7 @@ import { ic } from "../icons";
 import { Depliant } from "../settings/PartieReglages";
 import type { Tone } from "../Ui";
 
-export type IdRegle = "instant" | "time" | "schedules" | "apps" | "categories" | "guards" | "file" | "history";
+export type IdRegle = "instant" | "bonus" | "time" | "schedules" | "apps" | "categories" | "guards" | "file" | "history";
 
 interface RulesAccordionCtx {
   openId: IdRegle | null;

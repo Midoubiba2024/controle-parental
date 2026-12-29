@@ -2903,3 +2903,12 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   .regles-partie:nth-child(n+5) > .reglages-corps { grid-row: 3; }
   .regles-partie:nth-child(n+9) > .reglages-corps { grid-row: 4; }
 }
+
+.bonus-form { display: grid; gap: 12px; max-width: 640px; overflow-wrap: anywhere; }
+.bonus-form > *, .bonus-form label { min-width: 0; max-width: 100%; }
+.bonus-form :is(button, select, input:not([type=checkbox]), label) { min-height: 44px; }
+.bonus-form .inline label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bonus-form p { margin: 0; }
+.bonus-targets { max-height: 250px; overflow: auto; }
+.bonus-targets .check { align-items: center; padding: 6px; border-bottom: 1px solid var(--c-divider); }
+.bonus-targets .check span:last-child { margin-inline-start: auto; }
