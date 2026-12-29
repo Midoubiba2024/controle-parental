@@ -359,6 +359,19 @@ test("LOT 21 — version des notices enfant : jamais antérieure à celle des te
   assert.ok(childNoticeVersion() >= legalVersion(), `CHILD_NOTICE_VERSION ${childNoticeVersion()} < LEGAL_VERSION ${legalVersion()}`);
 });
 
+test("Lot B0 — parité exacte des versions de textes entre serveur, application parent et application enfant", () => {
+  const xml = readFileSync(ANDROID_NOTICES, "utf8");
+  const androidVersion = xml.match(/name="notice_version"[^>]*>([^<]+)</)?.[1];
+  const latestLegal = migrations.filter((m) => /function app\.legal_version\(\)/.test(m.sql)).at(-1)
+    ?.sql.match(/function app\.legal_version\(\)[\s\S]*?'(\d{4}-\d{2}-\d{2})'/)?.[1];
+  const latestCalls = migrations.filter((m) => /function app\.legal_calls_version\(\)/.test(m.sql)).at(-1)
+    ?.sql.match(/function app\.legal_calls_version\(\)[\s\S]*?'(\d{4}-\d{2}-\d{2})'/)?.[1];
+  assert.equal(legalVersion(), latestLegal, "LEGAL_VERSION ≠ app.legal_version()");
+  assert.equal(childNoticeVersion(), legalVersion(), "CHILD_NOTICE_VERSION ≠ LEGAL_VERSION");
+  assert.equal(androidVersion, childNoticeVersion(), "notices_enfant.xml notice_version ≠ CHILD_NOTICE_VERSION");
+  assert.equal(latestCalls, latestLegal, "app.legal_calls_version() ≠ app.legal_version()");
+});
+
 test("LOT 21 — bandeau « heure changée » : un décalage depuis l'appairage, jamais « l'heure réelle »", () => {
   // Relecture (constats 6 et 15) : la valeur est un décalage NET depuis l'heure affichée à
   // l'appairage ; remettre l'heure automatique ne la fait pas forcément disparaître.

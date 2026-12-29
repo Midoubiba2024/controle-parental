@@ -103,10 +103,10 @@ class SosPhotosTest {
     }
 
     @Test
-    fun `photos gardées en base par RPC, jamais dans un stockage de fichiers`() {
-        val main = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.map { it.readText() }.joinToString("\n")
-        assertFalse(main.contains("/storage/v1/"))
-        assertTrue(File("src/main/java/fr/controleparental/child/location/SosExtrasSender.kt").readText().contains("\"sos_photo_upload\""))
+    fun `photos du SOS gardées en base par RPC, jamais dans un stockage de fichiers`() {
+        val sender = File("src/main/java/fr/controleparental/child/location/SosExtrasSender.kt").readText()
+        assertFalse(sender.contains("/storage/v1/"))
+        assertTrue(sender.contains("\"sos_photo_upload\""))
     }
 
     @Test
@@ -117,25 +117,28 @@ class SosPhotosTest {
         for ((f, src) in all) {
             assertFalse("${f.name} utilise une API caméra", Regex("""android\.hardware\.camera|androidx\.camera|CameraManager|MediaRecorder|MediaProjection""").containsMatchIn(src))
         }
-        // Sélecteur et appareil photo du système : seulement dans la carte du SOS…
-        val users = all.filter { (_, src) -> Regex("""PickVisualMedia|PickMultipleVisualMedia|TakePicture|IMAGE_CAPTURE""").containsMatchIn(src) }.keys.map { it.name }
-        assertEquals(listOf("SosExtrasCard.kt"), users)
-        // … et chaque lancement est dans un onClick (geste de l'enfant), jamais automatique.
-        val card = all.entries.first { it.key.name == "SosExtrasCard.kt" }.value
-        val launches = Regex("""(pickMany|pickOne|takePicture)\.launch\(""").findAll(card).toList()
-        assertEquals(3, launches.size)
-        for (m in launches) {
-            val before = card.substring(maxOf(0, m.range.first - 600), m.range.first)
-            assertTrue("lancement hors d'un appui : ${m.value}", before.lastIndexOf("onClick") > before.lastIndexOf("LaunchedEffect"))
+        // Sélecteur et appareil photo du système : uniquement dans le SOS et la messagerie interne.
+        val users = all.filter { (_, src) -> Regex("""PickVisualMedia|PickMultipleVisualMedia|TakePicture|IMAGE_CAPTURE""").containsMatchIn(src) }.keys.map { it.name }.sorted()
+        assertEquals(listOf("MessageAttachments.kt", "MessagesTab.kt", "SosExtrasCard.kt"), users)
+        // Chaque lancement est dans un onClick (geste de l'enfant), jamais automatique.
+        for (name in listOf("SosExtrasCard.kt", "MessagesTab.kt")) {
+            val card = all.entries.first { it.key.name == name }.value
+            val launches = Regex("""(pickMany|pickOne|pickMedia|takePicture)\.launch\(""").findAll(card).toList()
+            assertEquals(if (name == "SosExtrasCard.kt") 3 else 2, launches.size)
+            for (m in launches) {
+                val before = card.substring(maxOf(0, m.range.first - 600), m.range.first)
+                assertTrue("$name : lancement hors d'un appui : ${m.value}", before.lastIndexOf("onClick") > before.lastIndexOf("LaunchedEffect"))
+            }
+            assertFalse("$name : aucun lancement dans un effet automatique", Regex("""LaunchedEffect[^}]*\.launch\(""").containsMatchIn(card))
         }
-        assertFalse("aucun lancement dans un effet automatique", Regex("""LaunchedEffect[^}]*\.launch\(""").containsMatchIn(card))
     }
 
     @Test
-    fun `le FileProvider ne prête QUE le dossier des prises de vue du SOS`() {
+    fun `le FileProvider ne prête QUE les dossiers des prises de vue choisies par l'enfant`() {
         val paths = File("src/main/res/xml/sos_photo_paths.xml").readText().replace(Regex("<!--[\\s\\S]*?-->"), "")
-        assertEquals(1, Regex("<(cache|files|external|external-files|external-cache|root)-path").findAll(paths).count())
+        assertEquals(2, Regex("<(cache|files|external|external-files|external-cache|root)-path").findAll(paths).count())
         assertTrue(paths.contains("""<cache-path name="sos_capture" path="sos-capture/" />"""))
+        assertTrue(paths.contains("""<cache-path name="msg_capture" path="msg-capture/" />"""))
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android:exported=\"false\"") && manifest.contains("\${applicationId}.sosphotos"))
         assertFalse(manifest.contains("android.permission.CAMERA\""))

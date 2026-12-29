@@ -68,7 +68,12 @@ class UsageStatsCollector(private val context: Context) {
      * rattrapé, une coupure sous-estime le jour (échec fermé). Une ligne par
      * (jour, package) réellement utilisé.
      */
-    fun collect(daysBack: Int = 3, notBefore: Long = 0L, gaps: List<VisibilityGaps.Gap> = emptyList()): List<UsageRow> {
+    fun collect(
+        daysBack: Int = 3,
+        notBefore: Long = 0L,
+        gaps: List<VisibilityGaps.Gap> = emptyList(),
+        clock: ClockRebase.State? = null,
+    ): List<UsageRow> {
         if (!hasUsageAccess()) return emptyList()
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val pm = context.packageManager
@@ -79,7 +84,9 @@ class UsageStatsCollector(private val context: Context) {
 
         for (offset in 0 until daysBack) {
             val (dayStart, dayEnd, dayLabel) = dayBounds(offset)
-            val windows = CollectionWindows.visibleWindows(dayStart, dayEnd, notBefore, gaps)
+            // Lot B7 (§4.2) : heure avancée après minuit → ne pas recompter la veille.
+            val effectiveStart = clock?.let { ClockRebase.dayStartFloor(dayStart, dayEnd, it) } ?: dayStart
+            val windows = CollectionWindows.visibleWindows(effectiveStart, dayEnd, notBefore, gaps)
             if (windows.isEmpty()) continue
             // Agrégation à partir des évènements (durée de premier plan + lancements),
             // sous-fenêtre visible par sous-fenêtre visible.

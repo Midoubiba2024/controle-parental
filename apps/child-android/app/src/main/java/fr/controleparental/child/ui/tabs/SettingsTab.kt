@@ -39,12 +39,16 @@ import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.GroupTitle
+import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.LabelValueRow
 import fr.controleparental.child.ui.components.PermissionCard
+import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.RestrictedSettingsCard
 import fr.controleparental.child.ui.components.RestrictedSettingsLink
+import fr.controleparental.child.ui.components.SectionDivider
 import fr.controleparental.child.ui.components.VersionLine
 import fr.controleparental.child.ui.components.readableWidth
+import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.RestrictedSettings
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
@@ -69,7 +73,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        ScreenHeader(stringResource(R.string.nav_settings))
+        ScreenHeader(stringResource(R.string.settings_screen_title), stringResource(R.string.settings_subtitle))
 
         if (groups.allRequiredGranted) {
             AllGoodCard(groups.requiredCount, detail) { detail = !detail }
@@ -110,22 +114,64 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         if (restricted == RestrictedSettings.Display.LINK) RestrictedSettingsLink(actions)
 
         settings.calls?.let { CallConsentCard(it, actions) }
+        val rStatus = settings.reinforcedStatus
+        if (reinforced || rStatus.isDeviceOwner) {
+            ChildCard(modifier = Modifier.testTag("carte-mode-renforce")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        CardTitle(stringResource(R.string.reinforced_card_title), ChildIcons.Lock, iconBg = c.tealSoft, iconTint = c.tealInk)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Pill(
+                        stringResource(if (rStatus.isDeviceOwner) R.string.reinforced_status_active else R.string.reinforced_status_pending),
+                        if (rStatus.isDeviceOwner) PillStyle.SUCCESS else PillStyle.WARNING,
+                    )
+                }
+                if (rStatus.isDeviceOwner) {
+                    val items = buildList {
+                        add(R.string.reinforced_protection_suspensions)
+                        if (rStatus.uninstallProtected) add(R.string.reinforced_protection_uninstall)
+                        if (rStatus.settingsLocked) add(R.string.reinforced_protection_settings)
+                        if (rStatus.alwaysOnVpn) add(R.string.reinforced_protection_vpn)
+                    }
+                    items.forEach { res ->
+                        Text(stringResource(R.string.mydata_list_item, stringResource(res)), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text(
+                        stringResource(R.string.reinforced_transparency_note, Config.EMERGENCY_NUMBER),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.inkSecondary,
+                    )
+                } else {
+                    Text(stringResource(R.string.reinforced_pending_hint), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                }
+            }
+        }
         ChildCard {
-            CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone)
-            LabelValueRow(
-                stringResource(R.string.supervision_level_label),
-                stringResource(if (reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
-            )
+            CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone, iconBg = c.tealSoft, iconTint = c.tealInk)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.supervision_level_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Pill(
+                    stringResource(if (reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
+                    if (reinforced) PillStyle.TEAL else PillStyle.SUCCESS,
+                )
+            }
+            SectionDivider()
             LabelValueRow(stringResource(R.string.settings_version), settings.versionName)
         }
 
         ChildCard {
-            CardTitle(stringResource(R.string.settings_display_title), ChildIcons.Text)
+            CardTitle(stringResource(R.string.settings_display_title), ChildIcons.Text, iconBg = c.neutralBg, iconTint = c.neutralInk)
             LabelValueRow(stringResource(R.string.settings_text_size), stringResource(R.string.settings_text_size_value))
         }
 
         HelpCard()
-        // LOT 24 — version et date d'édition tout en bas : celles de l'APK (la console a son propre numéro).
+        // LOT 24 — version et date d'édition tout en bas : celles de l'APK (l'application parent a son propre numéro).
         VersionLine(settings.versionCode, settings.buildTime, Modifier.fillMaxWidth().padding(top = 4.dp), TextAlign.Center)
     }
 }
@@ -140,7 +186,7 @@ private fun HelpCard() {
             Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(ChildIcons.Help, contentDescription = null, modifier = Modifier.size(22.dp))
+            IconBadge(ChildIcons.Help, bg = c.brandSoft, tint = c.brandDark, size = 34.dp, iconSize = 18.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.settings_help_how),
@@ -155,7 +201,10 @@ private fun HelpCard() {
                 stringResource(R.string.settings_help_pause),
                 stringResource(R.string.settings_help_shared),
                 stringResource(R.string.settings_help_settings),
-            ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            ).forEachIndexed { idx, line ->
+                if (idx > 0) SectionDivider()
+                Text(line, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

@@ -155,6 +155,9 @@ object Unenrollment {
         runCatching { fr.controleparental.child.attention.AttentionCoordinator.reset(context) }
         // LOT 38 : plus de demande sur les appels (l'accord est effacé avec l'enregistrement).
         runCatching { fr.controleparental.child.compliance.CallConsentNotice.clear(context) }
+        // Lot B1 : effacement de l'abonnement de réveil push et cache pièces jointes.
+        runCatching { fr.controleparental.child.sync.DeviceWakeClient.unregister(context) }
+        runCatching { java.io.File(context.cacheDir, "msg-capture").deleteRecursively() }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
         //    Reprise d'un démontage interrompu : le motif PERSISTÉ avec le drapeau fait
         //    foi (le message de l'écran a pu être lu et effacé entre-temps).
@@ -217,6 +220,7 @@ object Unenrollment {
         }
         enforcer.applySuspensions(emptyList(), packages)
         enforcer.setSystemSettingsLock(false)
+        enforcer.setUninstallProtection(false)
         enforcer.setAlwaysOnVpn(false)
     }
 

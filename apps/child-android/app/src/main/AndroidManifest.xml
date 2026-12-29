@@ -259,6 +259,15 @@
             android:name=".enforce.RingStopReceiver"
             android:exported="false" />
 
+        <!-- Lot B1 — réveil silencieux par le connecteur UnifiedPush officiel. -->
+        <service
+            android:name=".sync.DeviceWakeService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- LOT 2 — Administrateur d'appareil : verrouillage instantané visible
              (lockNow). En device owner, ajoute la suspension d'apps et le verrou
              des réglages système. Activation explicite par l'utilisateur ;

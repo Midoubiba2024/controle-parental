@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LOT 20 — seul dossier prêté à l'appareil photo du système : le temps d'une photo
-     prise par l'enfant pour son SOS (cache privé de l'appli, effacé après usage). -->
+<!-- LOT 20 + B3 — seuls dossiers prêtés à l'appareil photo du système : le temps
+     d'une photo prise par l'enfant pour son SOS ou un message (cache privé, effacé après usage). -->
 <paths>
     <cache-path name="sos_capture" path="sos-capture/" />
+    <cache-path name="msg_capture" path="msg-capture/" />
 </paths>

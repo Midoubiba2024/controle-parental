@@ -211,10 +211,12 @@ export interface CommEvent {
   direction: CommDirection;
   /** Code du correspondant (sert à regrouper) ; null = numéro masqué. */
   counterparty_hash: string | null;
-  /** LOT 38 — 4 derniers chiffres du numéro ; absent d'un serveur plus ancien. Jamais le numéro entier. */
+  /** LOT 38 — 4 derniers chiffres du numéro ; absent d'un serveur plus ancien. */
   counterparty_last4?: string | null;
-  // counterparty_label retiré (colonne supprimée — cf. migration 0010) : le nom
-  // du contact n'est jamais stocké (métadonnées/agrégats uniquement).
+  /** Lot B2 — numéro entier déchiffré par calls_list_with_numbers (si accord actif sur textes B2). */
+  full_number?: string | null;
+  /** Lot 39 — nom donné librement par le parent (jamais le carnet d'adresses de l'enfant). */
+  contact_name?: string | null;
   duration_ms: number | null;
   occurred_at: string;
   created_at?: string;   // arrivée sur le serveur (LOT 30)
@@ -246,6 +248,8 @@ export interface AccessPolicy {
   vacation_keep_bedtime?: boolean;
   /** Limites de temps communes à tous les appareils de l'enfant (0100). */
   shared_limit?: boolean;
+  /** Lot B5 : alerte quotidienne réseaux sociaux et vidéo (minutes ; null = désactivée ; défaut 60). */
+  social_video_alert_minutes?: number | null;
 }
 
 export interface ScreenTimeLimit {
@@ -370,6 +374,8 @@ export interface Message {
   body: string;
   read_at: string | null;
   created_at: string;
+  /** Lot B7 : identifiant de la commande « message » dont ce fil est le miroir (absent avant 0116). */
+  source_command_id?: string | null;
 }
 
 /* --- LOT 3 — Localisation & Sécurité ------------------------------------ */

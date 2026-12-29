@@ -91,15 +91,20 @@ object AttentionPolicy {
 
     /**
      * Message en petit (notification). Règle n° 3 : pendant un appel, devant l'écran SOS ou le
-     * composeur, et 2 minutes après ce dernier ([Screen.mustDefer]), TOUJOURS sur le canal
-     * caché (ni son, ni vibration, ni bandeau), même si le parent n'a rien dit du son. Partout
-     * ailleurs le message s'affiche en bandeau : « Sans son », ou trop tôt après un autre son,
-     * sur le canal sans bruit. [canChime] : ni sonnerie en cours, ni son il y a moins de
-     * [CHIME_MIN_INTERVAL_MS]. [audible] : une notification s'entendrait ; sinon (téléphone en
-     * silencieux, « Ne pas déranger ») le système la tait lui-même, comme l'enfant l'a réglé.
+     * composeur, et 2 minutes après ce dernier ([Screen.mustDefer]), OU quand notre appli / l'écran
+     * de pause affiche le SOS / 112 ([emergencyUiVisible]), TOUJOURS sur le canal caché (ni son,
+     * ni vibration, ni bandeau : jamais de bannière qui recouvre le bouton SOS / 112), même si le
+     * parent n'a rien dit du son. Partout ailleurs le message s'affiche en bandeau : « Sans son »,
+     * ou trop tôt après un autre son, sur le canal sans bruit.
      */
-    fun small(sound: Boolean?, mustDefer: Boolean, canChime: Boolean, audible: Boolean): Small = when {
-        mustDefer -> Small(SmallChannel.HIDDEN, if (sound == false) Sound.OFF else sound?.let { Sound.LIMITED })
+    fun small(
+        sound: Boolean?,
+        mustDefer: Boolean,
+        canChime: Boolean,
+        audible: Boolean,
+        emergencyUiVisible: Boolean = false,
+    ): Small = when {
+        mustDefer || emergencyUiVisible -> Small(SmallChannel.HIDDEN, if (sound == false) Sound.OFF else sound?.let { Sound.LIMITED })
         sound == false -> Small(SmallChannel.QUIET, Sound.OFF)
         sound == null -> Small(SmallChannel.SOUND, null)
         !canChime -> Small(SmallChannel.QUIET, Sound.LIMITED)

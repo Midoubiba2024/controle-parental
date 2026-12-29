@@ -298,6 +298,18 @@ class AttentionPolicyTest {
     }
 
     @Test
+    fun enPetitSansBandeauQuandSosOuPauseEstAlEcran() {
+        // Lot B (§16.5) : ne jamais laisser une bannière de notification couvrir le bouton SOS / 112.
+        for (ecran in listOf(free.copy(ownAppInFront = true), free.copy(pauseScreenShown = true))) {
+            assertTrue(ecran.overlayWouldCoverEmergencyUi)
+            for (son in listOf(true, false, null)) {
+                val res = AttentionPolicy.small(son, mustDefer = false, canChime = true, audible = true, emergencyUiVisible = ecran.overlayWouldCoverEmergencyUi)
+                assertEquals("son=$son ne doit pas afficher de bandeau sur SOS/112", cache, res.channel)
+            }
+        }
+    }
+
+    @Test
     fun enPetitToujoursUnBandeauQuandLeTelephoneEstLibre() {
         // 27/12/2026 — « le message en petit ne passe pas » : sans bandeau, le parent le croyait perdu.
         // Téléphone libre : jamais le canal caché, quels que soient le son choisi et les limites du son.

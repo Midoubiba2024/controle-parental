@@ -167,7 +167,7 @@ test("les services de vidéo déjà reconnus avant ce lot le sont toujours, par 
 
 test("réseaux sociaux : exactement les sites de la liste « réseaux sociaux » du téléphone", () => {
   const telephone = lire("../child-android/listes-sites/base/social.txt").split("\n")
-    .map((l) => l.replace(/#.*$/, "").trim().toLowerCase()).filter(Boolean);
+    .map((l) => l.replace(/#.*$/m, "").trim().toLowerCase()).filter(Boolean);
   assert.ok(telephone.length >= 30, "liste du téléphone illisible");
   // Tout site que la catégorie « Réseaux sociaux » bloque sur le téléphone est montré comme réseau social…
   for (const site of telephone) {

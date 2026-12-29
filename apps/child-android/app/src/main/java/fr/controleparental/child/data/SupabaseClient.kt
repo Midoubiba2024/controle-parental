@@ -110,6 +110,66 @@ class SupabaseClient(
      */
     suspend fun rpc(name: String, args: JSONObject): GetResult = rpcCall(name, args, verifyOn403 = true)
 
+    /** Lot B3 — Téléverse un fichier dans un compartiment privé Supabase Storage. */
+    suspend fun storageUpload(bucket: String, path: String, bytes: ByteArray, mimeType: String): Result =
+        withContext(Dispatchers.IO) {
+            val token = when (val t = accessToken()) {
+                is Token.Ok -> t.value
+                is Token.Error -> return@withContext Result.Error(t.code)
+            }
+            val url = "${Config.supabaseUrl.trimEnd('/')}/storage/v1/object/$bucket/$path"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("apikey", Config.supabaseAnonKey)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("x-upsert", "false")
+                .post(bytes.toRequestBody(mimeType.toMediaType()))
+                .build()
+            val resp = execute(req, wantBody = false)
+            if (resp.ok) Result.Ok else Result.Error(resp.error())
+        }
+
+    /** Lot B3 — Demande un lien signé court (5 min) pour ouvrir une pièce jointe de la famille. */
+    suspend fun storageSignUrl(bucket: String, path: String, expiresInSec: Int = 300): String? =
+        withContext(Dispatchers.IO) {
+            val token = (accessToken() as? Token.Ok)?.value ?: return@withContext null
+            val url = "${Config.supabaseUrl.trimEnd('/')}/storage/v1/object/sign/$bucket/$path"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("apikey", Config.supabaseAnonKey)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Content-Type", "application/json")
+                .post(JSONObject().put("expiresIn", expiresInSec).toString().toRequestBody(jsonType))
+                .build()
+            val resp = execute(req, wantBody = true)
+            if (!resp.ok) return@withContext null
+            val signed = runCatching { JSONObject(resp.body).optString("signedURL") }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: return@withContext null
+            if (signed.startsWith("http")) signed
+            else "${Config.supabaseUrl.trimEnd('/')}/storage/v1${if (signed.startsWith("/")) signed else "/$signed"}"
+        }
+
+    /** Lot B3 — Supprime des objets expirés du compartiment privé (autorisé par RLS sans service_role). */
+    suspend fun storageRemove(bucket: String, paths: List<String>): Result =
+        withContext(Dispatchers.IO) {
+            if (paths.isEmpty()) return@withContext Result.Ok
+            val token = when (val t = accessToken()) {
+                is Token.Ok -> t.value
+                is Token.Error -> return@withContext Result.Error(t.code)
+            }
+            val url = "${Config.supabaseUrl.trimEnd('/')}/storage/v1/object/$bucket"
+            val body = JSONObject().put("prefixes", JSONArray(paths)).toString()
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("apikey", Config.supabaseAnonKey)
+                .addHeader("Authorization", "Bearer $token")
+                .addHeader("Content-Type", "application/json")
+                .delete(body.toRequestBody(jsonType))
+                .build()
+            val resp = execute(req, wantBody = false)
+            if (resp.ok) Result.Ok else Result.Error(resp.error())
+        }
+
     /**
      * LOT 21 — Réponse d'une RPC du contrat « application enfant » (docs/18 §2) : en cas
      * d'erreur, le corps est GARDÉ, car le code du contrat (`already_pending`,

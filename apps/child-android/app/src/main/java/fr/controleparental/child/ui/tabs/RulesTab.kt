@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import fr.controleparental.child.ui.components.LabelValueRow
 import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.SectionDivider
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.RuleRow
@@ -49,14 +51,17 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        ScreenHeader(stringResource(R.string.nav_rules), stringResource(R.string.rules_subtitle))
+        ScreenHeader(stringResource(R.string.rules_screen_title), stringResource(R.string.rules_subtitle))
         if (rules.empty) {
             ChildCard { Text(stringResource(R.string.rules_none), style = MaterialTheme.typography.bodyMedium) }
         }
         if (rules.screenTime.isNotEmpty()) {
             ChildCard {
-                CardTitle(stringResource(R.string.rules_screen_time_title), ChildIcons.Clock)
-                rules.screenTime.forEach { RuleLine(it) }
+                CardTitle(stringResource(R.string.rules_screen_time_title), ChildIcons.Clock, iconBg = c.tealSoft, iconTint = c.tealInk)
+                rules.screenTime.forEachIndexed { index, row ->
+                    if (index > 0) SectionDivider()
+                    RuleLine(row)
+                }
                 rules.screenTimeNotes.forEach {
                     Text(it.text(), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
                 }
@@ -64,19 +69,25 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
         }
         if (rules.schedules.isNotEmpty()) {
             ChildCard {
-                CardTitle(stringResource(R.string.rules_schedules_title), ChildIcons.Calendar)
-                rules.schedules.forEach { RuleLine(it) }
+                CardTitle(stringResource(R.string.rules_schedules_title), ChildIcons.Calendar, iconBg = c.nightBg, iconTint = c.nightInk)
+                rules.schedules.forEachIndexed { index, row ->
+                    if (index > 0) SectionDivider()
+                    RuleLine(row)
+                }
             }
         }
         if (rules.apps.isNotEmpty()) {
             ChildCard {
-                CardTitle(stringResource(R.string.rules_apps_title), ChildIcons.Apps)
-                rules.apps.forEach { RuleLine(it) }
+                CardTitle(stringResource(R.string.rules_apps_title), ChildIcons.Apps, iconBg = c.brandSoft, iconTint = c.brandDark)
+                rules.apps.forEachIndexed { index, row ->
+                    if (index > 0) SectionDivider()
+                    RuleLine(row)
+                }
             }
         }
         if (rules.alwaysAllowed.isNotEmpty()) {
             ChildCard {
-                CardTitle(stringResource(R.string.rules_always_title), ChildIcons.CheckCircle)
+                CardTitle(stringResource(R.string.rules_always_title), ChildIcons.CheckCircle, iconBg = c.successSoft, iconTint = c.successInk)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     rules.alwaysAllowed.forEach { Pill(it.text(), PillStyle.SUCCESS) }
                 }
@@ -84,14 +95,16 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
         }
         if (rules.others.isNotEmpty()) {
             ChildCard {
-                CardTitle(stringResource(R.string.rules_other_title), ChildIcons.Info)
+                CardTitle(stringResource(R.string.rules_other_title), ChildIcons.Info, iconBg = c.neutralBg, iconTint = c.neutralInk)
                 rules.others.forEach { Text(stringResource(R.string.mydata_list_item, it.text()), style = MaterialTheme.typography.bodyMedium) }
             }
         }
         rules.filter?.let { filter ->
             ChildCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { CardTitle(stringResource(R.string.filter_screen_title), ChildIcons.Globe) }
+                    Column(Modifier.weight(1f)) {
+                        CardTitle(stringResource(R.string.filter_screen_title), ChildIcons.Globe, iconBg = c.tealSoft, iconTint = c.tealInk)
+                    }
                     Spacer(Modifier.width(8.dp))
                     Pill(
                         stringResource(if (filter.on) R.string.rules_filter_on else R.string.rules_filter_off),
@@ -101,7 +114,11 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                 if (filter.hint.isNotEmpty()) {
                     Text(UiText.Joined(filter.hint, R.string.sentence_separator).text(), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
                 }
-                TextButton(onClick = { actions.openFilterScreen() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                OutlinedButton(
+                    onClick = { actions.openFilterScreen() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
                     Text(stringResource(R.string.filter_screen_open), style = MaterialTheme.typography.labelMedium)
                 }
             }

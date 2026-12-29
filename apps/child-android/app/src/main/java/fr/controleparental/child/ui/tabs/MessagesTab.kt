@@ -1,8 +1,15 @@
 package fr.controleparental.child.ui.tabs
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -10,23 +17,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -34,10 +43,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import fr.controleparental.child.R
+import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.BlockGap
+import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenHeader
@@ -58,9 +71,20 @@ private val QUICK = listOf(
     R.string.messages_quick_call_me, R.string.messages_quick_upset,
 )
 
+private val DOC_MIMES = arrayOf(
+    "application/pdf",
+    "text/plain",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+)
+
 /**
- * Onglet « Messages » : lire et répondre au même endroit. De haut en bas : le dernier message des
- * parents, en grand ; « Écrire à mes parents » ; puis toute la conversation, la plus récente d'abord.
+ * Onglet « Échanges » : lire et répondre au même endroit (texte + pièces jointes Lot B3).
+ * Aucune autorisation CAMERA, RECORD_AUDIO ni accès aux fichiers : sélecteurs système uniquement.
  */
 @Composable
 fun MessagesTab(chat: ChatUi, actions: ChildActions) {
@@ -68,22 +92,22 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        ScreenHeader(stringResource(R.string.nav_messages), stringResource(R.string.messages_subtitle))
+        ScreenHeader(stringResource(R.string.messages_screen_title), stringResource(R.string.messages_subtitle))
         if (chat.offline) Text(stringResource(R.string.messages_offline), style = MaterialTheme.typography.bodyMedium)
-        LastFromParents(chat)
+        LastFromParents(chat, actions)
         WriteCard(chat, actions)
         if (chat.others.isNotEmpty()) {
             Text(
                 stringResource(R.string.messages_history), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() },
             )
-            chat.others.forEach { Bubble(it) }
+            chat.others.forEach { Bubble(it, actions) }
         }
     }
 }
 
 @Composable
-private fun LastFromParents(chat: ChatUi) {
+private fun LastFromParents(chat: ChatUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     val last = chat.lastFromParents
     if (last == null) {
@@ -92,11 +116,12 @@ private fun LastFromParents(chat: ChatUi) {
         return
     }
     ChildCard(color = c.messageBg, borderColor = c.messageBorder, modifier = Modifier.testTag("messages-dernier")) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(ChildIcons.Message, contentDescription = null, tint = c.messageTitle, modifier = Modifier.size(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconBadge(ChildIcons.Message, bg = c.brandSoft, tint = c.brandDark, size = 34.dp, iconSize = 18.dp)
             Text(meta(last), style = MaterialTheme.typography.labelMedium, color = c.messageTitle)
         }
         Text(last.body, style = MaterialTheme.typography.headlineSmall)
+        if (last.attachments.isNotEmpty()) AttachmentsList(last.attachments, actions)
         ListenButton(last.id, last.body)
     }
 }
@@ -104,24 +129,184 @@ private fun LastFromParents(chat: ChatUi) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WriteCard(chat: ChatUi, actions: ChildActions) {
+    val c = ChildThemeColors.current
+    val context = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
-    // Parti : le champ se vide, sauf si l'enfant a déjà commencé la suite. En échec, son texte reste.
-    LaunchedEffect(chat.sentCount) { if (chat.sentCount > 0 && Conversation.clean(text) == chat.sentText) text = "" }
+    var pending by remember { mutableStateOf<List<MessageAttachments.PendingFile>>(emptyList()) }
+    var attachErr by remember { mutableStateOf<Int?>(null) }
+    var captureUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun errorRes(err: MessageAttachments.ValidationError): Int = when (err) {
+        MessageAttachments.ValidationError.TYPE_FORBIDDEN -> R.string.messages_attach_err_type
+        MessageAttachments.ValidationError.MIX_NOT_ALLOWED -> R.string.messages_attach_err_mix
+        MessageAttachments.ValidationError.MAX_IMAGES -> R.string.messages_attach_err_max_images
+        MessageAttachments.ValidationError.SINGLE_NON_IMAGE -> R.string.messages_attach_err_single
+        MessageAttachments.ValidationError.TOO_LARGE -> R.string.messages_attach_err_size
+        MessageAttachments.ValidationError.VIDEO_TOO_LONG -> R.string.messages_attach_err_video_len
+        MessageAttachments.ValidationError.AUDIO_TOO_LONG -> R.string.messages_attach_err_audio_len
+        MessageAttachments.ValidationError.DURATION_UNKNOWN -> R.string.messages_attach_err_duration
+    }
+
+    fun addUris(uris: List<Uri>, fallbackKind: MessageAttachments.Kind? = null) {
+        attachErr = null
+        var cur = pending
+        for (uri in uris) {
+            val (item, err) = MessageAttachments.prepareFromUri(context, uri, cur, fallbackKind)
+            if (err != null) {
+                attachErr = errorRes(err)
+                break
+            }
+            if (item != null) cur = cur + item
+        }
+        pending = cur
+    }
+
+    // Sélecteurs et outils du système UNIQUEMENT (aucune autorisation CAMERA / RECORD_AUDIO / stockage).
+    val pickMedia = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MessageAttachments.MAX_IMAGES),
+    ) { uris -> if (uris.isNotEmpty()) addUris(uris) }
+
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = captureUri
+        captureUri = null
+        if (ok && uri != null) addUris(listOf(uri))
+    }
+
+    val pickDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) addUris(listOf(uri))
+    }
+
+    val pickAudioFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) addUris(listOf(uri), fallbackKind = MessageAttachments.Kind.AUDIO)
+    }
+
+    val recordAudio = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
+        if (uri != null) addUris(listOf(uri), fallbackKind = MessageAttachments.Kind.AUDIO)
+    }
+
+    val defaultCaption = stringResource(R.string.messages_attach_default_caption)
+
+    // Parti : le champ et la sélection se vident, sauf si l'enfant a déjà commencé la suite.
+    LaunchedEffect(chat.sentCount) {
+        if (chat.sentCount > 0) {
+            val clean = Conversation.clean(text)
+            if (clean == chat.sentText || (clean == null && chat.sentText == defaultCaption)) {
+                text = ""
+                pending = emptyList()
+                attachErr = null
+            }
+        }
+    }
+
     ChildCard {
-        Text(
-            stringResource(R.string.messages_write_title), style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
+        CardTitle(stringResource(R.string.messages_write_title), ChildIcons.Send, iconBg = c.tealSoft, iconTint = c.tealInk)
         OutlinedTextField(
             value = text,
-            onValueChange = { if (it.length <= Conversation.MAX_TEXT) text = it },
+            onValueChange = { text = Conversation.safeTake(it, Conversation.MAX_TEXT) },
             label = { Text(stringResource(R.string.messages_write_label)) },
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().testTag("messages-champ"),
         )
+        // Lot B3 : boutons d'ajout par les outils système (aperçu + Envoyer ou Retirer).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    runCatching { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+                },
+                enabled = !chat.sending,
+                modifier = Modifier.heightIn(min = 44.dp),
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(stringResource(R.string.messages_attach_media)) }
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        val file = MessageAttachments.newCaptureFile(context)
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+                        captureUri = uri
+                        takePicture.launch(uri)
+                    }.onFailure { attachErr = R.string.messages_attach_err_unavailable }
+                },
+                enabled = !chat.sending,
+                modifier = Modifier.heightIn(min = 44.dp),
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(stringResource(R.string.messages_attach_camera)) }
+            OutlinedButton(
+                onClick = {
+                    val recIntent = Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)
+                    val launched = runCatching {
+                        if (recIntent.resolveActivity(context.packageManager) != null) {
+                            recordAudio.launch(recIntent)
+                            true
+                        } else false
+                    }.getOrDefault(false)
+                    if (!launched) {
+                        runCatching { pickAudioFile.launch(arrayOf("audio/*")) }
+                            .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+                    }
+                },
+                enabled = !chat.sending,
+                modifier = Modifier.heightIn(min = 44.dp),
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(stringResource(R.string.messages_attach_audio)) }
+            OutlinedButton(
+                onClick = {
+                    runCatching { pickDocument.launch(DOC_MIMES) }
+                        .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+                },
+                enabled = !chat.sending,
+                modifier = Modifier.heightIn(min = 44.dp),
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(stringResource(R.string.messages_attach_document)) }
+        }
+        if (pending.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pending.forEach { f ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = c.brandSoft,
+                        border = BorderStroke(1.dp, c.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(f.fileName, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    MessageAttachments.formatSize(f.sizeBytes) +
+                                        (f.durationSec?.let { " · ${it} s" } ?: ""),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.inkSecondary,
+                                )
+                            }
+                            TextButton(onClick = { pending = pending.filterNot { it.id == f.id } }) {
+                                Text(stringResource(R.string.messages_attach_remove))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        attachErr?.let { errId ->
+            Text(stringResource(errId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+
+        val canSend = !chat.sending && (Conversation.clean(text) != null || pending.isNotEmpty())
         PrimaryButton(
             stringResource(if (chat.sending) R.string.messages_sending else R.string.messages_send),
-            onClick = { Conversation.clean(text)?.let(actions::sendMessage) },
-            enabled = !chat.sending && Conversation.clean(text) != null,
+            onClick = {
+                val clean = Conversation.clean(text)
+                if (pending.isNotEmpty()) {
+                    actions.sendMessageWithAttachments(clean ?: defaultCaption, pending)
+                } else if (clean != null) {
+                    actions.sendMessage(clean)
+                }
+            },
+            icon = ChildIcons.Send,
+            enabled = canSend,
             modifier = Modifier.fillMaxWidth().testTag("messages-envoyer"),
         )
         val status = when {
@@ -136,14 +321,44 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("messages-etat"),
             )
         }
-        Text(stringResource(R.string.messages_quick_label), style = MaterialTheme.typography.labelMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.messages_quick_label), style = MaterialTheme.typography.labelMedium, color = c.inkSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QUICK.forEach { res ->
                 val message = stringResource(res)
                 OutlinedButton(
                     onClick = { actions.sendMessage(message) }, enabled = !chat.sending,
-                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(999.dp),
                 ) { Text(message) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentsList(items: List<MessageAttachments.AttachmentUi>, actions: ChildActions) {
+    val c = ChildThemeColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEach { a ->
+            if (a.expired) {
+                Text(
+                    stringResource(R.string.messages_attach_expired, a.fileName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary,
+                )
+            } else {
+                OutlinedButton(
+                    onClick = { actions.openAttachment(a) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.messages_attach_open,
+                            a.fileName,
+                            MessageAttachments.formatSize(a.sizeBytes),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -151,16 +366,28 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
 
 /** Un message passé : ceux des parents à gauche, ceux de l'enfant à droite ; l'auteur est toujours écrit. */
 @Composable
-private fun Bubble(m: ChatMessageUi) {
+private fun Bubble(m: ChatMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
-    val content: @Composable ColumnScope.() -> Unit = {
-        Text(meta(m), style = MaterialTheme.typography.labelSmall)
-        Text(m.body, style = MaterialTheme.typography.bodyLarge)
-        if (!m.mine) ListenButton(m.id, m.body)
+    val shape = if (m.mine) {
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+    } else {
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
     val side = if (m.mine) Modifier.padding(start = 32.dp) else Modifier.padding(end = 32.dp)
-    if (m.mine) ChildCard(modifier = side, color = c.brandSoft, content = content)
-    else ChildCard(modifier = side, color = c.messageBg, borderColor = c.messageBorder, content = content)
+    Surface(
+        modifier = side.fillMaxWidth(),
+        shape = shape,
+        color = if (m.mine) c.brandSoft else c.messageBg,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, if (m.mine) c.border else c.messageBorder),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(meta(m), style = MaterialTheme.typography.labelSmall, color = if (m.mine) c.brandDark else c.messageTitle)
+            Text(m.body, style = MaterialTheme.typography.bodyLarge)
+            if (m.attachments.isNotEmpty()) AttachmentsList(m.attachments, actions)
+            if (!m.mine) ListenButton(m.id, m.body)
+        }
+    }
 }
 
 /** « Tes parents · hier à 18:42 », « Toi · 18:45 · lu par tes parents ». */

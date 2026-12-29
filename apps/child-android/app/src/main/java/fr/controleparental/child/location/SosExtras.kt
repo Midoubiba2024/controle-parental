@@ -43,6 +43,10 @@ object SosExtras {
         return t.takeIf { it.isNotEmpty() && it.length <= MAX_TEXT }
     }
 
+    /** Coupe une saisie à [MAX_TEXT] sans jamais séparer une paire de substitution (émoji). */
+    fun limitInput(raw: String): String =
+        fr.controleparental.child.ui.model.Conversation.safeTake(raw, MAX_TEXT)
+
     /**
      * LOT 24 — Anti-rebond des messages rapides : un même message rapide n'est pas
      * renvoyé pour le même SOS dans cette fenêtre (constat du 10/12/2026 : 10 fois

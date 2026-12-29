@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,14 +58,14 @@ val ContentMaxWidth = 640.dp
 fun Modifier.readableWidth(): Modifier =
     fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/** Carte de la charte : fond carte, bordure fine, coins arrondis (22 dp). */
+/** Carte de la charte : fond carte, bordure fine, coins arrondis (20 dp), léger relief. */
 @Composable
 fun ChildCard(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color? = ChildThemeColors.current.border,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    radius: Dp = 22.dp,
+    radius: Dp = 20.dp,
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -73,10 +74,34 @@ fun ChildCard(
         shape = RoundedCornerShape(radius),
         color = color,
         contentColor = contentColor,
+        shadowElevation = if (borderColor != null) 1.dp else 0.dp,
         border = borderColor?.let { BorderStroke(1.dp, it) },
     ) {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
+}
+
+/** Pastille d'icône douce (36 dp, coins arrondis 11 dp) pour structurer chaque carte et ligne. */
+@Composable
+fun IconBadge(
+    icon: ImageVector,
+    bg: Color = ChildThemeColors.current.brandSoft,
+    tint: Color = ChildThemeColors.current.brandDark,
+    size: Dp = 36.dp,
+    iconSize: Dp = 20.dp,
+) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(11.dp)).background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}
+
+/** Séparateur discret entre deux lignes d'une même carte. */
+@Composable
+fun SectionDivider() {
+    HorizontalDivider(color = ChildThemeColors.current.border.copy(alpha = 0.7f))
 }
 
 /** Titre d'écran (28 sp) et sous-titre éventuel. */
@@ -91,19 +116,25 @@ fun ScreenHeader(title: String, subtitle: String? = null, small: Boolean = false
         if (subtitle != null) {
             Text(
                 subtitle,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = ChildThemeColors.current.inkSecondary,
             )
         }
     }
 }
 
-/** Titre de carte (20 sp) précédé de son pictogramme. */
+/** Titre de carte (20 sp) précédé de son pictogramme (en badge doux lorsqu'une icône est fournie). */
 @Composable
-fun CardTitle(text: String, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.onSurface) {
+fun CardTitle(
+    text: String,
+    icon: ImageVector? = null,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    iconBg: Color = ChildThemeColors.current.brandSoft,
+    iconTint: Color = ChildThemeColors.current.brandDark,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+            IconBadge(icon, bg = iconBg, tint = iconTint)
             Spacer(Modifier.width(10.dp))
         }
         Text(text, style = MaterialTheme.typography.titleMedium, color = color, modifier = Modifier.semantics { heading() })

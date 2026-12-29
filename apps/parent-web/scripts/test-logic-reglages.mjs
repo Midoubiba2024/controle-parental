@@ -222,7 +222,7 @@ test("carte d'un numéro : ce qu'il reçoit vraiment", () => {
 test("route d'un numéro : même règle que phoneChannelReady (lib/sosRelay.ts)", async () => {
   const source = readFileSync(join(root, "src/lib/sosRelay.ts"), "utf8");
   const fonctions = ["relayReady", "phoneChannelReady"].map((nom) => {
-    const f = new RegExp(`export function ${nom}\\([\\s\\S]*?\\n}\\n`).exec(source);
+    const f = new RegExp(`export function ${nom}\\([\\s\\S]*?\\r?\\n}\\r?\\n`).exec(source);
     assert.ok(f, `fonction ${nom} introuvable`);
     return f[0];
   });

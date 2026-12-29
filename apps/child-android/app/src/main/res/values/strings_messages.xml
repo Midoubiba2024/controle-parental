@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Onglet « Messages » : lire les messages des parents et leur répondre, au même endroit. -->
 <resources>
-    <string name="nav_messages">Messages</string>
+    <string name="nav_messages">Échanges</string>
+    <string name="messages_screen_title">Échanges avec tes parents</string>
     <plurals name="messages_badge_description">
         <item quantity="one">%1$d nouveau message</item>
         <item quantity="other">%1$d nouveaux messages</item>
@@ -36,4 +37,23 @@
     <string name="messages_meta_read">%1$s · %2$s · lu par tes parents</string>
 
     <string name="home_open_messages">Ouvrir et répondre</string>
+
+    <!-- Lot B3 — Pièces jointes dans la conversation (sélecteurs système uniquement) -->
+    <string name="messages_attach_media">Photos / vidéo</string>
+    <string name="messages_attach_camera">Photo</string>
+    <string name="messages_attach_audio">Vocal</string>
+    <string name="messages_attach_document">Document</string>
+    <string name="messages_attach_remove">Retirer</string>
+    <string name="messages_attach_default_caption">Pièce jointe</string>
+    <string name="messages_attach_open">Ouvrir : %1$s (%2$s)</string>
+    <string name="messages_attach_expired">Pièce jointe effacée après 30 jours (%1$s)</string>
+    <string name="messages_attach_err_type">Ce type de fichier n\'est pas autorisé.</string>
+    <string name="messages_attach_err_mix">Choisis soit jusqu\'à 3 images, soit une seule vidéo, un vocal ou un document.</string>
+    <string name="messages_attach_err_max_images">Tu peux joindre 3 images au plus par message.</string>
+    <string name="messages_attach_err_single">Une seule vidéo, un seul vocal ou un seul document par message.</string>
+    <string name="messages_attach_err_size">Ce fichier est trop volumineux.</string>
+    <string name="messages_attach_err_video_len">Cette vidéo dépasse 30 secondes.</string>
+    <string name="messages_attach_err_audio_len">Ce message vocal dépasse 60 secondes.</string>
+    <string name="messages_attach_err_duration">Impossible de vérifier la durée de ce média. Choisis un autre fichier.</string>
+    <string name="messages_attach_err_unavailable">Aucun outil disponible sur cet appareil pour cette pièce jointe.</string>
 </resources>

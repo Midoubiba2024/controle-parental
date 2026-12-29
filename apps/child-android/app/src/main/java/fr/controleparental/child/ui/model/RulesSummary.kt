@@ -76,6 +76,10 @@ object RulesSummary {
             if (from != null && until != null) add(UiText.Res(if (p.vacationKeepBedtime) R.string.rule_vacation_bedtime else R.string.rule_vacation, listOf(from, until)))
             if (p?.blockNewApps == true) add(UiText.Res(R.string.rule_block_new_apps))
             if (p?.lockSystemSettings == true) add(UiText.Res(R.string.rule_lock_settings))
+            val svAlert = p?.socialVideoAlertMinutes
+            if (svAlert != null && svAlert > 0) {
+                add(UiText.Res(R.string.rule_social_video_alert, listOf(durationText(svAlert))))
+            }
         }
         return RulesUi(
             known = true,
@@ -114,6 +118,7 @@ object RulesSummary {
         "game" -> R.string.rules_category_game
         "video" -> R.string.rules_category_video
         "social" -> R.string.rules_category_social
+        "messaging" -> R.string.rules_category_messaging
         "audio" -> R.string.rules_category_audio
         "image" -> R.string.rules_category_image
         "news" -> R.string.rules_category_news

@@ -231,7 +231,7 @@ try {
     const vides = ["Aucun appel partagé", "Aucun appel pour l’instant", "Journal des appels"];
     for (const texte of vides) assert.equal(await c.page.getByText(texte).count(), 0, `« ${texte} » : la page vide ne dit qu'une chose`);
     ok("page vide : elle dit pourquoi, et le bouton pour demander est juste là");
-    assert.match(await c.statut.innerText(), /activer ce partage sans demande, dans l’onglet « Réglages »/);
+    assert.match(await c.statut.innerText(), /activer ce partage sans demande, dans l’onglet « Appareil »/);
     // Lot A8 : l'explication complète est repliée tout en bas, et s'ouvre au clic.
     const details = c.page.getByTestId("calls-notice-details");
     assert.equal(await details.evaluate((d) => d.open), false, "explication repliée par défaut");
@@ -285,7 +285,7 @@ try {
     await arreter.click();
     const question = c.carte.getByText("Arrêter le partage des appels de Léa ?");
     await question.waitFor();
-    assert.match(await c.carte.locator(".confirm-box").innerText(), /déjà partagés restent dans la liste.*c’est Léa qui décide/s);
+    assert.match(await c.carte.locator(".confirm-box").innerText(), /numéros complets enregistrés sont supprimés immédiatement.*c’est Léa qui décide/s);
     await c.bouton("Ne rien changer").click();
     assert.equal(await question.count(), 0);
     assert.ok(await aLeFocus(arreter), "le focus revient au bouton");

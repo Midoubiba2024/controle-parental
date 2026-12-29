@@ -13,6 +13,7 @@ import { PositionSharingCard } from "../map/PositionSharingCard";
 import { PeriodPicker } from "../map/PeriodPicker";
 import { TrackSteps, stepPoints, useStepTexts } from "../map/TrackSteps";
 import { LocateStatus } from "../map/LocateStatus";
+import { adressePourPosition } from "../../lib/adresses";
 import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -61,6 +62,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const [choice, setChoice] = useState<{ childId: string; period: Period | null }>({ childId: child.id, period: null });
   const [trackVersion, setTrackVersion] = useState(0);
   const [focus, setFocus] = useState<(MapFocus & { step: Step | null }) | null>(null);
+  // Lot B4 : adresse exacte cherchée UNIQUEMENT sur clic explicite du parent (« Afficher l'adresse exacte »).
+  const [addressLookup, setAddressLookup] = useState<{
+    key: string; state: "loading" | "ok" | "empty" | "error"; label?: string;
+  } | null>(null);
+  const addressAbort = useRef<AbortController | null>(null);
   const mapBox = useRef<HTMLDivElement | null>(null);
 
   const wanted = days.state === "ok" && choice.childId === child.id ? choice.period : null;
@@ -146,7 +152,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       stops: steps.filter((s) => s.kind === "stop").length, moves: steps.filter((s) => s.kind === "move").length,
     };
   }, [period, track.track, cadence, zones]);
-  const retention = loc.settings?.retention_days ?? 30;
+  const retention = loc.settings?.retention_days ?? 90;
   const notKept = period ? retentionGap(period, retention, today) : null;
 
   // Période qui contient aujourd'hui : une position qui arrive y a sa place. Sans relecture, la
@@ -243,6 +249,34 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const paths = useMemo(() => (period
     ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
     : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))]), [period, periodView, shown]);
+
+  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernière position connue).
+  const addressTarget = useMemo(() => {
+    if (focus && focus.points.length === 1) {
+      const p = focus.points[0];
+      return { key: `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`, lat: p.lat, lng: p.lng };
+    }
+    if (!period && last) {
+      return { key: `${last.latitude.toFixed(5)},${last.longitude.toFixed(5)}`, lat: last.latitude, lng: last.longitude };
+    }
+    return null;
+  }, [focus, period, last]);
+
+  useEffect(() => () => { addressAbort.current?.abort(); }, []);
+
+  async function lookupExactAddress() {
+    if (!addressTarget) return;
+    addressAbort.current?.abort();
+    const ctrl = new AbortController();
+    addressAbort.current = ctrl;
+    const key = addressTarget.key;
+    setAddressLookup({ key, state: "loading" });
+    const result = await adressePourPosition(addressTarget.lat, addressTarget.lng, ctrl.signal);
+    if (ctrl.signal.aborted) return;
+    if (result === null) setAddressLookup({ key, state: "error" });
+    else if (result === "") setAddressLookup({ key, state: "empty" });
+    else setAddressLookup({ key, state: "ok", label: result });
+  }
 
   // Chaque appui replace la carte, même sur la ligne déjà désignée (la carte a pu être déplacée).
   const shows = useRef(0);
@@ -367,6 +401,28 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           </div>
         )}
 
+        {addressTarget && (
+          <div className="address-on-demand" data-testid="exact-address-bar" style={{ marginTop: 12 }}>
+            <div className="row between" style={{ gap: 10, flexWrap: "wrap" }}>
+              <button type="button" className="ghost" aria-busy={addressLookup?.key === addressTarget.key && addressLookup.state === "loading"}
+                onClick={() => void lookupExactAddress()}>
+                <MapPin {...ic} size={17} />
+                {t("views.location.exactAddress.button")}
+              </button>
+              <span className="muted small">{t("views.location.exactAddress.hint")}</span>
+            </div>
+            {addressLookup?.key === addressTarget.key && (
+              <p className={addressLookup.state === "error" ? "msg error" : "small"} role="status"
+                data-testid="exact-address-result" style={{ margin: "8px 0 0" }}>
+                {addressLookup.state === "loading" ? t("views.location.exactAddress.loading")
+                  : addressLookup.state === "ok" ? t("views.location.exactAddress.found", { address: addressLookup.label ?? "" })
+                    : addressLookup.state === "empty" ? t("views.location.exactAddress.notFound")
+                      : t("views.location.exactAddress.error")}
+              </p>
+            )}
+          </div>
+        )}
+
         {byPeriod && (days.days.length > 0 || period) && (
           <div style={{ marginTop: 14 }}>
             <PeriodPicker period={period} today={today} onChange={choosePeriod} />
@@ -457,7 +513,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
             tags={{ b: (c) => <b>{c}</b> }}
             params={{
               mode: loc.settings ? LOCATION_MODE_LABEL[loc.settings.mode] : t("views.location.transparency.defaultMode"),
-              count: loc.settings?.retention_days ?? 30,
+              count: loc.settings?.retention_days ?? 90,
             }} /></span>
         </div>
       </div>

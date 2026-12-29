@@ -109,8 +109,9 @@ class CallConsentPageTest {
         page(CallConsentUi(asked = true))
         val lus = textes()
         for (mots in listOf(
-            "les 4 derniers chiffres du numéro", "reconnaître quelqu'un", "rien n'est écouté", "le numéro entier ou le nom",
-            "112, 15, 17, 18, 114, 115, 119, 3018, 3114", "jamais l'activer à ta place",
+            "le numéro entier appelé ou qui t'a appelé", "chiffré sur le serveur", "rien n'est écouté",
+            "le nom de tes contacts ni ton carnet d'adresses", "112, 15, 17, 18, 114, 115, 119, 3018, 3114",
+            "jamais l'activer à ta place", "tous les numéros complets enregistrés sont effacés",
         )) {
             assertTrue("« $mots » doit se lire sur l'écran", lus.any { mots in it })
         }
@@ -120,7 +121,7 @@ class CallConsentPageTest {
     @Test fun laCarteDitCeQueVoientLesParents() {
         for (appels in listOf(CallConsentUi(), CallConsentUi(on = true, state = State.SHARED, dateMs = ScreenFixtures.NOW))) {
             reglages(appels)
-            assertTrue("partage ${appels.on}", textes().any { "la date, l'heure, la durée et les 4 derniers chiffres du numéro" in it })
+            assertTrue("partage ${appels.on}", textes().any { "la date, l'heure, la durée et le numéro entier" in it })
         }
     }
 

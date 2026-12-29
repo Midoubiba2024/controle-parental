@@ -4,7 +4,12 @@ import { supabase } from "../../lib/supabase";
 import { clearSent, useErased } from "../../lib/pageActions";
 import { latestMessages, latestReads } from "../../lib/pageLogic";
 import { appLabelOf, dayKey, fmtDateTime, fmtDuration, localDayKey, shiftDay } from "../../lib/format";
-import { MessageCircle, Send, Smartphone } from "lucide-react";
+import { FileText, Film, MessageCircle, Mic, Paperclip, Send, Smartphone, X } from "lucide-react";
+import {
+  ATTACHMENT_ACCEPT, fmtFileSize, loadAttachmentsByMessage, preparePendingFiles,
+  purgeExpiredAttachments, uploadAttachmentsForMessage,
+  type MessageAttachment, type PendingAttachment,
+} from "../../lib/attachments";
 import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { EmojiField } from "../EmojiField";
@@ -62,6 +67,9 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [sendErr, setSendErr] = useState<string | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  const [attachmentsByMsg, setAttachmentsByMsg] = useState<Map<string, MessageAttachment[]>>(new Map());
+  const fileInput = useRef<HTMLInputElement>(null);
   const [reads] = useState(latestReads);
   const received = useRef<{ row: Message; added: boolean }[]>([]);
   const childRef = useRef<string>(childId);
@@ -127,6 +135,9 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       const list = received.current.reduce(withRow, latestMessages((data ?? []) as Message[]));
       setMessages(list);
       loadedRef.current = true;
+      void loadAttachmentsByMessage(childId).then((m) => {
+        if (childRef.current === childId) setAttachmentsByMsg(m);
+      });
       const unread = list.filter((m) => m.sender === "child" && !m.read_at).map((m) => m.id);
       if (unread.length > 0) {
         void supabase.from("messages").update({ read_at: new Date().toISOString() }).in("id", unread).then();
@@ -138,8 +149,10 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
 
   useEffect(() => {
     childRef.current = childId; loadedRef.current = false; setAnnounce("");
+    setPendingFiles((prev) => { prev.forEach((p) => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); }); return []; });
     void load();
-  }, [load, childId]);
+    void purgeExpiredAttachments(familyId, childId);
+  }, [load, childId, familyId]);
   const lastId = messages[messages.length - 1]?.id;
   useLayoutEffect(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
@@ -158,11 +171,29 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     return () => { void supabase.removeChannel(channel); };
   }, [childId, mergeRow]);
 
+  async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = e.target.files;
+    e.target.value = "";
+    if (!picked || picked.length === 0) return;
+    setSendErr(null);
+    const { items, error } = await preparePendingFiles(picked, pendingFiles);
+    setPendingFiles(items);
+    if (error) setSendErr(error);
+  }
+
+  function removePending(key: string) {
+    setPendingFiles((prev) => {
+      const targetItem = prev.find((p) => p.key === key);
+      if (targetItem?.previewUrl) URL.revokeObjectURL(targetItem.previewUrl);
+      return prev.filter((p) => p.key !== key);
+    });
+  }
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     if (busy || screenFlight) return;
     const text = body.trim();
-    if (!text) return;
+    if (!text && (mode === "screen" || pendingFiles.length === 0)) return;
 
     if (mode === "screen") {
       if (!target || !screenPayload || sameWaits) return;
@@ -176,11 +207,24 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     }
 
     setBusy(true); setSendErr(null);
+    const caption = text || t("views.messages.attachments.defaultCaption");
     const { data, error } = await supabase.from("messages").insert({
-      family_id: familyId, child_id: childId, sender: "parent", body: text,
+      family_id: familyId, child_id: childId, sender: "parent", body: caption,
     }).select();
+    if (error) { setBusy(false); setSendErr(errorMessage(error)); return; }
+    const created = (data as Message[] | null)?.[0];
+    if (created && pendingFiles.length > 0) {
+      const up = await uploadAttachmentsForMessage(childId, created.id, pendingFiles);
+      if (up.error) {
+        setBusy(false);
+        setSendErr(up.error);
+        void load();
+        return;
+      }
+      pendingFiles.forEach((p) => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); });
+      setPendingFiles([]);
+    }
     setBusy(false);
-    if (error) { setSendErr(errorMessage(error)); return; }
     clearSent(field.current, () => setBody((cur) => (cur === body ? "" : cur)));
     (data as Message[] | null)?.forEach((row) => mergeRow(row, true));
     void load();
@@ -235,12 +279,19 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
           )}
           {visibleMessages.map((m) => {
             const mine = m.sender === "parent";
+            const atts = attachmentsByMsg.get(m.id) ?? [];
             return (
               <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}`}>
-                <div className="bubble">{m.body}</div>
+                <div className="bubble">
+                  {m.body}
+                  {atts.length > 0 && <MessageAttachmentsList items={atts} />}
+                </div>
                 <div className="bubble-meta">
                   {selecting && (
                     <RowCheck sel={sel} id={m.id} label={`${firstGraphemes(m.body, 40)} — ${fmtDateTime(m.created_at)}`} />
+                  )}
+                  {m.source_command_id && (
+                    <span className="badge" style={{ marginInlineEnd: 6 }}>{t("views.messages.screenMirrorBadge")}</span>
                   )}
                   {mine && m.read_at
                     ? t("views.messages.sentAtRead", { date: fmtDateTime(m.created_at) })
@@ -308,10 +359,53 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
             </div>
           )}
 
+          {mode === "conversation" && (
+            <div className="composer-attach-row">
+              <input ref={fileInput} type="file" multiple accept={ATTACHMENT_ACCEPT}
+                className="visually-hidden" aria-label={t("views.messages.attachments.pickAria")}
+                onChange={(e) => void onPickFiles(e)} />
+              <button type="button" className="ghost composer-attach-btn"
+                onClick={() => fileInput.current?.click()}>
+                <Paperclip {...ic} size={17} />
+                <span>{t("views.messages.attachments.button")}</span>
+              </button>
+              <span className="muted small">{t("views.messages.attachments.limitsHint")}</span>
+            </div>
+          )}
+
+          {mode === "conversation" && pendingFiles.length > 0 && (
+            <ul className="composer-pending-list" data-testid="pending-attachments">
+              {pendingFiles.map((p) => (
+                <li key={p.key} className="composer-pending-item">
+                  {p.previewUrl ? (
+                    <img src={p.previewUrl} alt={p.fileName} className="composer-pending-thumb" />
+                  ) : (
+                    <span className="composer-pending-ic" aria-hidden="true">
+                      {p.kind === "video" ? <Film {...ic} size={18} />
+                        : p.kind === "audio" ? <Mic {...ic} size={18} />
+                          : <FileText {...ic} size={18} />}
+                    </span>
+                  )}
+                  <span className="composer-pending-meta">
+                    <span className="composer-pending-name">{p.fileName}</span>
+                    <span className="muted small">
+                      {fmtFileSize(p.sizeBytes)}
+                      {p.durationSec != null ? ` · ${p.durationSec} s` : ""}
+                    </span>
+                  </span>
+                  <button type="button" className="icon-btn sm" aria-label={t("views.messages.attachments.remove", { name: p.fileName })}
+                    onClick={() => removePending(p.key)}>
+                    <X {...ic} size={16} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
           <EmojiField ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")}
             value={body} max={mode === "screen" ? MESSAGE_MAX : MESSAGE_BODY_MAX} onText={setBody}>
             <button type="submit" className="composer-send-btn"
-              disabled={!body.trim() || (mode === "screen" && (target == null || sameWaits))}
+              disabled={(!body.trim() && (mode === "screen" || pendingFiles.length === 0)) || (mode === "screen" && (target == null || sameWaits))}
               aria-busy={busy || screenFlight != null}>
               <Send {...ic} size={18} className="flip-rtl" />
               <span className="send-label">{busy || screenFlight ? t("common.busy") : t("views.messages.send")}</span>
@@ -322,6 +416,48 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
 
       {/* Lot A6 : Applications de messagerie utilisées (durée, ouvertures, dernière utilisation — jamais le contenu). */}
       {obs && <MessagingAppsCard obs={obs} />}
+    </div>
+  );
+}
+
+function MessageAttachmentsList({ items }: { items: readonly MessageAttachment[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="msg-attachments" data-testid="message-attachments">
+      {items.map((a) => {
+        if (!a.signedUrl) {
+          return (
+            <div key={a.id} className="msg-attachment-expired">
+              {t("views.messages.attachments.expired", { name: a.file_name })}
+            </div>
+          );
+        }
+        if (a.kind === "image") {
+          return (
+            <a key={a.id} href={a.signedUrl} target="_blank" rel="noreferrer" className="msg-att-img-link">
+              <img src={a.signedUrl} alt={a.file_name} className="msg-att-img" loading="lazy" />
+            </a>
+          );
+        }
+        if (a.kind === "video") {
+          return (
+            <video key={a.id} src={a.signedUrl} controls playsInline preload="metadata" className="msg-att-video" />
+          );
+        }
+        if (a.kind === "audio") {
+          return (
+            <audio key={a.id} src={a.signedUrl} controls preload="metadata" className="msg-att-audio" />
+          );
+        }
+        return (
+          <a key={a.id} href={a.signedUrl} target="_blank" rel="noreferrer" className="msg-att-doc"
+            aria-label={t("views.messages.attachments.openDocument", { name: a.file_name })}>
+            <FileText {...ic} size={18} />
+            <span>{a.file_name}</span>
+            <span className="muted small">{fmtFileSize(a.size_bytes)}</span>
+          </a>
+        );
+      })}
     </div>
   );
 }

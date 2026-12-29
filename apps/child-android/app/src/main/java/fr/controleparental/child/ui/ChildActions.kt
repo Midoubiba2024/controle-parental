@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui
 
 import fr.controleparental.child.compliance.ComplianceModels
+import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.ui.model.PermissionKind
 import fr.controleparental.child.ui.mydata.MyDataPage
 
@@ -24,6 +25,14 @@ interface ChildActions {
 
     /** Envoie [text] aux parents ; l'issue se lit dans ChatUi. */
     fun sendMessage(text: String) {}
+
+    /** Lot B3 : envoie [text] avec 1 à 3 images ou 1 vidéo / vocal / document choisis par l'enfant. */
+    fun sendMessageWithAttachments(text: String, files: List<MessageAttachments.PendingFile>) {
+        if (files.isEmpty()) sendMessage(text)
+    }
+
+    /** Lot B3 : ouvre une pièce jointe de la conversation via un lien signé court. */
+    fun openAttachment(attachment: MessageAttachments.AttachmentUi) {}
 
     fun permissionAction(kind: PermissionKind) {}
 

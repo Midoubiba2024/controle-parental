@@ -19,11 +19,17 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
    de mode caché dans l'APPLICATION. (Les outils de test — UI Automator, captures d'écran
    de l'émulateur par adb — vivent uniquement dans le code de test et la CI, jamais dans
    l'APK livré.)
-   **Seule exception, approuvée par le parent** : dans un SOS qu'il déclenche lui-même,
+   **Première exception, approuvée par le parent** : dans un SOS qu'il déclenche lui-même,
    l'enfant peut joindre 1 à 3 photos qu'il choisit (sélecteur de photos du système) ou qu'il
    prend lui-même avec l'appareil photo du système. L'application ne demande jamais
    l'autorisation CAMERA, ne prend jamais de photo elle-même, jamais automatiquement ni en
    arrière-plan (détail et garde-fous : `docs/02-CONFORMITE.md` §2 bis).
+   **Deuxième exception, approuvée par le parent** : dans la messagerie interne, l'enfant ou
+   le parent peut joindre à un message qu'il envoie lui-même des images, une courte vidéo, un
+   message vocal ou un document, qu'il choisit ou qu'il prend lui-même avec les applications du
+   système. L'application ne demande jamais CAMERA, RECORD_AUDIO ni l'accès aux fichiers, ne
+   filme ni n'enregistre jamais elle-même, jamais automatiquement, en arrière-plan ni à la
+   demande de quelqu'un d'autre (détail et garde-fous : `docs/02-CONFORMITE.md` §2 bis).
 2. **Invariants à vérifier par des tests** :
    - (a) aucune restriction active sans signal visible pour l'enfant ;
    - (b) aucune collecte ni analyse sans notification de supervision VISIBLE — seul le SOS

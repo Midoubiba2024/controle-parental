@@ -80,6 +80,8 @@ const ALLOWED_ENDPOINTS = [
   /^https:\/\/([a-z0-9-]+\.)+push\.services\.mozilla\.com\//,
   /^https:\/\/([a-z0-9-]+\.)+notify\.windows\.com\//,
   /^https:\/\/([a-z0-9-]+\.)+push\.apple\.com\//,
+  // Distributeur UnifiedPush public ntfy (choisi explicitement sur le téléphone).
+  /^https:\/\/ntfy\.sh\//,
 ];
 export function endpointAllowed(endpoint: string): boolean {
   return endpoint.length >= 20 && endpoint.length <= 2048 && !/[\s@\\]/.test(endpoint) &&

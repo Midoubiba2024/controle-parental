@@ -207,6 +207,8 @@
     <string name="locate_notice_not_sent">Ta position n\'a pas pu être envoyée.</string>
     <!-- LOT 25 — un parent a effacé des éléments de l'historique (jamais leur contenu). -->
     <string name="journal_action_history_erased">Ton parent a effacé des éléments de l’historique</string>
+    <!-- Lot B6 — nettoyage automatique semaine par semaine au-delà de 80 % d'occupation du serveur. -->
+    <string name="journal_action_storage_auto_pruned">Le serveur a nettoyé automatiquement d’anciennes données pour libérer de la place</string>
     <plurals name="journal_detail_erased">
         <item quantity="one">%1$d élément effacé (%2$s)</item>
         <item quantity="many">%1$d éléments effacés (%2$s)</item>

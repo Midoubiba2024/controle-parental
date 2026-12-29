@@ -246,6 +246,13 @@ dependencies {
     // LOT 16 — activité d'accueil des tests Compose (variante debug seulement, jamais en release).
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
+    // Lot B1 — connecteur UnifiedPush officiel : enregistrement, clés RFC 8291 et déchiffrement.
+    implementation("org.unifiedpush.android:connector:3.0.10") {
+        // Une seule variante de Tink dans l'APK, partagée avec security-crypto.
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+    implementation("com.google.crypto.tink:tink-android:1.17.0")
+
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Réseau (GoTrue / PostgREST)

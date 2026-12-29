@@ -1,0 +1,460 @@
+-- =============================================================================
+-- Lot B (3/4) — B3 : Pièces jointes dans la conversation interne (images,
+-- courte vidéo ≤ 30 s et 20 Mo, message vocal ≤ 60 s, document ≤ 10 Mo).
+--
+-- Garde-fous :
+--   - Compartiment privé Supabase Storage « message-attachments » (20 Mo max).
+--   - Liste fermée de types MIME sûrs (aucun APK, EXE, script, ni SVG).
+--   - Quotas stricts vérifiés côté serveur :
+--       * 3 images / message (≤ 5 Mo chacune), 1 vidéo (≤ 30 s, ≤ 20 Mo),
+--         1 vocal (≤ 60 s, ≤ 10 Mo), 1 document (≤ 10 Mo) ;
+--       * 20 pièces par jour et par personne ;
+--       * plafond familial 700 Mo (app.family_attachments_limit_bytes).
+--   - Conservation 30 jours (le texte du message reste 90 jours).
+--   - Effacement des fichiers expirés piloté par l'application parent ou enfant
+--     sous RLS stricte (DELETE autorisé uniquement sur les pièces expirées ou
+--     orphelines de la famille — aucun service_role).
+--
+-- ADDITIF, IDEMPOTENT. Compatible avec le banc Postgres local sans schéma storage.
+-- =============================================================================
+
+create table if not exists public.message_attachments (
+  id             uuid primary key default gen_random_uuid(),
+  family_id      uuid not null references public.families (id) on delete cascade,
+  child_id       uuid not null references public.children (id) on delete cascade,
+  message_id     uuid references public.messages (id) on delete cascade,
+  sender_role    text not null check (sender_role in ('parent', 'child')),
+  sender_user_id uuid not null,
+  kind           text not null check (kind in ('image', 'video', 'audio', 'document')),
+  mime_type      text not null check (char_length(mime_type) between 3 and 120),
+  file_name      text not null check (char_length(btrim(file_name)) between 1 and 180),
+  size_bytes     bigint not null check (size_bytes > 0 and size_bytes <= 20971520),
+  duration_sec   integer check (duration_sec is null or duration_sec between 0 and 60),
+  storage_path   text not null unique,
+  created_at     timestamptz not null default now(),
+  expires_at     timestamptz not null default (now() + interval '30 days'),
+  purged_at      timestamptz
+);
+
+create index if not exists idx_message_attachments_message
+  on public.message_attachments (message_id) where message_id is not null;
+create index if not exists idx_message_attachments_family_active
+  on public.message_attachments (family_id, created_at desc) where purged_at is null;
+create index if not exists idx_message_attachments_expired
+  on public.message_attachments (family_id, expires_at) where purged_at is null;
+create index if not exists idx_message_attachments_sender_day
+  on public.message_attachments (sender_user_id, created_at desc);
+
+alter table public.message_attachments enable row level security;
+do $$ begin
+  create policy message_attachments_select on public.message_attachments
+    for select to authenticated
+    using (app.is_parent_of(family_id) or coalesce(child_id = app.current_child_id(), false));
+exception when duplicate_object then null; end $$;
+revoke all on table public.message_attachments from anon, authenticated;
+grant select on table public.message_attachments to authenticated;
+
+comment on table public.message_attachments is
+  'Lot B3 : métadonnées des pièces jointes de la conversation interne (images, courtes vidéos, vocaux, documents). Conservées 30 jours, plafond familial 700 Mo, 20 pièces/jour/personne.';
+
+-- Liste fermée de types MIME autorisés (jamais d'application, d'exécutable ni de SVG).
+create or replace function app.attachment_mime_allowed(p_kind text, p_mime text)
+returns boolean
+language sql immutable set search_path = ''
+as $$
+  select case p_kind
+    when 'image' then lower(coalesce(p_mime, '')) in (
+      'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'
+    )
+    when 'video' then lower(coalesce(p_mime, '')) in (
+      'video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'
+    )
+    when 'audio' then lower(coalesce(p_mime, '')) in (
+      'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/webm',
+      'audio/3gpp', 'audio/amr', 'audio/wav', 'audio/x-m4a'
+    )
+    when 'document' then lower(coalesce(p_mime, '')) in (
+      'application/pdf',
+      'text/plain',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-powerpoint',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    )
+    else false
+  end;
+$$;
+revoke execute on function app.attachment_mime_allowed(text, text) from public, anon, authenticated;
+
+-- Extension de fichier sûre dérivée uniquement du type MIME validé.
+create or replace function app.attachment_safe_ext(p_mime text)
+returns text
+language sql immutable set search_path = ''
+as $$
+  select case lower(coalesce(p_mime, ''))
+    when 'image/jpeg' then '.jpg'
+    when 'image/jpg'  then '.jpg'
+    when 'image/png'  then '.png'
+    when 'image/webp' then '.webp'
+    when 'image/heic' then '.heic'
+    when 'image/heif' then '.heif'
+    when 'video/mp4'  then '.mp4'
+    when 'video/quicktime' then '.mov'
+    when 'video/webm' then '.webm'
+    when 'video/3gpp' then '.3gp'
+    when 'audio/mpeg' then '.mp3'
+    when 'audio/mp4'  then '.m4a'
+    when 'audio/x-m4a' then '.m4a'
+    when 'audio/aac'  then '.aac'
+    when 'audio/ogg'  then '.ogg'
+    when 'audio/webm' then '.webm'
+    when 'audio/3gpp' then '.3gp'
+    when 'audio/amr'  then '.amr'
+    when 'audio/wav'  then '.wav'
+    when 'application/pdf' then '.pdf'
+    when 'text/plain' then '.txt'
+    when 'application/msword' then '.doc'
+    when 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' then '.docx'
+    when 'application/vnd.ms-excel' then '.xls'
+    when 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' then '.xlsx'
+    when 'application/vnd.ms-powerpoint' then '.ppt'
+    when 'application/vnd.openxmlformats-officedocument.presentationml.presentation' then '.pptx'
+    else '.bin'
+  end;
+$$;
+revoke execute on function app.attachment_safe_ext(text) from public, anon, authenticated;
+
+-- Préparation d'un téléversement : valide l'identité, le MIME, la taille, la durée,
+-- les 20 pièces/jour/personne et le plafond familial de 700 Mo.
+create or replace function public.attachment_prepare_upload(
+  p_child_id     uuid,
+  p_kind         text,
+  p_mime_type    text,
+  p_file_name    text,
+  p_size_bytes   bigint,
+  p_duration_sec integer default null,
+  p_message_id   uuid    default null
+)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid        uuid := (select auth.uid());
+  v_family     uuid;
+  v_role       text;
+  v_clean_name text;
+  v_max_bytes  bigint;
+  v_today_cnt  integer;
+  v_fam_bytes  bigint;
+  v_id         uuid := gen_random_uuid();
+  v_path       text;
+  v_expires    timestamptz := now() + interval '30 days';
+begin
+  if v_uid is null then
+    raise exception 'unauthenticated' using errcode = '28000';
+  end if;
+
+  select c.family_id into v_family from public.children c
+   where c.id = p_child_id and c.supervision_ended_at is null;
+  if v_family is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if app.is_parent_of(v_family) then
+    v_role := 'parent';
+  elsif coalesce(p_child_id = app.current_child_id(), false) then
+    v_role := 'child';
+  else
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if not app.attachment_mime_allowed(p_kind, p_mime_type) then
+    raise exception 'attachment_type_forbidden' using errcode = '22023';
+  end if;
+
+  -- Interdiction supplémentaire sur les extensions dangereuses dans le nom affiché.
+  v_clean_name := left(regexp_replace(btrim(coalesce(p_file_name, '')), '[\r\n\t\\/]+', '_', 'g'), 180);
+  if v_clean_name = '' or lower(v_clean_name) ~ '\.(apk|aab|exe|msi|bat|cmd|sh|js|vbs|scr|jar|com|pif)$' then
+    raise exception 'attachment_type_forbidden' using errcode = '22023';
+  end if;
+
+  v_max_bytes := case p_kind
+    when 'image'    then 5242880     -- 5 Mo (après réduction)
+    when 'video'    then 20971520    -- 20 Mo
+    when 'audio'    then 10485760    -- 10 Mo
+    when 'document' then 10485760    -- 10 Mo
+  end;
+  if p_size_bytes is null or p_size_bytes <= 0 or p_size_bytes > v_max_bytes then
+    raise exception 'attachment_too_large' using errcode = '22023';
+  end if;
+
+  if p_kind = 'video' and (p_duration_sec is null or p_duration_sec <= 0 or p_duration_sec > 30) then
+    raise exception 'attachment_too_long' using errcode = '22023';
+  end if;
+  if p_kind = 'audio' and (p_duration_sec is null or p_duration_sec <= 0 or p_duration_sec > 60) then
+    raise exception 'attachment_too_long' using errcode = '22023';
+  end if;
+
+  -- Verrou famille pour éviter de dépasser 700 Mo ou 20/jour par envois simultanés.
+  perform pg_advisory_xact_lock(hashtext('cp.attach'), hashtext(v_family::text));
+
+  select count(*)::integer into v_today_cnt
+    from public.message_attachments a
+   where a.sender_user_id = v_uid
+     and a.created_at > now() - interval '24 hours';
+  if v_today_cnt >= 20 then
+    raise exception 'daily_limit_reached' using errcode = 'P0001';
+  end if;
+
+  select coalesce(sum(a.size_bytes), 0)::bigint into v_fam_bytes
+    from public.message_attachments a
+   where a.family_id = v_family and a.purged_at is null;
+  if v_fam_bytes + p_size_bytes > app.family_attachments_limit_bytes() then
+    raise exception 'family_storage_full' using errcode = 'P0001';
+  end if;
+
+  if p_message_id is not null then
+    if not exists (
+      select 1 from public.messages m
+       where m.id = p_message_id and m.child_id = p_child_id and m.family_id = v_family
+    ) then
+      raise exception 'invalid_message' using errcode = '22023';
+    end if;
+  end if;
+
+  v_path := v_family::text || '/' || p_child_id::text || '/' || v_id::text || app.attachment_safe_ext(p_mime_type);
+
+  insert into public.message_attachments (
+    id, family_id, child_id, message_id, sender_role, sender_user_id,
+    kind, mime_type, file_name, size_bytes, duration_sec, storage_path, expires_at
+  ) values (
+    v_id, v_family, p_child_id, p_message_id, v_role, v_uid,
+    p_kind, lower(p_mime_type), v_clean_name, p_size_bytes, p_duration_sec, v_path, v_expires
+  );
+
+  return jsonb_build_object(
+    'id', v_id,
+    'bucket', 'message-attachments',
+    'storage_path', v_path,
+    'expires_at', v_expires
+  );
+end;
+$$;
+revoke execute on function public.attachment_prepare_upload(uuid, text, text, text, bigint, integer, uuid) from public, anon;
+grant  execute on function public.attachment_prepare_upload(uuid, text, text, text, bigint, integer, uuid) to authenticated;
+
+-- Rattache jusqu'à 3 images (ou 1 vidéo / vocal / document) au message créé.
+create or replace function public.attachment_attach_message(
+  p_attachment_ids uuid[],
+  p_message_id     uuid
+)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid    uuid := (select auth.uid());
+  v_msg    public.messages;
+  v_imgs   integer := 0;
+  v_others integer := 0;
+  v_linked integer := 0;
+begin
+  if v_uid is null then
+    raise exception 'unauthenticated' using errcode = '28000';
+  end if;
+  if p_attachment_ids is null or cardinality(p_attachment_ids) not between 1 and 3 then
+    raise exception 'invalid_attachments' using errcode = '22023';
+  end if;
+
+  select * into v_msg from public.messages where id = p_message_id;
+  if v_msg.id is null then
+    raise exception 'invalid_message' using errcode = '22023';
+  end if;
+  if not (app.is_parent_of(v_msg.family_id) or coalesce(v_msg.child_id = app.current_child_id(), false)) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  select count(*) filter (where a.kind = 'image')::integer,
+         count(*) filter (where a.kind <> 'image')::integer
+    into v_imgs, v_others
+    from public.message_attachments a
+   where a.id = any(p_attachment_ids)
+     and a.sender_user_id = v_uid
+     and a.child_id = v_msg.child_id
+     and a.message_id is null;
+
+  if (v_imgs + v_others) <> cardinality(p_attachment_ids) then
+    raise exception 'invalid_attachments' using errcode = '22023';
+  end if;
+  if v_imgs > 3 or v_others > 1 or (v_imgs > 0 and v_others > 0) then
+    raise exception 'too_many_attachments_per_message' using errcode = '22023';
+  end if;
+
+  update public.message_attachments
+     set message_id = v_msg.id
+   where id = any(p_attachment_ids)
+     and sender_user_id = v_uid
+     and child_id = v_msg.child_id
+     and message_id is null;
+  get diagnostics v_linked = row_count;
+
+  return jsonb_build_object('linked', v_linked);
+end;
+$$;
+revoke execute on function public.attachment_attach_message(uuid[], uuid) from public, anon;
+grant  execute on function public.attachment_attach_message(uuid[], uuid) to authenticated;
+
+-- Liste des pièces expirées (ou orphelines > 2 h sans message) que le client peut purger du Storage.
+create or replace function public.attachments_expired_paths(
+  p_family_id uuid default null,
+  p_child_id  uuid default null
+)
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_family uuid;
+begin
+  if p_child_id is not null then
+    select c.family_id into v_family from public.children c where c.id = p_child_id;
+    if v_family is null or not (app.is_parent_of(v_family) or coalesce(p_child_id = app.current_child_id(), false)) then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  elsif p_family_id is not null and app.is_parent_of(p_family_id) then
+    v_family := p_family_id;
+  else
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', a.id, 'storage_path', a.storage_path))
+      from (
+        select a.id, a.storage_path
+          from public.message_attachments a
+         where a.family_id = v_family
+           and (p_child_id is null or a.child_id = p_child_id)
+           and a.purged_at is null
+           and (
+             a.expires_at <= now()
+             or (a.message_id is null and a.created_at < now() - interval '2 hours')
+           )
+         order by a.expires_at asc
+         limit 50
+      ) a
+  ), '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.attachments_expired_paths(uuid, uuid) from public, anon;
+grant  execute on function public.attachments_expired_paths(uuid, uuid) to authenticated;
+
+create or replace function public.attachments_mark_purged(p_ids uuid[])
+returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_n integer := 0;
+begin
+  if p_ids is null or cardinality(p_ids) = 0 then return 0; end if;
+  update public.message_attachments a
+     set purged_at = now()
+   where a.id = any(p_ids)
+     and a.purged_at is null
+     and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
+     and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false));
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+revoke execute on function public.attachments_mark_purged(uuid[]) from public, anon;
+grant  execute on function public.attachments_mark_purged(uuid[]) to authenticated;
+
+-- Compartiment privé Supabase Storage + politiques RLS strictes (uniquement en prod Supabase).
+do $$
+begin
+  if to_regclass('storage.buckets') is not null then
+    insert into storage.buckets (id, name, public, file_size_limit)
+    values ('message-attachments', 'message-attachments', false, 20971520)
+    on conflict (id) do update
+      set public = false, file_size_limit = 20971520;
+  end if;
+
+  if to_regclass('storage.objects') is not null then
+    begin
+      create policy message_attachments_obj_select on storage.objects
+        for select to authenticated
+        using (
+          bucket_id = 'message-attachments'
+          and exists (
+            select 1 from public.message_attachments a
+             where a.storage_path = name
+               and a.purged_at is null
+               and a.expires_at > now()
+               and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+          )
+        );
+    exception when duplicate_object then null; end;
+
+    begin
+      create policy message_attachments_obj_insert on storage.objects
+        for insert to authenticated
+        with check (
+          bucket_id = 'message-attachments'
+          and exists (
+            select 1 from public.message_attachments a
+             where a.storage_path = name
+               and a.sender_user_id = (select auth.uid())
+               and a.purged_at is null
+          )
+        );
+    exception when duplicate_object then null; end;
+
+    begin
+      create policy message_attachments_obj_delete on storage.objects
+        for delete to authenticated
+        using (
+          bucket_id = 'message-attachments'
+          and (
+            -- Pièce expirée ou orpheline de la famille : effacement autorisé sans service_role.
+            exists (
+              select 1 from public.message_attachments a
+               where a.storage_path = name
+                 and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
+                 and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+            )
+            -- Ou ligne déjà supprimée (message/enfant effacé) dans le dossier de la famille :
+            or (
+              not exists (select 1 from public.message_attachments a where a.storage_path = name)
+              and app.is_parent_of(nullif(split_part(name, '/', 1), '')::uuid)
+            )
+          )
+        );
+    exception when duplicate_object then null; end;
+  end if;
+end $$;
+
+-- Export RGPD : liste des pièces jointes (métadonnées)
+create or replace function app.export_message_attachments(p_child uuid)
+returns jsonb
+language sql stable security invoker set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', a.id, 'message_id', a.message_id, 'sender_role', a.sender_role,
+    'kind', a.kind, 'mime_type', a.mime_type, 'file_name', a.file_name,
+    'size_bytes', a.size_bytes, 'duration_sec', a.duration_sec,
+    'created_at', a.created_at, 'expires_at', a.expires_at, 'purged_at', a.purged_at
+  ) order by a.created_at), '[]'::jsonb)
+    from public.message_attachments a where a.child_id = p_child;
+$$;
+revoke execute on function app.export_message_attachments(uuid) from public, anon;
+grant  execute on function app.export_message_attachments(uuid) to authenticated;
+
+insert into app.rgpd_export_parts (key, fn, note) values
+  ('message_attachments', 'app.export_message_attachments', 'Lot B3 : pièces jointes de la conversation (métadonnées)')
+on conflict (key) do update set fn = excluded.fn, note = excluded.note;
+
+do $$
+begin
+  if to_regprocedure('app.apply_mfa_policies()') is not null then perform app.apply_mfa_policies(); end if;
+  if to_regprocedure('app.apply_family_guards()') is not null then perform app.apply_family_guards(); end if;
+end $$;

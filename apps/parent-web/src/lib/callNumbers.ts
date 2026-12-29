@@ -1,6 +1,6 @@
 /* =============================================================================
-   LOT 38 — Ce que la page Appels montre d'un correspondant : les 4 derniers
-   chiffres que le serveur garde du numéro (0096), jamais plus (docs/26 §3).
+   LOT 38 + Lot B2 — Correspondants de l'historique : numéro entier pour les appels
+   partagés avec les nouveaux textes, 4 derniers chiffres pour l'historique antérieur.
    PUR (aucun import à l'exécution) : essayé par scripts/test-logic-appels-accord.mjs.
    ============================================================================= */
 import type { CommEvent } from "./types";

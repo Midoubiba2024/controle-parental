@@ -42,10 +42,12 @@ import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.NeutralChip
 import fr.controleparental.child.ui.components.Pill
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
+import fr.controleparental.child.ui.components.SectionDivider
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.SafetyUi
@@ -87,19 +89,22 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
 
         if (shared.week.isNotEmpty()) {
             ChildCard {
-                CardTitle(stringResource(R.string.week_title))
+                CardTitle(stringResource(R.string.week_title), ChildIcons.Calendar, iconBg = c.tealSoft, iconTint = c.tealInk)
                 shared.week.forEach { Text(it.text(), style = MaterialTheme.typography.bodyMedium) }
                 Text(stringResource(R.string.week_same), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
             }
         }
 
         ChildCard {
-            CardTitle(stringResource(R.string.shared_see_title), ChildIcons.Eye)
-            shared.items.forEach { SharedRow(it) }
+            CardTitle(stringResource(R.string.shared_see_title), ChildIcons.Eye, iconBg = c.brandSoft, iconTint = c.brandDark)
+            shared.items.forEachIndexed { index, item ->
+                if (index > 0) SectionDivider()
+                SharedRow(item)
+            }
         }
 
         ChildCard {
-            CardTitle(stringResource(R.string.shared_never_title))
+            CardTitle(stringResource(R.string.shared_never_title), ChildIcons.Lock, iconBg = c.successSoft, iconTint = c.successInk)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
                     R.string.shared_never_messages, R.string.shared_never_photos, R.string.shared_never_camera,
@@ -182,7 +187,7 @@ private fun SharedRow(item: SharedItemUi) {
             .semantics { stateDescription = state },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(iconFor(item.icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            IconBadge(iconFor(item.icon), bg = c.tealSoft, tint = c.tealInk, size = 34.dp, iconSize = 18.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.title.text(), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
@@ -199,7 +204,7 @@ private fun SharedRow(item: SharedItemUi) {
             Text(
                 item.detail.text(),
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 36.dp, top = 6.dp, bottom = 4.dp),
+                modifier = Modifier.padding(start = 46.dp, top = 6.dp, bottom = 4.dp),
             )
         }
     }
