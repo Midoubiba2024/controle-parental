@@ -98,11 +98,24 @@ object MessageAttachments {
         ),
     )
 
+    private val MIME_ALIASES: Map<String, String> = mapOf(
+        "audio/x-wav" to "audio/wav",
+        "audio/m4a" to "audio/mp4",
+        "audio/mp4a-latm" to "audio/mp4",
+        "application/ogg" to "audio/ogg",
+    )
+
+    /** Ramène les variantes MIME mobiles au type officiel du compartiment Storage. */
+    fun normalizeMime(mimeType: String?): String {
+        val clean = mimeType?.trim()?.lowercase().orEmpty()
+        return MIME_ALIASES[clean] ?: clean
+    }
+
     /** Logique PURE : classe un type MIME + nom de fichier, ou null si interdit (APK, EXE, SVG…). */
     fun classify(mimeType: String?, fileName: String): Pair<Kind, String>? {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         if (ext in FORBIDDEN_EXTENSIONS) return null
-        val normalized = mimeType?.trim()?.lowercase().orEmpty().ifBlank { inferMimeFromExt(ext) }
+        val normalized = normalizeMime(mimeType).ifBlank { inferMimeFromExt(ext) }
         for ((kind, allowed) in ALLOWED_MIMES) {
             if (normalized in allowed) return kind to normalized
         }

@@ -8,7 +8,7 @@
    ============================================================================= */
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
-import { chunkStoragePaths } from "./attachmentPurge";
+import { buildAttachmentUploadFile, chunkStoragePaths, normalizeAttachmentMime } from "./attachmentPurge";
 
 export type AttachmentKind = "image" | "video" | "audio" | "document";
 
@@ -76,7 +76,7 @@ const ALLOWED_MIMES: Record<AttachmentKind, readonly string[]> = {
 };
 
 function inferMime(file: File): string {
-  const m = (file.type || "").toLowerCase().trim();
+  const m = normalizeAttachmentMime(file.type || "");
   if (m) return m;
   const n = file.name.toLowerCase();
   if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
@@ -285,8 +285,9 @@ export async function uploadAttachmentsForMessage(
     });
     if (prep.error || !prep.data) return { error: attachmentRpcError(prep.error) };
     const { id, storage_path } = prep.data as { id: string; storage_path: string };
-    const up = await supabase.storage.from(BUCKET).upload(storage_path, item.file, {
-      contentType: item.mimeType,
+    const uploadFile = buildAttachmentUploadFile(item.file, item.fileName, item.mimeType);
+    const up = await supabase.storage.from(BUCKET).upload(storage_path, uploadFile, {
+      contentType: uploadFile.type || item.mimeType,
       upsert: false,
     });
     if (up.error) return { error: errorMessage(up.error) };

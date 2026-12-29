@@ -486,3 +486,26 @@ test("Lot B3 (Point B) — découpage par lots pour la purge avant suppression e
   assert.equal(chunks[2].length, 20);
   assert.deepEqual(ATT.chunkStoragePaths([], 50), []);
 });
+
+test("Lot B3 (Point D) — memo.m4a sans type MIME + variantes audio envoyés avec le bon Content-Type", async () => {
+  assert.equal(ATT.normalizeAttachmentMime("audio/x-wav"), "audio/wav");
+  assert.equal(ATT.normalizeAttachmentMime("audio/m4a"), "audio/mp4");
+  assert.equal(ATT.normalizeAttachmentMime("audio/mp4a-latm"), "audio/mp4");
+  assert.equal(ATT.normalizeAttachmentMime("application/ogg"), "audio/ogg");
+  assert.equal(ATT.normalizeAttachmentMime("  AUDIO/MP4  "), "audio/mp4");
+
+  // Un File sans type (ex. .m4a sur PC) part en application/octet-stream dans FormData si on ne reconstruit pas le File.
+  const raw = new File([new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70])], "memo.m4a", { type: "" });
+  assert.equal(raw.type, "");
+  const upload = ATT.buildAttachmentUploadFile(raw, "memo.m4a", "audio/mp4");
+  assert.equal(upload.type, "audio/mp4");
+  assert.equal(upload.name, "memo.m4a");
+  assert.equal(upload.size, raw.size);
+
+  // Vérification de la requête multipart réellement émise (comme storage-js@2.117.2) :
+  const fd = new FormData();
+  fd.append("", upload);
+  const bodyText = await new Response(fd).text();
+  assert.ok(/content-type:\s*audio\/mp4/i.test(bodyText), `Type multipart inattendu : ${bodyText}`);
+  assert.ok(!/application\/octet-stream/i.test(bodyText), "Ne doit pas retomber sur application/octet-stream");
+});

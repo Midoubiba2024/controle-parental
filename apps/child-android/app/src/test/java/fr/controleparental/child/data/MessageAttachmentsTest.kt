@@ -29,6 +29,14 @@ class MessageAttachmentsTest {
     }
 
     @Test
+    fun normaliseVariantesMimeAudio() {
+        assertEquals(MessageAttachments.Kind.AUDIO to "audio/wav", MessageAttachments.classify("audio/x-wav", "son.wav"))
+        assertEquals(MessageAttachments.Kind.AUDIO to "audio/mp4", MessageAttachments.classify("audio/m4a", "memo.m4a"))
+        assertEquals(MessageAttachments.Kind.AUDIO to "audio/mp4", MessageAttachments.classify("audio/mp4a-latm", "memo.m4a"))
+        assertEquals(MessageAttachments.Kind.AUDIO to "audio/ogg", MessageAttachments.classify("application/ogg", "memo.ogg"))
+    }
+
+    @Test
     fun appliqueLimitesDureeTailleEtNombre() {
         assertEquals(
             MessageAttachments.ValidationError.VIDEO_TOO_LONG,
