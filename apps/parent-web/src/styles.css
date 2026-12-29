@@ -2855,3 +2855,6 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .app-days button[aria-pressed=true] span { background: var(--c-accent); }
 .sv-chart-wrap .sv-bar-track { height: 70px; }
 .app-row .meta { white-space: normal; overflow-wrap: anywhere; }
+
+.seg.rule-filters { display: flex; flex-wrap: wrap; max-width: 100%; margin-block: 12px; }
+.seg.rule-filters button { min-height: 44px; white-space: normal; min-width: 0; }

@@ -561,6 +561,7 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.equal(serveur.ligne("app_rules", { target_value: "video" }).daily_limit_minutes, 50);
 
     await ouvrir(page, "apps");
+    await page.locator(".rule-filters button").first().click();
     await page.getByRole("searchbox", { name: "Rechercher une application" }).fill("duolingo");
     const appli = page.getByRole("combobox", { name: "Duolingo ABC" });
     await dansLaCarte(appli, () => choisir(appli, "limit"), "règle d'une application");
@@ -1287,7 +1288,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
       await categorie(page, "Jeux").locator("input").fill("25");
       await verifierCartes("categories");
       await ouvrir(page, "apps");
-      await page.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
+      await page.locator(".rule-filters button").first().click();
       await choisir(page.getByRole("combobox", { name: "YouTube Kids" }), "block");
       await serveur.calme(page);
       await verifierCartes("apps");
@@ -1372,16 +1373,26 @@ essai("« Nouvelles apps » coché d'office, et plus rien de grisé pendant un e
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
     const applis = await ouvrir(page, "apps");
-    const nouvelles = applis.getByRole("checkbox", { name: /Nouvelles apps/ });
+    const filtres = applis.locator(".rule-filters button");
+    assert.equal(await filtres.count(), 7);
+    assert.deepEqual((await filtres.allInnerTexts()).map((n) => n.replace(/\s*\(\d+\)$/, "")),
+      ["Toutes", "Libres", "Autorisées", "Toujours autorisées", "Limitées", "Bloquées", "Nouvelles"]);
     const listes = () => applis.getByRole("combobox").count();
-    assert.ok(await nouvelles.isChecked());
+    assert.equal(await filtres.last().getAttribute("aria-pressed"), "true");
     assert.equal(await listes(), 1);
-    await applis.getByRole("searchbox", { name: "Rechercher une application" }).fill("duolingo");
+    const recherche = applis.getByRole("searchbox");
+    await recherche.fill("duolingo");
+    assert.equal(await listes(), 0);
+    await applis.getByText("Aucune application ne correspond à ces filtres.").waitFor();
+    await filtres.first().click();
     await applis.getByRole("combobox", { name: "Duolingo ABC" }).waitFor();
-    await applis.getByRole("searchbox", { name: "Rechercher une application" }).fill("");
-    await nouvelles.uncheck();
+    await recherche.fill("");
     assert.ok(await listes() > 1);
-    ok("« Nouvelles apps » coché à l'ouverture : seule la nouvelle application est listée ; la recherche porte sur toutes ; décoché, tout revient");
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (captures) await applis.screenshot({ path: join(captures, `filtres-${width}.png`) });
+    }
+    ok("Filtre des nouvelles applications par défaut et recherche cumulable");
 
     // Demande n° 12 : cocher une case grisait une seconde les listes de « Règles par catégorie ».
     let laisserPasser;
@@ -1422,7 +1433,7 @@ essai("Aucune nouvelle application : la page le dit, et propose de tout voir", a
     assert.equal(await applis.getByRole("combobox").count(), 0);
     await bouton(applis, "Voir toutes les applications").click();
     assert.ok(await applis.getByRole("combobox").count() > 1);
-    assert.equal(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked(), false);
+    assert.equal(await applis.locator(".rule-filters button").last().getAttribute("aria-pressed") === "true", false);
     ok("aucune application récente : « Aucune nouvelle application depuis 3 jours. », et un bouton montre toutes les applications");
   });
 });
@@ -1437,7 +1448,7 @@ essai("Application en attente de validation depuis plus de 3 jours : elle reste 
     const applis = await ouvrir(page, "apps");
     const valider = applis.getByRole("button", { name: `Valider la nouvelle application ${cible.app_label}` });
     await valider.waitFor();
-    assert.ok(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked());
+    assert.ok(await applis.locator(".rule-filters button").last().getAttribute("aria-pressed") === "true");
     assert.equal(await applis.getByText("Aucune nouvelle application depuis 3 jours.").count(), 0);
     assert.equal(await applis.getByRole("combobox").count(), 1);
     ok("« Nouvelles apps » coché : l'application en attente de validation est listée, même vue il y a 20 jours");

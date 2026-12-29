@@ -1056,11 +1056,16 @@ const fr = {
       appRules: {
         title: "Règles par application",
         searchPlaceholder: "Rechercher une application…",
-        newApps: "Nouvelles apps",
+        filter: "Type d’autorisation",
+        noMatch: "Aucune application ne correspond à ces filtres.",
+        filters: {
+          all: "Toutes ({count})", free: "Libres ({count})", allow: "Autorisées ({count})",
+          always_allow: "Toujours autorisées ({count})", limit: "Limitées ({count})", block: "Bloquées ({count})",
+          new: "Nouvelles ({count})",
+        },
         resumeNew: { one: "{count} nouvelle application", other: "{count} nouvelles applications" },
         noNew: "Aucune nouvelle application depuis 3 jours.",
         showAll: "Voir toutes les applications",
-        newAppsWithCount: "Nouvelles apps <b>({count})</b>",
         emptyTitle: "Aucune application",
         emptyHint: "L’inventaire remonte depuis l’appareil enfant une fois la supervision active.",
         // {category} = catégorie de l'app, {duration} = durée d'utilisation formatée.
@@ -3784,6 +3789,7 @@ const fr = {
       nav_screen: "Affiche l’évolution détaillée du temps d’écran sur 7 ou 30 jours. Lecture seule.",
       nav_apps: "Montre toutes les applications installées ainsi que le bilan « Réseaux sociaux et vidéo ». Lecture seule.",
       nav_calls: "Affiche le journal des appels si votre enfant a accepté ce partage (jamais le contenu ni les numéros d’urgence).",
+      rule_filter: "Filtre les applications selon leur règle ou leur installation récente. Le nombre tient compte de la recherche.",
       nav_rules: "Ouvre les réglages de contrôle : pause, blocage, limites de temps, plannings et règles par application. Chaque règle est visible par l’enfant.",
       nav_filter: "Règle le filtrage des sites Internet et affiche le journal des sites bloqués. L’enfant voit ses réglages dans « Mes données ».",
       nav_location: "Affiche la carte, les trajets et permet de demander la position. Chaque demande est notifiée à l’enfant.",

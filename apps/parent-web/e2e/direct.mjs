@@ -773,7 +773,7 @@ try {
     if (vue === "rules") await page.getByTestId("regles-apps").locator("> summary").click();
     const carte = page.locator(".card").filter({ has: page.getByRole("searchbox") });
     // Règles d'accès : « Nouvelles apps » est coché d'office (27/12/2026) ; l'essai porte sur toute la liste.
-    if (vue === "rules") await carte.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
+    if (vue === "rules") await carte.locator(".rule-filters button").first().click();
     const noms = async () => (await carte.locator(".nm").allInnerTexts()).map((n) => n.trim());
     await attendre(async () => (await noms()).length >= 3, `${quoi} : liste d'applications`);
     const avant = await noms();

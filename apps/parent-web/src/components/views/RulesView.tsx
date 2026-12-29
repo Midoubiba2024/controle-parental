@@ -576,10 +576,13 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [onlyRecent, setOnlyRecent] = useState(true);   // coché d'office (parent, 27/12/2026)
+  const filters = ["all", "free", "allow", "always_allow", "limit", "block", "new"] as const;
+  type Filter = typeof filters[number];
+  const [filter, setFilter] = useState<Filter>("new");
   const recentCut = shiftDay(anchorDay, -2); // apps vues pour la 1re fois dans les 3 derniers jours
 
-  const ruleFor = (pkg: string) => r.appRules.find((x) => x.target_type === "package" && x.target_value === pkg) ?? null;
+  const rules = new Map(r.appRules.filter((x) => x.target_type === "package").map((x) => [x.target_value, x]));
+  const ruleFor = (pkg: string) => rules.get(pkg) ?? null;
   // Ignore les appareils révoqués, garde la base propre à chaque appareil actif, puis regroupe
   // l'affichage par nom de paquet (une seule ligne par application même sur plusieurs appareils).
   const nonRevoked = useMemo(() => {
@@ -608,20 +611,16 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
   // Relue à chaque relevé : la ligne visée ne doit pas bouger sous le doigt, sinon la règle part sur une
   // autre application. L'ordre ne change que par un geste du parent, ou une fois quand les durées arrivent.
   const [steady] = useState(steadyOrder);
-  const apps = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const sorted = [...uniqueApps]
-      // Une recherche porte toujours sur TOUTES les applications.
-      .filter((a) => q || !onlyRecent || isNew(a))
-      .filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q) || a.package_name.toLowerCase().includes(q))
-      // Même tri que la vue Applications : usage décroissant, puis nom.
-      .sort((a, b) => (usageByPkg.get(b.package_name) ?? 0) - (usageByPkg.get(a.package_name) ?? 0)
-        || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
-    return steady(`${onlyRecent} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
-    // isNew lit r.appRules, r.validatedApps, baselines et blockNewApps : la liste les suit.
-  }, [uniqueApps, activeRaw, query, onlyRecent, recentCut, usageByPkg, steady, r.appRules, r.validatedApps, baselines, blockNewApps, justValidated]);
-
-  const newCount = uniqueApps.filter((a) => isNew(a)).length;
+  const q = query.trim().toLowerCase();
+  const recent = new Set(uniqueApps.filter(isNew).map((a) => a.package_name));
+  const newCount = recent.size;
+  const matching = uniqueApps.filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q)
+    || a.package_name.toLowerCase().includes(q));
+  const matches = (pkg: string, f: Filter) => f === "all" || (f === "new" ? recent.has(pkg) : (ruleFor(pkg)?.action ?? "free") === f);
+  const sorted = matching.filter((a) => matches(a.package_name, filter))
+    .sort((a, b) => (usageByPkg.get(b.package_name) ?? 0) - (usageByPkg.get(a.package_name) ?? 0)
+      || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
+  const apps = steady(`${filter} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
   const { visible, button, truncated } = useShowMore(apps);
 
   const count = r.appRules.filter((x) => x.target_type === "package").length;
@@ -631,18 +630,22 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
       <div className="inline" style={{ marginBottom: 10 }}>
         <input type="search" aria-label={t("views.rules.appRules.searchPlaceholder")} placeholder={t("views.rules.appRules.searchPlaceholder")} value={query}
           onChange={(e) => setQuery(e.target.value)} style={{ flex: "1 1 200px" }} />
-        <label className="check" style={{ paddingBlock: 0, alignItems: "center" }}>
-          <input type="checkbox" checked={onlyRecent} onChange={(e) => setOnlyRecent(e.target.checked)} />
-          <span className="small">{newCount > 0
-            ? <Trans k="views.rules.appRules.newAppsWithCount" params={{ count: newCount }} tags={{ b: (c) => <b>{c}</b> }} />
-            : t("views.rules.appRules.newApps")}</span>
-        </label>
       </div>
-      {apps.length === 0 && onlyRecent && !query.trim() && inventory.length > 0 ? (
+      <div className="seg rule-filters" role="group" aria-label={t("views.rules.appRules.filter")}>
+        {filters.map((f) => (
+          <button type="button" key={f} data-help="rule_filter" aria-pressed={filter === f}
+            className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
+            {t(`views.rules.appRules.filters.${f}`, { count: matching.filter((a) => matches(a.package_name, f)).length })}
+          </button>
+        ))}
+      </div>
+      {apps.length === 0 && filter === "new" && !query.trim() && inventory.length > 0 ? (
         <div className="stack" style={{ gap: 8, alignItems: "flex-start" }}>
           <p className="muted small" style={{ margin: 0 }}>{t("views.rules.appRules.noNew")}</p>
-          <button type="button" className="ghost" onClick={() => setOnlyRecent(false)}>{t("views.rules.appRules.showAll")}</button>
+          <button type="button" className="ghost" onClick={() => setFilter("all")}>{t("views.rules.appRules.showAll")}</button>
         </div>
+      ) : apps.length === 0 && uniqueApps.length > 0 ? (
+        <p role="status">{t("views.rules.appRules.noMatch")}</p>
       ) : apps.length === 0 ? <EmptyState icon={Smartphone} title={t("views.rules.appRules.emptyTitle")}
         hint={t("views.rules.appRules.emptyHint")} /> : (
         <>
