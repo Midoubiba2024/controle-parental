@@ -53,6 +53,11 @@ select t.err($$select public.attachment_prepare_upload('$$ || :'lea' || $$', 'au
 reset role;
 select t.act(:'PA', false); set role authenticated;
 select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'photo.jpg', 400000)) ->> 'id' as att1 \gset
+reset role;
+select storage_path as path1 from public.message_attachments where id = :'att1' \gset
+select t.act(:'PA', false); set role authenticated;
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path1', :'PA', jsonb_build_object('size', 400000, 'mimetype', 'image/jpeg'));
 insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Regarde ça') returning id as msg1 \gset
 select public.attachment_attach_message(array[:'att1']::uuid[], :'msg1') as linked \gset
 reset role;
@@ -82,12 +87,6 @@ select t.err($$select public.attachment_prepare_upload('$$ || :'lea' || $$', 'im
 reset role;
 
 -- D — Point A : expiration, visibilité SELECT+DELETE sur storage.objects et refus de marquer tant que l'objet existe
-select storage_path as path1 from public.message_attachments where id = :'att1' \gset
-select t.act(:'PA', false); set role authenticated;
-insert into storage.objects (bucket_id, name, owner, metadata)
-values ('message-attachments', :'path1', :'PA', jsonb_build_object('size', 400000, 'mimetype', 'image/jpeg'));
-reset role;
-
 update public.message_attachments set expires_at = now() - interval '1 day' where id = :'att1';
 select t.act(:'PA', false); set role authenticated;
 select public.attachments_expired_paths(:'fd', :'lea') as exp \gset
@@ -154,13 +153,13 @@ reset role;
 -- E — Point B : effacer un message met le fichier en file d'effacement ; préparer l'effacement enfant/famille
 select t.act(:'PA', false); set role authenticated;
 select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'photo2.jpg', 300000)) ->> 'id' as att2 \gset
-insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Message à effacer') returning id as msg2 \gset
-select public.attachment_attach_message(array[:'att2']::uuid[], :'msg2') \g /dev/null
 reset role;
 select storage_path as path2 from public.message_attachments where id = :'att2' \gset
 select t.act(:'PA', false); set role authenticated;
 insert into storage.objects (bucket_id, name, owner, metadata)
 values ('message-attachments', :'path2', :'PA', jsonb_build_object('size', 300000, 'mimetype', 'image/jpeg'));
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Message à effacer') returning id as msg2 \gset
+select public.attachment_attach_message(array[:'att2']::uuid[], :'msg2') \g /dev/null
 reset role;
 
 -- Suppression du message (cascade sur message_attachments) : le chemin part dans la file de purge.
@@ -199,6 +198,39 @@ reset role;
 select t.ok(exists (select 1 from jsonb_array_elements(:'prep_erase'::jsonb) e where e ->> 'storage_path' = :'path3')
         and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path3'),
   '55 E attachments_prepare_erasure permet d''effacer les fichiers actifs avant rgpd_delete_child');
+
+-- F — Point D : allowed_mime_types sur le compartiment + contrôle serveur taille/MIME réels
+select t.ok((select 'image/jpeg' = any(allowed_mime_types)
+                and 'application/pdf' = any(allowed_mime_types)
+                and not ('image/svg+xml' = any(allowed_mime_types))
+                and not ('application/vnd.android.package-archive' = any(allowed_mime_types))
+               from storage.buckets where id = 'message-attachments'),
+  '55 F le compartiment message-attachments impose allowed_mime_types (sans SVG ni APK)');
+
+select t.act(:'PA', false); set role authenticated;
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'absent.jpg', 100000)) ->> 'id' as att_no_obj \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'trop-gros-reel.jpg', 100000)) ->> 'id' as att_big_real \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'faux-mime.jpg', 100000)) ->> 'id' as att_bad_mime \gset
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Essai Point D') returning id as msg_d \gset
+-- 1) Objet absent dans storage.objects -> refusé
+select t.err($$select public.attachment_attach_message(array['$$ || :'att_no_obj' || $$']::uuid[], '$$ || :'msg_d' || $$')$$,
+  'attachment_missing', '55 F rattachement refusé si le fichier n''a pas été téléversé dans Storage');
+reset role;
+select storage_path as path_big from public.message_attachments where id = :'att_big_real' \gset
+select storage_path as path_bad from public.message_attachments where id = :'att_bad_mime' \gset
+select t.act(:'PA', false); set role authenticated;
+-- 2) Taille réelle supérieure à la taille déclarée -> refusé
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path_big', :'PA', jsonb_build_object('size', 900000, 'mimetype', 'image/jpeg'));
+select t.err($$select public.attachment_attach_message(array['$$ || :'att_big_real' || $$']::uuid[], '$$ || :'msg_d' || $$')$$,
+  'attachment_size_mismatch', '55 F rattachement refusé si la taille réelle dans Storage dépasse la taille déclarée');
+-- 3) MIME réel interdit (ex. image/svg+xml déguisé) -> refusé
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path_bad', :'PA', jsonb_build_object('size', 50000, 'mimetype', 'image/svg+xml'));
+select t.err($$select public.attachment_attach_message(array['$$ || :'att_bad_mime' || $$']::uuid[], '$$ || :'msg_d' || $$')$$,
+  'attachment_type_forbidden', '55 F rattachement refusé si le MIME réel dans Storage est interdit');
+reset role;
+delete from storage.objects where bucket_id = 'message-attachments' and name in (:'path_big', :'path_bad');
 
 -- Cas bloquant (Point B.1) : suppression d'un enfant qui a ENCORE un fichier présent (ex. coupure réseau).
 -- rgpd_delete_child doit réussir, mettre le chemin en file avec child_id = NULL, et le parent peut purger ensuite.

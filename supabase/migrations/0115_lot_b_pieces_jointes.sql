@@ -305,7 +305,45 @@ $$;
 revoke execute on function public.attachment_prepare_upload(uuid, text, text, text, bigint, integer, uuid) from public, anon;
 grant  execute on function public.attachment_prepare_upload(uuid, text, text, text, bigint, integer, uuid) to authenticated;
 
+-- Vérifie côté serveur si un objet existe encore dans storage.objects (compatible
+-- aussi avec un Postgres nu sans schéma storage).
+create or replace function app.storage_object_exists(p_bucket text, p_name text)
+returns boolean
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_exists boolean := false;
+begin
+  if to_regclass('storage.objects') is null then
+    return false;
+  end if;
+  execute 'select exists (select 1 from storage.objects where bucket_id = $1 and name = $2)'
+    into v_exists using p_bucket, p_name;
+  return coalesce(v_exists, false);
+end;
+$$;
+revoke execute on function app.storage_object_exists(text, text) from public, anon, authenticated;
+
+-- Lit les métadonnées réelles (taille, mimetype) d'un objet Storage côté serveur.
+create or replace function app.storage_object_meta(p_bucket text, p_name text)
+returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_meta jsonb;
+begin
+  if to_regclass('storage.objects') is null then
+    return null;
+  end if;
+  execute 'select metadata from storage.objects where bucket_id = $1 and name = $2'
+    into v_meta using p_bucket, p_name;
+  return v_meta;
+end;
+$$;
+revoke execute on function app.storage_object_meta(text, text) from public, anon, authenticated;
+
 -- Rattache jusqu'à 3 images (ou 1 vidéo / vocal / document) au message créé.
+-- Point D : vérifie la présence effective dans storage.objects, la taille réelle et le MIME réel.
 create or replace function public.attachment_attach_message(
   p_attachment_ids uuid[],
   p_message_id     uuid
@@ -314,11 +352,16 @@ returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_uid    uuid := (select auth.uid());
-  v_msg    public.messages;
-  v_imgs   integer := 0;
-  v_others integer := 0;
-  v_linked integer := 0;
+  v_uid        uuid := (select auth.uid());
+  v_msg        public.messages;
+  v_imgs       integer := 0;
+  v_others     integer := 0;
+  v_linked     integer := 0;
+  v_att        record;
+  v_meta       jsonb;
+  v_real_size  bigint;
+  v_real_mime  text;
+  v_max_bytes  bigint;
 begin
   if v_uid is null then
     raise exception 'unauthenticated' using errcode = '28000';
@@ -349,6 +392,41 @@ begin
   end if;
   if v_imgs > 3 or v_others > 1 or (v_imgs > 0 and v_others > 0) then
     raise exception 'too_many_attachments_per_message' using errcode = '22023';
+  end if;
+
+  if to_regclass('storage.objects') is not null then
+    for v_att in
+      select a.id, a.kind, a.size_bytes, a.storage_path
+        from public.message_attachments a
+       where a.id = any(p_attachment_ids)
+         and a.sender_user_id = v_uid
+         and a.child_id = v_msg.child_id
+         and a.message_id is null
+    loop
+      if not app.storage_object_exists('message-attachments', v_att.storage_path) then
+        raise exception 'attachment_missing' using errcode = '22023';
+      end if;
+      v_meta := app.storage_object_meta('message-attachments', v_att.storage_path);
+      v_max_bytes := case v_att.kind
+        when 'image'    then 5242880
+        when 'video'    then 20971520
+        when 'audio'    then 10485760
+        when 'document' then 10485760
+      end;
+      if v_meta is not null and (v_meta ->> 'size') ~ '^[0-9]+$' then
+        v_real_size := (v_meta ->> 'size')::bigint;
+        if v_real_size <= 0 or v_real_size > v_max_bytes or v_real_size > v_att.size_bytes then
+          raise exception 'attachment_size_mismatch' using errcode = '22023';
+        end if;
+        if v_real_size < v_att.size_bytes then
+          update public.message_attachments set size_bytes = v_real_size where id = v_att.id;
+        end if;
+      end if;
+      v_real_mime := nullif(btrim(coalesce(v_meta ->> 'mimetype', '')), '');
+      if v_real_mime is not null and not app.attachment_mime_allowed(v_att.kind, v_real_mime) then
+        raise exception 'attachment_type_forbidden' using errcode = '22023';
+      end if;
+    end loop;
   end if;
 
   update public.message_attachments
@@ -473,25 +551,6 @@ $$;
 revoke execute on function public.attachments_prepare_erasure(uuid, uuid) from public, anon;
 grant  execute on function public.attachments_prepare_erasure(uuid, uuid) to authenticated;
 
--- Vérifie côté serveur si un objet existe encore dans storage.objects (compatible
--- aussi avec un Postgres nu sans schéma storage).
-create or replace function app.storage_object_exists(p_bucket text, p_name text)
-returns boolean
-language plpgsql stable security definer set search_path = ''
-as $$
-declare
-  v_exists boolean := false;
-begin
-  if to_regclass('storage.objects') is null then
-    return false;
-  end if;
-  execute 'select exists (select 1 from storage.objects where bucket_id = $1 and name = $2)'
-    into v_exists using p_bucket, p_name;
-  return coalesce(v_exists, false);
-end;
-$$;
-revoke execute on function app.storage_object_exists(text, text) from public, anon, authenticated;
-
 create or replace function public.attachments_mark_purged(p_ids uuid[])
 returns integer
 language plpgsql security definer set search_path = ''
@@ -528,10 +587,29 @@ grant  execute on function public.attachments_mark_purged(uuid[]) to authenticat
 do $$
 begin
   if to_regclass('storage.buckets') is not null then
-    insert into storage.buckets (id, name, public, file_size_limit)
-    values ('message-attachments', 'message-attachments', false, 20971520)
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values (
+      'message-attachments',
+      'message-attachments',
+      false,
+      20971520,
+      array[
+        'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif',
+        'video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp',
+        'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/webm',
+        'audio/3gpp', 'audio/amr', 'audio/wav', 'audio/x-m4a',
+        'application/pdf', 'text/plain', 'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      ]
+    )
     on conflict (id) do update
-      set public = false, file_size_limit = 20971520;
+      set public = false,
+          file_size_limit = 20971520,
+          allowed_mime_types = excluded.allowed_mime_types;
   end if;
 
   if to_regclass('storage.objects') is not null then
