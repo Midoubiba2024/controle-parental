@@ -477,6 +477,28 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 }
 .picker select:focus-visible { outline: none; box-shadow: none; }
 .picker:focus-within { box-shadow: var(--focus-ring); }
+/* Conserver le chevron du contrôle fermé et laisser la liste native aux anciens navigateurs. */
+@supports (appearance: base-select) {
+  .picker select, .picker select::picker(select) { appearance: base-select; }
+  /* Un nom long reste sur une ligne, sans empiéter sur le chevron. */
+  .picker select {
+    align-items: center; white-space: nowrap; overflow: clip; overflow-clip-margin: content-box;
+  }
+  .picker select::picker-icon { display: none; }
+  .picker select::picker(select) {
+    background: var(--c-surface); color: var(--c-ink);
+    border: 1px solid var(--c-control); border-radius: var(--r-ctl); box-shadow: var(--shadow-pop);
+    padding: 4px; max-inline-size: 100vi;
+  }
+  .picker option {
+    min-height: 44px; padding: 8px 12px; border-radius: var(--r-ctl);
+    background: var(--c-surface); color: var(--c-ink); white-space: normal; overflow-wrap: anywhere;
+  }
+  .picker option:checked { background: var(--c-accent-soft); font-weight: 700; }
+  .picker option::checkmark { color: var(--c-ink); }
+  .picker option:hover { box-shadow: var(--shadow-selected); }
+  .picker option:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
+}
 .avatar {
   width: 34px; height: 34px; border-radius: var(--r-round); flex: none;
   background: var(--c-avatar-bg); color: var(--c-avatar-ink);
