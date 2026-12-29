@@ -1,31 +1,15 @@
 /* =============================================================================
-   Lot B3 (Point A) — Sélection pure des pièces jointes effectivement effacées
-   par Supabase Storage. Module PUR (aucun import à l'exécution) testé par
+   Lot B3 (Point B) — Utilitaires purs pour la purge par lots des pièces jointes
+   dans Supabase Storage. Module PUR (aucun import à l'exécution) testé par
    scripts/test-logic.mjs.
    ============================================================================= */
 
-export interface ExpirableAttachmentRef {
-  id: string;
-  storage_path: string;
-}
-
-/**
- * Supabase Storage `remove(paths)` peut répondre sans erreur avec un tableau vide
- * (ex. si une règle RLS empêche la suppression). On ne marque « purgée » en base
- * QUE une pièce dont le chemin exact apparaît dans la liste rendue par Storage.
- */
-export function selectPurgedAttachmentIds(
-  rows: readonly ExpirableAttachmentRef[],
-  removedData: unknown,
-): string[] {
-  if (!Array.isArray(removedData) || removedData.length === 0) return [];
-  const removed = new Set<string>();
-  for (const item of removedData) {
-    if (item && typeof item === "object") {
-      const name = (item as { name?: unknown }).name;
-      if (typeof name === "string" && name.length > 0) removed.add(name);
-    }
+/** Découpe une liste de chemins Storage en lots de taille bornée (ex. 50) pour `remove()`. */
+export function chunkStoragePaths(paths: readonly string[], size = 50): string[][] {
+  if (paths.length === 0 || size <= 0) return [];
+  const out: string[][] = [];
+  for (let i = 0; i < paths.length; i += size) {
+    out.push(paths.slice(i, i + size));
   }
-  if (removed.size === 0) return [];
-  return rows.filter((r) => removed.has(r.storage_path)).map((r) => r.id);
+  return out;
 }

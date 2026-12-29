@@ -57,6 +57,59 @@ grant select on table public.message_attachments to authenticated;
 comment on table public.message_attachments is
   'Lot B3 : métadonnées des pièces jointes de la conversation interne (images, courtes vidéos, vocaux, documents). Conservées 30 jours, plafond familial 700 Mo, 20 pièces/jour/personne.';
 
+-- Point B : file privée des chemins Storage à effacer lorsqu'une ligne
+-- public.message_attachments est supprimée (ex. effacement d'un message en cascade
+-- ou purge de rétention), afin qu'aucun fichier ne reste orphelin dans Storage.
+create table if not exists app.attachment_purge_queue (
+  id           uuid primary key default gen_random_uuid(),
+  family_id    uuid not null references public.families (id) on delete cascade,
+  child_id     uuid references public.children (id) on delete set null,
+  storage_path text not null unique,
+  queued_at    timestamptz not null default now()
+);
+create index if not exists idx_attachment_purge_queue_family
+  on app.attachment_purge_queue (family_id, queued_at asc);
+alter table app.attachment_purge_queue enable row level security;
+revoke all on table app.attachment_purge_queue from public, anon, authenticated;
+
+create or replace function app.trg_message_attachments_queue_purge()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if old.purged_at is null and old.storage_path is not null then
+    -- N'enfile que si la famille existe encore (en cas de suppression entière de la
+    -- famille, les fichiers doivent déjà avoir été effacés avant rgpd_delete_family).
+    if exists (select 1 from public.families f where f.id = old.family_id) then
+      insert into app.attachment_purge_queue (family_id, child_id, storage_path)
+      values (old.family_id, old.child_id, old.storage_path)
+      on conflict (storage_path) do nothing;
+    end if;
+  end if;
+  return old;
+end;
+$$;
+revoke execute on function app.trg_message_attachments_queue_purge() from public, anon, authenticated;
+
+drop trigger if exists trg_message_attachments_queue_purge on public.message_attachments;
+create trigger trg_message_attachments_queue_purge
+  before delete on public.message_attachments
+  for each row execute function app.trg_message_attachments_queue_purge();
+
+-- Vérifie côté RLS Storage si un chemin de la file d'effacement appartient à la famille / l'enfant.
+create or replace function app.can_purge_queued_attachment(p_path text)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from app.attachment_purge_queue q
+     where q.storage_path = p_path
+       and (app.is_parent_of(q.family_id) or coalesce(q.child_id = app.current_child_id(), false))
+  );
+$$;
+revoke execute on function app.can_purge_queued_attachment(text) from public, anon;
+grant  execute on function app.can_purge_queued_attachment(text) to authenticated;
+
 -- Liste fermée de types MIME autorisés (jamais d'application, d'exécutable ni de SVG).
 create or replace function app.attachment_mime_allowed(p_kind text, p_mime text)
 returns boolean
@@ -305,7 +358,8 @@ $$;
 revoke execute on function public.attachment_attach_message(uuid[], uuid) from public, anon;
 grant  execute on function public.attachment_attach_message(uuid[], uuid) to authenticated;
 
--- Liste des pièces expirées (ou orphelines > 2 h sans message) que le client peut purger du Storage.
+-- Liste des pièces expirées, orphelines (> 2 h sans message) ou mises en file
+-- suite à l'effacement d'un message, que le client peut purger du Storage.
 create or replace function public.attachments_expired_paths(
   p_family_id uuid default null,
   p_child_id  uuid default null
@@ -328,25 +382,89 @@ begin
   end if;
 
   return coalesce((
-    select jsonb_agg(jsonb_build_object('id', a.id, 'storage_path', a.storage_path))
+    select jsonb_agg(jsonb_build_object('id', x.id, 'storage_path', x.storage_path))
       from (
-        select a.id, a.storage_path
-          from public.message_attachments a
-         where a.family_id = v_family
-           and (p_child_id is null or a.child_id = p_child_id)
-           and a.purged_at is null
-           and (
-             a.expires_at <= now()
-             or (a.message_id is null and a.created_at < now() - interval '2 hours')
-           )
-         order by a.expires_at asc
+        select id, storage_path, sort_at
+          from (
+            select a.id, a.storage_path, a.expires_at as sort_at
+              from public.message_attachments a
+             where a.family_id = v_family
+               and (p_child_id is null or a.child_id = p_child_id)
+               and a.purged_at is null
+               and (
+                 a.expires_at <= now()
+                 or (a.message_id is null and a.created_at < now() - interval '2 hours')
+               )
+            union all
+            select q.id, q.storage_path, q.queued_at as sort_at
+              from app.attachment_purge_queue q
+             where q.family_id = v_family
+               and (p_child_id is null or q.child_id = p_child_id or q.child_id is null)
+          ) u
+         order by sort_at asc
          limit 50
-      ) a
+      ) x
   ), '[]'::jsonb);
 end;
 $$;
 revoke execute on function public.attachments_expired_paths(uuid, uuid) from public, anon;
 grant  execute on function public.attachments_expired_paths(uuid, uuid) to authenticated;
+
+-- Point B : avant rgpd_delete_child ou rgpd_delete_family, marque toutes les pièces
+-- visées comme expirées et renvoie tous les chemins (actifs + file) afin que le
+-- client supprime d'abord les fichiers dans Storage tant qu'il en a le droit.
+create or replace function public.attachments_prepare_erasure(
+  p_family_id uuid,
+  p_child_id  uuid default null
+)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then
+    raise exception 'unauthenticated' using errcode = '28000';
+  end if;
+  if p_child_id is not null then
+    if not app.is_parent_of(p_family_id)
+       or not exists (select 1 from public.children c where c.id = p_child_id and c.family_id = p_family_id) then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  else
+    if not exists (
+      select 1 from public.memberships m
+       where m.family_id = p_family_id and m.user_id = v_uid and m.role = 'owner'
+    ) then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  end if;
+
+  update public.message_attachments a
+     set expires_at = least(a.expires_at, now())
+   where a.family_id = p_family_id
+     and (p_child_id is null or a.child_id = p_child_id)
+     and a.purged_at is null;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', x.id, 'storage_path', x.storage_path))
+      from (
+        select a.id, a.storage_path
+          from public.message_attachments a
+         where a.family_id = p_family_id
+           and (p_child_id is null or a.child_id = p_child_id)
+           and a.purged_at is null
+        union all
+        select q.id, q.storage_path
+          from app.attachment_purge_queue q
+         where q.family_id = p_family_id
+           and (p_child_id is null or q.child_id = p_child_id or q.child_id is null)
+      ) x
+  ), '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.attachments_prepare_erasure(uuid, uuid) from public, anon;
+grant  execute on function public.attachments_prepare_erasure(uuid, uuid) to authenticated;
 
 -- Vérifie côté serveur si un objet existe encore dans storage.objects (compatible
 -- aussi avec un Postgres nu sans schéma storage).
@@ -372,7 +490,8 @@ returns integer
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_n integer := 0;
+  v_n1 integer := 0;
+  v_n2 integer := 0;
 begin
   if p_ids is null or cardinality(p_ids) = 0 then return 0; end if;
   -- Point A : refuse de marquer « purgé » tant que le fichier existe encore dans storage.objects.
@@ -383,8 +502,16 @@ begin
      and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
      and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
      and not app.storage_object_exists('message-attachments', a.storage_path);
-  get diagnostics v_n = row_count;
-  return v_n;
+  get diagnostics v_n1 = row_count;
+
+  -- Point B : retire aussi de la file d'effacement les chemins dont le fichier est bien parti de Storage.
+  delete from app.attachment_purge_queue q
+   where q.id = any(p_ids)
+     and (app.is_parent_of(q.family_id) or coalesce(q.child_id = app.current_child_id(), false))
+     and not app.storage_object_exists('message-attachments', q.storage_path);
+  get diagnostics v_n2 = row_count;
+
+  return v_n1 + v_n2;
 end;
 $$;
 revoke execute on function public.attachments_mark_purged(uuid[]) from public, anon;
@@ -415,20 +542,22 @@ begin
         )
       );
 
-    -- Point A : Supabase Storage remove() exige SELECT et DELETE sur storage.objects.
-    -- Cette règle laisse voir à la famille ses fichiers expirés ou orphelins afin
-    -- de permettre leur effacement effectif.
+    -- Point A + B : Supabase Storage remove() exige SELECT et DELETE sur storage.objects.
+    -- Cette règle laisse voir à la famille ses fichiers expirés, orphelins ou en file d'effacement.
     drop policy if exists message_attachments_obj_select_purge on storage.objects;
     create policy message_attachments_obj_select_purge on storage.objects
       for select to authenticated
       using (
         bucket_id = 'message-attachments'
-        and exists (
-          select 1 from public.message_attachments a
-           where a.storage_path = name
-             and a.purged_at is null
-             and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
-             and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+        and (
+          exists (
+            select 1 from public.message_attachments a
+             where a.storage_path = name
+               and a.purged_at is null
+               and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
+               and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+          )
+          or app.can_purge_queued_attachment(name)
         )
       );
 
@@ -442,6 +571,7 @@ begin
            where a.storage_path = name
              and a.sender_user_id = (select auth.uid())
              and a.purged_at is null
+             and a.expires_at > now()
         )
       );
 
@@ -458,7 +588,9 @@ begin
                and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
                and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
           )
-          -- Ou ligne déjà supprimée (message/enfant effacé) dans le dossier de la famille :
+          -- Pièce mise en file suite à l'effacement d'un message :
+          or app.can_purge_queued_attachment(name)
+          -- Ou ligne déjà supprimée dans le dossier de la famille :
           or (
             not exists (select 1 from public.message_attachments a where a.storage_path = name)
             and app.is_parent_of(nullif(split_part(name, '/', 1), '')::uuid)

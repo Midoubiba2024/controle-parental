@@ -145,7 +145,11 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       return true;
     });
   }, [childId, reads]);
-  const { erased, onErased, page, kept: thread } = useErased(load);
+  const { erased, onErased: onMessagesErased, page, kept: thread } = useErased(load);
+  const onErased = useCallback(() => {
+    onMessagesErased();
+    void purgeExpiredAttachments(familyId, childId);
+  }, [onMessagesErased, familyId, childId]);
 
   useEffect(() => {
     childRef.current = childId; loadedRef.current = false; setAnnounce("");

@@ -62,14 +62,4 @@ class MessageAttachmentsTest {
             MessageAttachments.validateAddition(threeImages.take(1), MessageAttachments.Kind.VIDEO, 1_000_000, 10),
         )
     }
-
-    @Test
-    fun marqueUniquementLesCheminsVraimentEffacesParStorage() {
-        val rows = listOf("id1" to "fam/lea/a.jpg", "id2" to "fam/lea/b.jpg")
-        assertEquals(emptySet<String>(), MessageAttachments.parseRemovedPaths("[]"))
-        assertEquals(emptyList<String>(), MessageAttachments.selectPurgedIds(rows, MessageAttachments.parseRemovedPaths("[]")))
-        val removed = MessageAttachments.parseRemovedPaths("""[{"name":"fam/lea/a.jpg"}]""")
-        assertEquals(setOf("fam/lea/a.jpg"), removed)
-        assertEquals(listOf("id1"), MessageAttachments.selectPurgedIds(rows, removed))
-    }
 }

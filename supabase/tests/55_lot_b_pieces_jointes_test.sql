@@ -116,6 +116,90 @@ select t.ok(jsonb_array_length(:'exp'::jsonb) >= 1
         and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path1'),
   '55 D objet refusé au marquage tant qu''il existe, puis effacé par RLS SELECT+DELETE et marqué purgé');
 
+-- D2 — Cas limites de la garde serveur (coupure réseau / envoi abandonné / lot mixte)
+-- 1) Ligne expirée sans objet dans storage.objects -> marquée ;
+-- 2) Envoi préparé puis abandonné (> 2 h) sans objet -> marqué et place libérée ;
+-- 3) Lot de deux lignes (une absente, une encore présente dans Storage) -> une seule marquée.
+select t.act(:'PA', false); set role authenticated;
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'sans-objet.jpg', 111000)) ->> 'id' as att_missing \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'abandonne.jpg', 222000)) ->> 'id' as att_orphan \gset
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'encore-la.jpg', 333000)) ->> 'id' as att_present \gset
+reset role;
+select storage_path as path_present from public.message_attachments where id = :'att_present' \gset
+select t.act(:'PA', false); set role authenticated;
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path_present', :'PA', jsonb_build_object('size', 333000, 'mimetype', 'image/jpeg'));
+reset role;
+update public.message_attachments set expires_at = now() - interval '1 hour' where id in (:'att_missing', :'att_present');
+update public.message_attachments set created_at = now() - interval '3 hours' where id = :'att_orphan';
+
+select t.act(:'PA', false); set role authenticated;
+-- Envoi abandonné (> 2 h) sans objet : marqué purgé et retiré du cumul familial.
+select public.attachments_mark_purged(array[:'att_orphan']::uuid[]) as purged_orphan \gset
+-- Lot mixte (att_missing sans objet + att_present encore dans Storage) : 1 seule marquée.
+select public.attachments_mark_purged(array[:'att_missing', :'att_present']::uuid[]) as purged_mixed \gset
+reset role;
+select t.ok(:purged_orphan = 1
+        and (select purged_at is not null from public.message_attachments where id = :'att_orphan'),
+  '55 D2 envoi préparé puis abandonné (> 2 h) sans objet : marqué purgé (place rendue)');
+select t.ok(:purged_mixed = 1
+        and (select purged_at is not null from public.message_attachments where id = :'att_missing')
+        and (select purged_at is null from public.message_attachments where id = :'att_present'),
+  '55 D2 lot mixte : seule la ligne sans objet dans Storage est marquée purgée');
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'path_present';
+select t.act(:'PA', false); set role authenticated;
+select public.attachments_mark_purged(array[:'att_present']::uuid[]) \g /dev/null
+reset role;
+
+-- E — Point B : effacer un message met le fichier en file d'effacement ; préparer l'effacement enfant/famille
+select t.act(:'PA', false); set role authenticated;
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'photo2.jpg', 300000)) ->> 'id' as att2 \gset
+insert into public.messages (family_id, child_id, sender, body) values (:'fd', :'lea', 'parent', 'Message à effacer') returning id as msg2 \gset
+select public.attachment_attach_message(array[:'att2']::uuid[], :'msg2') \g /dev/null
+reset role;
+select storage_path as path2 from public.message_attachments where id = :'att2' \gset
+select t.act(:'PA', false); set role authenticated;
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path2', :'PA', jsonb_build_object('size', 300000, 'mimetype', 'image/jpeg'));
+reset role;
+
+-- Suppression du message (cascade sur message_attachments) : le chemin part dans la file de purge.
+delete from public.messages where id = :'msg2';
+select t.ok(not exists (select 1 from public.message_attachments where id = :'att2')
+        and exists (select 1 from app.attachment_purge_queue where storage_path = :'path2'),
+  '55 E suppression d''un message : le chemin est conservé dans la file d''effacement');
+
+select t.act(:'PA', false); set role authenticated;
+select public.attachments_expired_paths(:'fd', :'lea') as exp2 \gset
+select t.ok(exists (select 1 from jsonb_array_elements(:'exp2'::jsonb) e where e ->> 'storage_path' = :'path2'),
+  '55 E attachments_expired_paths expose la pièce mise en file après effacement du message');
+select t.ok((select count(*) from storage.objects where bucket_id = 'message-attachments' and name = :'path2') = 1,
+  '55 E le parent voit (SELECT) le fichier en file dans storage.objects');
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'path2';
+select public.attachments_mark_purged(array[(
+  select (e ->> 'id')::uuid from jsonb_array_elements(:'exp2'::jsonb) e where e ->> 'storage_path' = :'path2' limit 1
+)]) as purged_q \gset
+reset role;
+select t.ok(:purged_q = 1
+        and not exists (select 1 from app.attachment_purge_queue where storage_path = :'path2')
+        and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path2'),
+  '55 E fichier supprimé de Storage puis retiré de la file (zéro reste)');
+
+-- Préparation de l'effacement RGPD d'un enfant : rend effaçables les pièces encore actives AVANT rgpd_delete_child.
+select t.act(:'PA', false); set role authenticated;
+select (public.attachment_prepare_upload(:'lea', 'image', 'image/jpeg', 'photo3.jpg', 200000)) ->> 'id' as att3 \gset
+reset role;
+select storage_path as path3 from public.message_attachments where id = :'att3' \gset
+select t.act(:'PA', false); set role authenticated;
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path3', :'PA', jsonb_build_object('size', 200000, 'mimetype', 'image/jpeg'));
+select public.attachments_prepare_erasure(:'fd', :'lea') as prep_erase \gset
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'path3';
+reset role;
+select t.ok(exists (select 1 from jsonb_array_elements(:'prep_erase'::jsonb) e where e ->> 'storage_path' = :'path3')
+        and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path3'),
+  '55 E attachments_prepare_erasure permet d''effacer les fichiers actifs avant rgpd_delete_child');
+
 -- Nettoyage des acteurs du test
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
+import { purgeAllAttachmentsBeforeDelete } from "../../lib/attachments";
 import type { Child, Family } from "../../lib/types";
 import { Download, FileText, Trash2 } from "lucide-react";
 import { ic } from "../icons";
@@ -186,6 +187,7 @@ function DeleteChildCard({ child, onChanged }: { child: Child; onChanged: () => 
     setBusy(true); setErr(null);
     const failed = await reauth.confirm();
     if (failed) { setBusy(false); setErr(failed); return; }
+    await purgeAllAttachmentsBeforeDelete(child.family_id, child.id).catch(() => {});
     const { error } = await supabase.rpc("rgpd_delete_child", { p_child_id: child.id });
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }
@@ -241,6 +243,7 @@ function DeleteFamilyCard({ family, onChanged }: { family: Family; onChanged: ()
     setBusy(true); setErr(null);
     const failed = await reauth.confirm();
     if (failed) { setBusy(false); setErr(failed); return; }
+    await purgeAllAttachmentsBeforeDelete(family.id, null).catch(() => {});
     const { error } = await supabase.rpc("rgpd_delete_family", { p_family_id: family.id });
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }

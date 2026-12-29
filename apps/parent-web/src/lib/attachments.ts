@@ -8,7 +8,7 @@
    ============================================================================= */
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
-import { selectPurgedAttachmentIds } from "./attachmentPurge";
+import { chunkStoragePaths } from "./attachmentPurge";
 
 export type AttachmentKind = "image" | "video" | "audio" | "document";
 
@@ -339,7 +339,7 @@ export async function loadAttachmentsByMessage(
   return out;
 }
 
-/** Nettoie discrètement les fichiers expirés (> 30 jours) dans Supabase Storage (sans service_role). */
+/** Nettoie discrètement les fichiers expirés (> 30 jours) ou mis en file dans Supabase Storage (sans service_role). */
 export async function purgeExpiredAttachments(familyId: string, childId: string): Promise<void> {
   const { data, error } = await supabase.rpc("attachments_expired_paths", {
     p_family_id: familyId,
@@ -348,10 +348,40 @@ export async function purgeExpiredAttachments(familyId: string, childId: string)
   if (error || !Array.isArray(data) || data.length === 0) return;
   const rows = data as { id: string; storage_path: string }[];
   const rm = await supabase.storage.from(BUCKET).remove(rows.map((r) => r.storage_path));
-  if (rm.error) return;
-  const purgedIds = selectPurgedAttachmentIds(rows, rm.data);
-  if (purgedIds.length > 0) {
-    await supabase.rpc("attachments_mark_purged", { p_ids: purgedIds });
+  if (!rm.error) {
+    // La garde serveur (attachments_mark_purged) vérifie storage.objects et ne marque
+    // que les lignes dont le fichier n'existe plus (y compris orphelins ou après coupure).
+    await supabase.rpc("attachments_mark_purged", { p_ids: rows.map((r) => r.id) });
+  }
+}
+
+/**
+ * Point B : efface tous les fichiers joints d'un enfant (ou de toute la famille)
+ * dans Supabase Storage AVANT rgpd_delete_child / rgpd_delete_family, tant que le
+ * parent dispose encore des droits RLS sur ces objets.
+ */
+export async function purgeAllAttachmentsBeforeDelete(
+  familyId: string,
+  childId: string | null = null,
+): Promise<void> {
+  const { data, error } = await supabase.rpc("attachments_prepare_erasure", {
+    p_family_id: familyId,
+    p_child_id: childId,
+  });
+  if (error || !Array.isArray(data) || data.length === 0) return;
+  const rows = data as { id: string; storage_path: string }[];
+  const byPath = new Map(rows.map((r) => [r.storage_path, r.id]));
+  const idsToMark: string[] = [];
+  for (const batch of chunkStoragePaths(rows.map((r) => r.storage_path), 50)) {
+    const rm = await supabase.storage.from(BUCKET).remove(batch);
+    if (rm.error) continue;
+    for (const p of batch) {
+      const id = byPath.get(p);
+      if (id) idsToMark.push(id);
+    }
+  }
+  if (idsToMark.length > 0) {
+    await supabase.rpc("attachments_mark_purged", { p_ids: idsToMark });
   }
 }
 
