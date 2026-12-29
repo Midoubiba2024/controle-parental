@@ -98,10 +98,12 @@ select t.ok(exists (
 ), '54 E (Point A3) calls_report acquiert le verrou app.calls_consent_lock(child_id) partagé avec l''arrêt/retrait');
 commit;
 
--- Retrait de l'appareil (revoked_at) : ses numéros complets sont effacés aussitôt par le déclencheur.
+-- Retrait de l'appareil (revoked_at) par le parent : ses numéros complets sont effacés aussitôt par le déclencheur.
 select t.ok((select count(*) from app.call_full_numbers where device_id = :'dl') >= 1,
   '54 E un numéro complet est présent avant révocation de l''appareil');
+select t.act(:'PA', false); set role authenticated;
 update public.devices set revoked_at = now() where id = :'dl';
+reset role;
 select t.ok((select count(*) from app.call_full_numbers where device_id = :'dl') = 0,
   '54 E (Point C15) révoquer l''appareil efface aussitôt ses numéros complets');
 

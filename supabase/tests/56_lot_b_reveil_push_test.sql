@@ -100,7 +100,9 @@ select public.device_push_register(
   'AAAAAAAAAAAAAAAAAAAAAA'
 ) \g /dev/null
 reset role;
+select t.act(:'PA', false); set role authenticated;
 update public.devices set revoked_at = now() where id = :'dl';
+reset role;
 select t.ok(not exists (select 1 from public.device_push_tokens where device_id = :'dl'),
   '56 D (Point C15) révoquer l''appareil efface aussitôt son abonnement de réveil');
 
