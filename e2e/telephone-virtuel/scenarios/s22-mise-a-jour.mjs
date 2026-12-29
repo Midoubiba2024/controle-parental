@@ -20,7 +20,7 @@ const NOTIF_ACTION = 2031;          // NotificationIds.APP_UPDATE_ACTION
 // 2 min dans la variante e2e, dont le délai aléatoire de démarrage est réduit à 0–10 s
 // (point d'essai, build.gradle.kts) ; l'APK livré attend 3 à 30 min (UpdatePolicyTest).
 const LIMITE_MS = 120_000;
-const ADMIN = `${APPLI}/.service.AdminReceiver`;
+const ADMIN = `${APPLI}/fr.controleparental.child.service.AdminReceiver`;
 const REGLAGES = "com.android.settings";
 /** Interrupteur de l'écran d'Android « Installer des applis inconnues ». */
 const AUTORISER_SOURCE = /^(Allow from this source|Autoriser cette source)$/i;

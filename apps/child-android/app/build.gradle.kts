@@ -21,7 +21,7 @@ val supabaseAnonKey: String = (project.findProperty("supabaseAnonKey") as String
 // en clair n'est accepté que pour une adresse en http:// (seule la variante e2e le
 // permet, par sa configuration réseau).
 val updateManifestUrl: String = (project.findProperty("updateManifestUrl") as String?)?.takeIf { it.isNotBlank() }
-    ?: "https://github.com/Midoubiba2024/controle-parental/releases/download/app-enfant/latest.json"
+    ?: "https://github.com/Midoubiba2024/controle-parental/releases/download/app-enfant-v2/latest.json"
 val updateAllowCleartext: Boolean = updateManifestUrl.startsWith("http://")
 
 // --- LOT 8a — Signature release STABLE (sideload familial) -------------------
@@ -66,7 +66,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "fr.controleparental.child"
+        applicationId = "fr.coconfamilial.enfant"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode

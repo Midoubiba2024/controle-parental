@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { lancer, dormir, jusqua, contient, normaliser } from "./outils.mjs";
 import { egal } from "./textes.mjs";
 
-export const APPLI = "fr.controleparental.child";
+export const APPLI = "fr.coconfamilial.enfant";
 export const JEU = "fr.controleparental.essais.jeufictif";
 export const VIDEO = "fr.controleparental.essais.jeufictif.video";
 /** Adresse « trou noir » rendue par certains filtres pour un nom bloqué. */
@@ -289,7 +289,7 @@ export class Telephone {
     await this.adb(["install", ...(remplacer ? ["-r"] : []), "-t", apk], { delai: 240_000 });
   }
 
-  async lancerAppli() { await this.shell(`am start -n ${APPLI}/.MainActivity`); await dormir(1_500); }
+  async lancerAppli() { await this.shell(`am start -n ${APPLI}/fr.controleparental.child.MainActivity`); await dormir(1_500); }
   /**
    * Collecte immédiate, comme au redémarrage de la supervision. Depuis le LOT 13d, la collecte
    * immédiate ne part qu'au PREMIER démarrage d'une instance du service (pas à chaque ouverture

@@ -2,7 +2,7 @@ import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, relireLesRegles, ouvrirSansPause, cibleActive } from "./commun.mjs";
 
-const ADMIN = `${APPLI}/.service.AdminReceiver`;
+const ADMIN = `${APPLI}/fr.controleparental.child.service.AdminReceiver`;
 
 export default {
   id: "S18",

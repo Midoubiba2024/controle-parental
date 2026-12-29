@@ -87,6 +87,8 @@
          apps LANÇABLES sans permission large ; <queries> ci-dessous couvre la
          résolution de libellés/catégories des apps à interface de lancement. -->
     <queries>
+        <!-- Migration : détecte si l'ancienne application (fr.controleparental.child) est encore installée afin d'éviter deux services et deux filtres VPN en même temps. -->
+        <package android:name="fr.controleparental.child" />
         <!-- « Écouter » : voix de synthèse d'Android (sans cette entrée, Android 11+ la cache). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -248,7 +250,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
-            android:taskAffinity="fr.controleparental.child.attention"
+            android:taskAffinity="${applicationId}.attention"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:label="@string/attention_message_title"

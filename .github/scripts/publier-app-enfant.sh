@@ -12,15 +12,19 @@
 #
 #   publier-app-enfant.sh publier <apk> <dépôt owner/nom> <commit>
 #       Publie l'APK release SIGNÉ puis latest.json dans la Release à étiquette FIXE
-#       « app-enfant » (créée au besoin, jamais marquée « latest » : les Releases de
-#       tag v* du LOT 8a restent indépendantes). N'écrase jamais une version plus
-#       récente déjà publiée (pas de retour arrière). Garde les 3 derniers APK.
+#       « app-enfant-v2 » (canal séparé pour fr.coconfamilial.enfant ; l'ancien canal
+#       « app-enfant » reste figé pour les téléphones en fr.controleparental.child).
+#       Refuse de publier si le nom de paquet ou l'empreinte de signature diffère de
+#       ce qui est enregistré chez Google. N'écrase jamais une version plus récente
+#       déjà publiée (pas de retour arrière). Garde les 3 derniers APK.
 #
 # Outils : aapt2 et apksigner du SDK Android ($ANDROID_HOME), jq, sha256sum, gh.
 # =============================================================================
 set -euo pipefail
 
-TAG="app-enfant"
+TAG="app-enfant-v2"
+EXPECTED_PACKAGE="fr.coconfamilial.enfant"
+EXPECTED_CERT_SHA256="d26dbcf3d88b7f9ab20c499125f79aae7c1ed49c7e1c3a5e53f44f6653961f30"
 GARDER=3
 
 outil() { # $1 = aapt2 | apksigner : version la plus récente des build-tools
@@ -63,16 +67,27 @@ manifeste() { # $1 = apk, $2 = adresse de base, $3 = commit (facultatif)
 }
 
 publier() { # $1 = apk, $2 = dépôt, $3 = commit
-  local source="$1" repo="$2" commit="$3" dir manifest code actuel apk
+  local source="$1" repo="$2" commit="$3" dir manifest badging pkg code cert actuel apk
   dir="$(mktemp -d)"
   manifest="$dir/latest.json"
-  # Nom stable de l'asset : controle-parental-enfant-v<versionCode>.apk
-  code="$("$(outil aapt2)" dump badging "$source" | head -1 | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")"
+  badging="$("$(outil aapt2)" dump badging "$source" | head -1)"
+  pkg="$(sed -n "s/.*name='\([^']*\)'.*/\1/p" <<<"$badging")"
+  code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badging")"
   [ -n "$code" ] || { echo "versionCode illisible dans $source" >&2; exit 2; }
+  if [ "$pkg" != "$EXPECTED_PACKAGE" ]; then
+    echo "::error::Publication refusée : paquet '$pkg' au lieu de '$EXPECTED_PACKAGE'." >&2
+    exit 4
+  fi
+  # Nom stable de l'asset : controle-parental-enfant-v<versionCode>.apk
   apk="$dir/controle-parental-enfant-v$code.apk"
   cp "$source" "$apk"
   manifeste "$apk" "https://github.com/$repo/releases/download/$TAG" "$commit" > "$manifest"
-  echo "Version à publier : $code (commit ${commit:0:7})"
+  cert="$(jq -r '.signingCertSha256 // ""' "$manifest")"
+  if [ "$cert" != "$EXPECTED_CERT_SHA256" ]; then
+    echo "::error::Publication refusée : empreinte de signature '$cert' différente de la clé enregistrée chez Google ('$EXPECTED_CERT_SHA256')." >&2
+    exit 4
+  fi
+  echo "Version à publier : $code ($pkg, cert ${cert:0:12}…, commit ${commit:0:7})"
 
   if ! gh release view "$TAG" -R "$repo" >/dev/null 2>&1; then
     gh release create "$TAG" -R "$repo" --target "$commit" --latest=false \

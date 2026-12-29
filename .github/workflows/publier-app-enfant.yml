@@ -6,7 +6,8 @@
 # SQL, console, APK release signé) et « Téléphone virtuel (E2E) ». Ce workflow est
 # lancé à la fin de chacun des deux ; il ne publie qu'une fois les deux terminés et verts.
 #
-# Où : Release GitHub à étiquette FIXE « app-enfant » (APK release signé + latest.json),
+# Où : Release GitHub à étiquette FIXE « app-enfant-v2 » (APK release signé + latest.json
+# pour fr.coconfamilial.enfant ; l'ancienne Release « app-enfant » reste figée à la v471),
 # lue chaque minute par les téléphones (adresse publique, sans secret, sans limite de
 # débit de l'API). Aucun secret ici : l'APK est déjà signé par le job « App enfant —
 # release signé » (environnement `release`). Sans les secrets ANDROID_KEYSTORE_*, il n'y
@@ -34,7 +35,7 @@ concurrency:
 
 jobs:
   publier:
-    name: Publier la version validée (Release « app-enfant »)
+    name: Publier la version validée (Release « app-enfant-v2 »)
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')

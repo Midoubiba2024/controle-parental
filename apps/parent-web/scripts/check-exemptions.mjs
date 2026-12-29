@@ -20,7 +20,7 @@ const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(webRoot, "..", "..");
 const KOTLIN = join(repoRoot, "apps/child-android/app/src/main/java/fr/controleparental/child/enforce/SystemExemptions.kt");
 const TS = join(webRoot, "src/lib/rules.ts");
-const SELF_PACKAGE = "fr.controleparental.child";
+const SELF_PACKAGES = ["fr.controleparental.child", "fr.coconfamilial.enfant"];
 const KOTLIN_SETS = ["TELEPHONY", "EMERGENCY_FIXED", "SYSTEM_CORE"];
 
 const rel = (p) => relative(repoRoot, p);
@@ -71,7 +71,7 @@ for (const name of KOTLIN_SETS) {
   if (pkgs.length === 0) errors.push(`${rel(KOTLIN)} : ensemble ${name} vide`);
   for (const p of pkgs) phone.set(p, name);
 }
-phone.set(SELF_PACKAGE, "appli enfant");
+for (const p of SELF_PACKAGES) phone.set(p, "appli enfant");
 
 // --- Côté console (TypeScript) ------------------------------------------------
 const ts = read(TS);

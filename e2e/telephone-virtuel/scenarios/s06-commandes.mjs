@@ -3,7 +3,7 @@ import { jusqua, dormir, resteAbsent, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte } from "../lib/textes.mjs";
 
-const ADMIN = `${APPLI}/.service.AdminReceiver`;
+const ADMIN = `${APPLI}/fr.controleparental.child.service.AdminReceiver`;
 
 export default {
   id: "S06",

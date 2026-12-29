@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Telephone } from "../lib/telephone.mjs";
 
-const APPLI = "fr.controleparental.child";
+const APPLI = "fr.coconfamilial.enfant";
 
 /** Téléphone dont l'écran montre « Ajouter un message » à chacune des hauteurs données, lecture après lecture. */
 function telephone(hauteurs) {

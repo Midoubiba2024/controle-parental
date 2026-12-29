@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 fun PairingScreen(
     store: SupervisionStore,
     notice: SupervisionStore.UnenrollReason?,
+    topBanner: (@Composable () -> Unit)? = null,
 ) {
     // Champ conservé à la rotation / recréation de l'activité.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -138,6 +139,7 @@ fun PairingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        topBanner?.invoke()
         AppLogo(72.dp)
         Spacer(Modifier.height(20.dp))
         notice?.let {

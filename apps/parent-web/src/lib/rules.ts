@@ -449,6 +449,7 @@ export function isAlwaysAllowed(pkg: string, category: string | null, appRules: 
 // nulle part : ils sont comptés. Écart vérifié en CI : scripts/check-exemptions.mjs.
 export const NOT_COUNTED_SYSTEM_PACKAGES: readonly string[] = [
   "fr.controleparental.child",
+  "fr.coconfamilial.enfant",
   "android",
   "com.android.systemui",
   "com.android.packageinstaller",
