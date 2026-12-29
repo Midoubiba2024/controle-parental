@@ -1759,6 +1759,14 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
+/* Entre 581 et 659 px (ex. 600 px) : la date courte sous la version, sinon une date longue
+   (« Mercredi 30 décembre ») chevauche « Actualiser ». */
+@media (max-width: 659px) {
+  .header-date > * { display: block; }
+  .header-date > :not(:last-child)::after { content: none; }
+  .header-date .date-longue { display: none; }
+  .header-date .date-courte { display: block; }
+}
 /* Téléphone : tout tient sur UNE ligne. Le numéro de version est au-dessus de la date courte ;
    « Actualiser » et « Déconnexion » ont leur nom sous l'icône (une icône seule n'était pas
    reconnue). Écran minuscule (texte grossi à 200 %) : les boutons vont à la ligne. */
@@ -1766,10 +1774,6 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
   .header-top { gap: 8px; }
   .header-actions { gap: 4px; }
   .header-actions .ghost { flex-direction: column; gap: 2px; padding: 0 4px; font-size: 10.5px; line-height: 1.1; }
-  .header-date > * { display: block; }
-  .header-date > :not(:last-child)::after { content: none; }
-  .header-date .date-longue { display: none; }
-  .header-date .date-courte { display: block; }
   .report-line { flex: 1 1 100%; }
   .report-line .status-pill { width: 100%; border-radius: var(--r-ctl); }
   .report-line .status-pill .txt { flex: 1; }
