@@ -79,7 +79,7 @@ select t.ok(:'liste_stop'::jsonb = '[]'::jsonb,
   '54 D après arrêt du partage, calls_list_with_numbers ne montre plus aucun appel');
 
 -- E — Point A3 (verrou calls_consent_lock dans calls_report) + Point C15 (retrait appareil + accord par appareil d'origine)
-update public.call_sharing set active = true, since = now() - interval '1 hour', text_version = app.legal_calls_version(), decision = 'accepted'
+update public.call_sharing set active = true, since = now() - interval '1 hour', basis = 'child_assent', text_version = app.legal_calls_version(), decision = 'accepted'
  where device_id = :'dl';
 begin;
 select t.act(:'AL', true); set role authenticated;
