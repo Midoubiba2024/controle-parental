@@ -71,30 +71,46 @@ select t.ok(not exists (select 1 from public.messages where child_id = :'lea' an
   '53 C conservation des messages : 90 jours (100 j purgé, 20 j gardé)');
 
 -- =============================================================================
--- D — B6 : nettoyage semaine par semaine au-dessus de 80 %, respect des 7 jours et des SOS
+-- D — B6 (Point C) : pression BASE (500 Mo) et pression FICHIERS (700 Mo) SÉPARÉES
 -- =============================================================================
 -- Positions : une vieille semaine (80 j), une récente (2 j), et un SOS non clôturé vieux de 25 j.
+-- Pièces jointes : une vieille (20 j) et une récente (2 j) — ne doivent JAMAIS être touchées par la pression base.
 insert into public.sos_events (family_id, child_id, device_id, status, started_at)
 values (:'fd', :'lea', :'dl', 'active', now() - interval '25 days');
 insert into public.location_fixes (family_id, child_id, device_id, latitude, longitude, source, captured_at) values
   (:'fd', :'lea', :'dl', 48.85, 2.35, 'periodic', now() - interval '80 days'),
   (:'fd', :'lea', :'dl', 48.85, 2.35, 'sos',      now() - interval '25 days'),
   (:'fd', :'lea', :'dl', 48.85, 2.35, 'periodic', now() - interval '2 days');
+insert into public.message_attachments (family_id, child_id, sender_role, sender_user_id, kind, mime_type, file_name, size_bytes, storage_path, created_at, expires_at) values
+  (:'fd', :'lea', 'parent', :'PA', 'image', 'image/jpeg', 'vieux-53.jpg', 10 * :MO, :'fd' || '/' || :'lea' || '/vieux-53.jpg', now() - interval '20 days', now() + interval '10 days'),
+  (:'fd', :'lea', 'parent', :'PA', 'image', 'image/jpeg', 'recent-53.jpg', 5 * :MO, :'fd' || '/' || :'lea' || '/recent-53.jpg', now() - interval '2 days', now() + interval '28 days');
 
--- Simuler 85 % de données vivantes (425 Mo sur 500 Mo) :
+-- 1) Simuler 85 % de données vivantes en BASE (425 Mo sur 500 Mo) :
 select app.run_storage_pressure_prune(now(), 1, 425 * :MO) as prune_res \gset
 select t.ok((:'prune_res'::jsonb ->> 'pruned')::boolean = true,
-  '53 D nettoyage déclenché à 85 % : ' || :'prune_res');
+  '53 D nettoyage base déclenché à 85 % : ' || :'prune_res');
 select t.ok(not exists (select 1 from public.location_fixes where child_id = :'lea' and source = 'periodic' and captured_at < now() - interval '20 days'),
-  '53 D la semaine la plus ancienne (> 7 j) est effacée');
+  '53 D la semaine la plus ancienne (> 7 j) en base est effacée');
 select t.ok(exists (select 1 from public.location_fixes where child_id = :'lea' and source = 'periodic' and captured_at > now() - interval '5 days'),
   '53 D les 7 derniers jours ne sont jamais touchés');
 select t.ok(exists (select 1 from public.location_fixes where child_id = :'lea' and source = 'sos'),
   '53 D la position d''un SOS non clôturé est protégée');
+select t.ok((select expires_at > now() from public.message_attachments where child_id = :'lea' and file_name = 'vieux-53.jpg'),
+  '53 D (Point C) la pression base ne fait PAS expirer les pièces jointes (espaces séparés)');
 select t.ok(exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'storage_warning')
         and exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'storage_pruned')
         and exists (select 1 from public.audit_log where family_id = :'fd' and action = 'storage.auto_pruned'),
   '53 D alerte 70 %, alerte d''effacement et entrée dans le journal d''audit créées');
+
+-- 2) Simuler 85 % de l'espace FICHIERS (600 Mo sur 700 Mo) : expire UNIQUEMENT les pièces jointes > 7 j, sans toucher la base.
+insert into public.location_fixes (family_id, child_id, device_id, latitude, longitude, source, captured_at)
+values (:'fd', :'lea', :'dl', 48.85, 2.35, 'periodic', now() - interval '60 days');
+select app.run_attachments_pressure_prune(now(), 1, 600 * :MO) as att_prune_res \gset
+select t.ok((:'att_prune_res'::jsonb ->> 'pruned')::boolean = true
+        and (select expires_at <= now() from public.message_attachments where child_id = :'lea' and file_name = 'vieux-53.jpg')
+        and (select expires_at > now() from public.message_attachments where child_id = :'lea' and file_name = 'recent-53.jpg')
+        and exists (select 1 from public.location_fixes where child_id = :'lea' and captured_at < now() - interval '50 days'),
+  '53 D2 (Point C) la pression fichiers (700 Mo) expire uniquement les pièces > 7 j sans toucher ni les 7 derniers jours ni la base');
 
 -- =============================================================================
 -- E — B6 : jauge étendue public.storage_usage(uuid)
