@@ -24,11 +24,12 @@ select t.act(:'AL', true); set role authenticated;
 select public.pairing_complete(:'code_l', '{"platform":"android","model":"Téléphone de Léa"}'::jsonb) ->> 'device_id' as dl \gset
 reset role;
 
--- Attestation parent + accord de l'enfant sur la version B2 (simulé en base pour le test avant 0117).
-insert into public.consents (family_id, child_id, purpose, basis, granted, granted_by, version, source)
-values (:'fd', :'lea', 'legal_attestation', 'parental_authority', true, :'PA', '2026-12-29', 'rpc');
+-- Attestation parent + accord de l'enfant sur la version B2.
+select t.act(:'PA', false); set role authenticated;
+select public.child_attest(:'lea', jsonb_build_object('parental_authority', true, 'child_informed', true, 'version', app.legal_calls_version())) \g /dev/null
+reset role;
 insert into public.call_sharing (device_id, family_id, child_id, active, since, basis, text_version, decision, decided_at)
-values (:'dl', :'fd', :'lea', true, now() - interval '1 hour', 'child_assent', '2026-12-29', 'accepted', now() - interval '1 hour');
+values (:'dl', :'fd', :'lea', true, now() - interval '1 hour', 'child_assent', app.legal_calls_version(), 'accepted', now() - interval '1 hour');
 
 -- Envoi de 3 appels : un normal (+33 6 39 98 00 01), un masqué (-2), un urgence (112) et un aide (3018).
 select t.act(:'AL', true); set role authenticated;
@@ -64,7 +65,7 @@ select t.errstate($$select public.call_contact_set('$$ || :'lea' || $$', '$$ || 
   '54 C impossible de nommer un numéro d''urgence/aide');
 select public.calls_list_with_numbers(:'lea') as liste_nom \gset
 reset role;
-select t.ok(:'liste_nom'::text like '%"contact_name": "Mamie"%' or :'liste_nom'::text like '%"contact_name":"Mamie"%',
+select t.ok(exists (select 1 from jsonb_array_elements(:'liste_nom'::jsonb) e where e ->> 'contact_name' = 'Mamie'),
   '54 C le nom donné par le parent apparaît dans calls_list_with_numbers');
 
 -- D — Arrêt du partage : numéros complets supprimés immédiatement et liste vide
@@ -76,3 +77,8 @@ select t.ok((select count(*) from app.call_full_numbers where child_id = :'lea')
   '54 D arrêt du partage : tous les numéros complets sont effacés aussitôt');
 select t.ok(:'liste_stop'::jsonb = '[]'::jsonb,
   '54 D après arrêt du partage, calls_list_with_numbers ne montre plus aucun appel');
+
+-- Nettoyage des acteurs du test
+select set_config('request.jwt.claims', '', false) \g /dev/null
+delete from public.families where id = :'fd';
+delete from auth.users where id in (:'PA', :'AL');

@@ -25,10 +25,8 @@ select public.pairing_complete(:'code_l', '{"platform":"android","model":"Télé
 reset role;
 
 -- =============================================================================
--- A — B4 : défaut 90 jours sur location_settings
+-- A — B4 : défaut 90 jours sur location_settings (ligne créée avec l'enfant)
 -- =============================================================================
-insert into public.location_settings (family_id, child_id, mode)
-values (:'fd', :'lea', 'on_demand');
 select t.ok((select retention_days from public.location_settings where child_id = :'lea') = 90,
   '53 A location_settings : rétention par défaut à 90 jours');
 
@@ -64,7 +62,7 @@ select t.ok((select count(*) from public.parent_alerts where child_id = :'lea' a
 -- =============================================================================
 -- C — B6 : messages gardés 90 jours (et non plus 365)
 -- =============================================================================
-insert into public.messages (family_id, child_id, sender_role, body, created_at) values
+insert into public.messages (family_id, child_id, sender, body, created_at) values
   (:'fd', :'lea', 'parent', 'Message vieux de 100 jours', now() - interval '100 days'),
   (:'fd', :'lea', 'parent', 'Message récent de 20 jours', now() - interval '20 days');
 select app.run_data_retention() \g /dev/null
@@ -75,11 +73,11 @@ select t.ok(not exists (select 1 from public.messages where child_id = :'lea' an
 -- =============================================================================
 -- D — B6 : nettoyage semaine par semaine au-dessus de 80 %, respect des 7 jours et des SOS
 -- =============================================================================
--- Positions : une vieille semaine (30 j), une récente (2 j), et un SOS non clôturé vieux de 25 j.
+-- Positions : une vieille semaine (80 j), une récente (2 j), et un SOS non clôturé vieux de 25 j.
 insert into public.sos_events (family_id, child_id, device_id, status, started_at)
-values (:'fd', :'lea', :'dl', 'open', now() - interval '25 days');
+values (:'fd', :'lea', :'dl', 'active', now() - interval '25 days');
 insert into public.location_fixes (family_id, child_id, device_id, latitude, longitude, source, captured_at) values
-  (:'fd', :'lea', :'dl', 48.85, 2.35, 'periodic', now() - interval '30 days'),
+  (:'fd', :'lea', :'dl', 48.85, 2.35, 'periodic', now() - interval '80 days'),
   (:'fd', :'lea', :'dl', 48.85, 2.35, 'sos',      now() - interval '25 days'),
   (:'fd', :'lea', :'dl', 48.85, 2.35, 'periodic', now() - interval '2 days');
 
@@ -109,3 +107,8 @@ select t.ok((:'su'::jsonb ? 'live_bytes')
         and (:'su'::jsonb ->> 'attachments_limit_bytes')::bigint = 700 * :MO
         and ((:'su'::jsonb -> 'family') ? 'attachments'),
   '53 E storage_usage expose live_bytes, attachments_bytes, attachments_limit_bytes (700 Mo) et family.attachments');
+
+-- Nettoyage des acteurs du test
+select set_config('request.jwt.claims', '', false) \g /dev/null
+delete from public.families where id = :'fd';
+delete from auth.users where id in (:'PA', :'AL');

@@ -89,3 +89,8 @@ select public.attachments_mark_purged(array[:'att1']::uuid[]) as purged_n \gset
 reset role;
 select t.ok(jsonb_array_length(:'exp'::jsonb) >= 1 and :purged_n = 1,
   '55 D pièce expirée listée et marquée purgée sans service_role');
+
+-- Nettoyage des acteurs du test
+select set_config('request.jwt.claims', '', false) \g /dev/null
+delete from public.families where id in (:'fd', :'fm');
+delete from auth.users where id in (:'PA', :'PB', :'AL');

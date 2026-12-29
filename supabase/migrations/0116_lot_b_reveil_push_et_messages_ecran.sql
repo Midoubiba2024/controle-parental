@@ -293,11 +293,6 @@ end;
 $$;
 revoke execute on function app.trg_child_wake_on_policy_change() from public, anon, authenticated;
 
-drop trigger if exists trg_child_wake_on_access_policies on public.access_policies;
-create trigger trg_child_wake_on_access_policies
-  after insert or update on public.access_policies
-  for each row execute function app.trg_child_wake_on_policy_change();
-
 drop trigger if exists trg_child_wake_on_screen_limits on public.screen_time_limits;
 create trigger trg_child_wake_on_screen_limits
   after insert or update or delete on public.screen_time_limits
@@ -308,8 +303,7 @@ create trigger trg_child_wake_on_app_rules
   after insert or update or delete on public.app_rules
   for each row execute function app.trg_child_wake_on_policy_change();
 
-
--- Réveil aussi pour le filtrage, la position, le bien-être, les zones et les plannings.
+-- Réveil aussi pour les règles d'accès, le filtrage, la position, le bien-être, les zones et les plannings.
 drop trigger if exists trg_child_wake_on_access_policies on public.access_policies;
 create trigger trg_child_wake_on_access_policies
   after insert or update or delete on public.access_policies
