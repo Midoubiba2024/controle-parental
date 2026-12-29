@@ -2836,3 +2836,9 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   table.tbl.rules-cat td:first-child { flex: 1 1 auto; }
   table.tbl.rules-cat td:last-child::before { display: none; }
 }
+
+.alerts-card .alert-item { cursor: pointer; }
+.alerts-card .alert-item:hover {
+  background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface));
+}
+.alerts-card .alert-actions button { min-height: 44px; }

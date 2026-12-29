@@ -806,6 +806,33 @@ try {
   // ===========================================================================
   console.log("3. Cloche, page « Alertes », bandeau SOS");
   {
+    const state = serverState({ alerts: [alert("demande", "request")] });
+    const { context, page } = await openConsole(state, { view: "alerts" });
+    const ligne = page.locator(".alert-item");
+    const texte = ligne.locator(".alert-text");
+    await texte.waitFor();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (process.env.E2E_CAPTURES) await page.screenshot({ path: join(process.env.E2E_CAPTURES, `ligne-${width}.png`) });
+    }
+    await texte.selectText();
+    await texte.dispatchEvent("click");
+    assert.equal(await ligne.count(), 1);
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await texte.click({ delay: 650 });
+    const caseLigne = ligne.getByRole("checkbox");
+    assert.ok(await caseLigne.isChecked());
+    await texte.click();
+    assert.equal(await caseLigne.isChecked(), false);
+    await page.getByTestId("alerts-selection-bar").getByRole("button", { name: "Annuler" }).click();
+    assert.equal(state.reads.size, 0);
+    await texte.click();
+    await until(page, () => state.reads.has("demande"));
+    await page.waitForFunction(() => localStorage.getItem("cp.view") === "requests");
+    ok("Texte sélectionné, appui long, sélection et ouverture de la demande par la ligne");
+    await context.close();
+  }
+  {
     const state = serverState({
       alerts: [
         alert("a1", "sos", { push_state: "sent", push_sent: 1 }),
