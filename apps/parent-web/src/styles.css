@@ -2869,3 +2869,6 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 @media (min-width: 1050px) {
   .rules-cat .rule-description { flex-basis: 185px; }
 }
+
+.daily-pair { font-size: clamp(17px, 2vw, 25px); white-space: normal; overflow-wrap: anywhere; }
+.daily-meter { width: 100%; display: grid; gap: 6px; margin-block-end: 4px; }

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type MutableR
 import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
-  dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
+  dowBit, dowMaskHas, dowMaskLabel, dailyUsage, hhmmToMinutes,
+  isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
   saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline, uniqueActiveApps } from "../../lib/newApps";
@@ -62,20 +62,6 @@ export function RulesView({ familyId, child, children = [], obs }: {
     for (const a of byApp(obs.usage, today, today)) m.set(a.packageName, a.ms);
     return m;
   }, [obs.usage, today]);
-  // Temps qui COMPTE dans la limite du jour (LOT 13a) : les applications
-  // « toujours autorisées » et les fonctions du téléphone (appels, système :
-  // NOT_COUNTED_SYSTEM_PACKAGES) n'en consomment pas. Approximation : la jauge
-  // reprend les exclusions FIXES de SystemExemptions.kt (téléphonie, aide
-  // d'urgence, interface système) ; le téléphone exclut en plus le composeur et
-  // le lanceur par défaut (et d'autres paquets système), résolus sur l'appareil.
-  // La jauge peut donc compter un peu plus que le téléphone, jamais moins.
-  const { usageTodayTotal, usageTodayExempt } = useMemo(() => {
-    let counted = 0, exempt = 0;
-    for (const a of byApp(obs.usage, today, today)) {
-      if (isNotCountedToday(a.packageName, a.category ?? null, r.appRules)) exempt += a.ms; else counted += a.ms;
-    }
-    return { usageTodayTotal: counted, usageTodayExempt: exempt };
-  }, [obs.usage, today, r.appRules]);
   const usageTodayByCat = useMemo(() => byCategory(obs.usage, today, today), [obs.usage, today]);
 
   if (r.loading) return <ViewSkeleton compact />;
@@ -95,7 +81,7 @@ export function RulesView({ familyId, child, children = [], obs }: {
       <div className="rules-cols">
         <InstantControlCard child={child} children={children} obs={obs} familyId={familyId}
           commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
-        <TimeLimitsCard {...card} advised={child.age_profile} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
+        <TimeLimitsCard {...card} advised={child.age_profile} today={dailyUsage(obs, r)} />
         <SchedulesCard {...card} childName={child.display_name} />
         <AppRulesCard {...card} inventory={obs.inventory} devices={obs.devices} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
         <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
@@ -131,10 +117,10 @@ function SettingCheck({ w, spot, saved, save, children, className, style }: {
 }
 
 /* ------------------------- Limites de temps + préréglages ---------------- */
-function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usageTodayExempt }: CardBase & {
+function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & {
   /** Tranche d'âge de l'enfant : son repère porte « Conseillé ». */
   advised: AgeProfile;
-  usageTodayTotal: number; usageTodayExempt: number;
+  today: ReturnType<typeof dailyUsage>;
 }) {
   const { t } = useI18n();
   const policy = r.policy;
@@ -176,7 +162,7 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
       () => saveTimeLimit(childId, { days: Object.fromEntries(typed.map(([d, text]) => [d, Number(text)])) }));
   }
 
-  const effLimit = effectiveDailyLimit(policy, r.limits, r.grantsToday);
+  const { counted: usageTodayTotal, exempt: usageTodayExempt, limit: effLimit, label: usage } = today;
   const bonusToday = r.grantsToday.filter((g) => g.scope_package == null).reduce((s, g) => s + g.bonus_minutes, 0);
   const baseLimit = effLimit != null ? Math.max(0, effLimit - bonusToday) : null;
 
@@ -207,9 +193,6 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
     return { error: null };
   }
 
-  const usage = effLimit != null
-    ? t("views.rules.timeLimits.usageOfLimit", { used: fmtDuration(usageTodayTotal), limit: fmtDuration(effLimit * 60_000) })
-    : fmtDuration(usageTodayTotal);
   const badge = (applied: boolean, none = false) => (
     <span className={applied && !none ? "badge good" : "badge"}>
       {t(none ? "views.rules.timeLimits.noLimit" : applied ? "views.rules.timeLimits.applied" : "views.rules.timeLimits.notApplied")}

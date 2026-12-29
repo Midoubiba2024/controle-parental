@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { dayKey } from "./format";
+import { byApp, type ObservationData } from "./observation";
+import { dayKey, fmtDuration } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
 import { PAUSE_RESULT_CODES } from "./commands";
 import { noteSend } from "./sendSignal";
@@ -268,42 +269,43 @@ export async function saveQuota(target: RuleScope, minutes: number): Promise<{ e
 }
 
 /* --------------------------- Limites quotidiennes (lecture seule) -------- */
-// LOT 10 — lecture STRICTEMENT nécessaire à l'histogramme de la Vue d'ensemble
-// (ligne de limite) : mêmes tables/RLS que useRules, deux colonnes seulement.
-// Renvoie la limite DE BASE d'un jour (limite du jour de semaine, sinon défaut
-// global), en minutes, ou null s'il n'y a aucune limite. Les bonus ne sont pas
-// inclus (ils ne sont connus que pour aujourd'hui).
-export function useDailyLimits(childId: string | null): { limitFor: (day: string) => number | null; ready: boolean } {
-  const [global, setGlobal] = useState<number | null>(null);
-  const [perDay, setPerDay] = useState<Map<number, number>>(new Map());
-  const [ready, setReady] = useState(false);
+type DailyRules = Pick<RulesData, "policy" | "limits" | "appRules" | "grantsToday">;
 
+/** L’histogramme garde la limite de base de chaque jour. Seule la tuile inclut les bonus du jour. */
+export function useDailyLimits(childId: string, day: string) {
+  const [rules, setRules] = useState<DailyRules | null>(null);
   useEffect(() => {
     let active = true;
-    setReady(false); setGlobal(null); setPerDay(new Map());
-    if (!childId) return;
+    setRules(null);
     void (async () => {
-      const [pol, lim] = await Promise.all([
+      const [pol, lim, apps, grants] = await Promise.all([
         supabase.from("access_policies").select("daily_limit_minutes").eq("child_id", childId).maybeSingle(),
         supabase.from("screen_time_limits").select("day_of_week,limit_minutes").eq("child_id", childId),
+        supabase.from("app_rules").select("target_type,target_value,action").eq("child_id", childId),
+        supabase.from("time_grants").select("scope_package,bonus_minutes").eq("child_id", childId).eq("grant_date", day),
       ]);
-      if (!active) return;   // sélection changée → on jette ce résultat
-      if (!pol.error) setGlobal((pol.data as { daily_limit_minutes: number | null } | null)?.daily_limit_minutes ?? null);
-      if (!lim.error) {
-        setPerDay(new Map((lim.data as { day_of_week: number; limit_minutes: number }[])
-          .map((l) => [l.day_of_week, l.limit_minutes])));
-      }
-      setReady(true);
+      if (!active || pol.error || lim.error || apps.error || grants.error) return;
+      setRules({ policy: pol.data as AccessPolicy | null, limits: lim.data as ScreenTimeLimit[],
+        appRules: apps.data as AppRule[], grantsToday: grants.data as TimeGrant[] });
     })();
     return () => { active = false; };
-  }, [childId]);
+  }, [childId, day]);
+  const limitFor = (date: string) => rules
+    ? effectiveDailyLimit(rules.policy, rules.limits, [], new Date(date + "T12:00:00")) : null;
+  return { limitFor, rules };
+}
 
-  const limitFor = useCallback((day: string) => {
-    const dow = new Date(day + "T00:00:00").getDay();
-    return perDay.get(dow) ?? global;
-  }, [perDay, global]);
-
-  return { limitFor, ready };
+/** Même approximation des exemptions fixes que le téléphone, sans ses composants résolus dynamiquement. */
+export function dailyUsage(obs: ObservationData, rules: DailyRules) {
+  let counted = 0, exempt = 0;
+  for (const a of byApp(obs.usage, obs.anchorDay, obs.anchorDay)) {
+    if (isNotCountedToday(a.packageName, a.category ?? null, rules.appRules)) exempt += a.ms;
+    else counted += a.ms;
+  }
+  const limit = effectiveDailyLimit(rules.policy, rules.limits, rules.grantsToday);
+  const used = fmtDuration(counted);
+  const label = limit == null ? used : t("views.rules.timeLimits.usageOfLimit", { used, limit: fmtDuration(limit * 60_000) });
+  return { counted, exempt, limit, label };
 }
 
 /* --------------------------- Jours de la semaine ------------------------- */

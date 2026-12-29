@@ -3286,6 +3286,7 @@ const fr = {
     },
     overview: {
       tiles: {
+        exempt: "+ {duration} hors limite",
         screenTimeToday: "Temps d’écran aujourd’hui",
         installedApps: "Applications installées",
         battery: "Batterie",

@@ -14,9 +14,9 @@ import { supabase } from "../../lib/supabase";
 import { reportSensitiveView } from "../../lib/family";
 import {
   appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtBytes,
-  fmtDuration, fmtDurationShort, shiftDay,
+  dayKey, fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
-import { useDailyLimits } from "../../lib/rules";
+import { dailyUsage, useDailyLimits } from "../../lib/rules";
 import { useReturnFocus } from "../../lib/focus";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
@@ -37,7 +37,8 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   const { usage, inventory, status, devices, anchorDay } = obs;
   const today = anchorDay;                 // jour de référence issu des données
   const todayMs = totalForDay(usage, today);
-  const { limitFor } = useDailyLimits(child.id);
+  const { limitFor, rules } = useDailyLimits(child.id, dayKey());
+  const daily = rules && dailyUsage(obs, rules);
 
   // --- Tendance « par rapport à hier » (aujourd'hui jusqu'ici, hier en journée
   // entière) : seulement si la veille a des données RÉELLES et si le dernier
@@ -88,8 +89,15 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   return (
     <div className="stack overview">
       <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
-        <Tile label={t("views.overview.tiles.screenTimeToday")} value={fmtDuration(todayMs)} icon={Clock3} tone="accent"
-          foot={diffMs != null && (
+        <Tile label={t("views.overview.tiles.screenTimeToday")} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
+          foot={<>
+            {daily && <div className="daily-meter">
+              {daily.limit == null ? t("views.rules.timeLimits.noLimit")
+                : <Meter value={daily.counted / 60000} max={daily.limit}
+                    color={daily.counted > daily.limit * 60000 ? "var(--c-danger)" : "var(--c-accent)"} />}
+              {daily.exempt > 0 && <span>{t("views.overview.tiles.exempt", { duration: fmtDuration(daily.exempt) })}</span>}
+            </div>}
+            {diffMs != null && (
             <>
               <span className={`trend ${diffMs < 0 ? "down" : diffMs > 0 ? "up" : "flat"}`}>
                 {diffMs === 0 ? t("views.overview.trend.same")
@@ -97,7 +105,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
               </span>
               <span className="trend-caption">{t("views.overview.trend.caption")}</span>
             </>
-          )} />
+          )}</>} />
         <Tile label={t("views.overview.tiles.installedApps")} value={activeApps.length || t("common.none")} icon={LayoutGrid} tone="plum"
           foot={lastInstalled && t("views.overview.tiles.lastInstalled", {
             app: appLabelOf(lastInstalled.app_label, lastInstalled.package_name),
