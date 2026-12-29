@@ -124,14 +124,14 @@ export function RequestsView({ familyId, children, onChanged }: {
   const answer = (req: AccessRequest, choice: RequestAnswerChoice, blockers: BlockRule[] = []) =>
     void deciding.run(req.id, () => decide(req, choice, blockers));
 
+  const [selecting, setSelecting] = useState(false);
   const pending = requests.filter((r) => r.status === "pending");
-  const history = requests.filter((r) => r.status !== "pending");
+  // Lot A7 : les validations retirées de l'historique (history_hidden_at != null) ne s'affichent plus ici
+  // tout en restant actives sur le téléphone de l'enfant.
+  const history = requests.filter((r) => r.status !== "pending" && !r.history_hidden_at);
   const { visible, button, truncated } = useShowMore(history);
-  // LOT 25 — la validation d'une NOUVELLE appli encore en vigueur ne s'efface pas
-  // (l'appareil la relit ici : l'effacer rebloquerait l'appli en silence).
-  const isLiveApproval = (r: AccessRequest) =>
-    r.kind === "unblock_app" && r.status === "approved" && r.payload?.reason === "new_app";
-  const sel = useEraseSelection(useMemo(() => history.filter((r) => !isLiveApproval(r)).map((r) => r.id), [history]));
+  // Lot A7 : toutes les demandes de l'historique (validations comprises) sont désormais effaçables.
+  const sel = useEraseSelection(useMemo(() => history.map((r) => r.id), [history]));
   const eraseChild = children.length === 1 ? children[0] : null;
   const { erased, onErased, page } = useErased(refresh);
 
@@ -179,16 +179,20 @@ export function RequestsView({ familyId, children, onChanged }: {
       <div className="stack">
         <GrantBonusCard familyId={familyId} children={children} onDone={refresh} />
         <div className="card">
-          <h2>{t("views.requests.historyTitle")}</h2>
-          {(history.length > 0 || erased) && (
-            <EraseBar kind="requests" familyId={familyId} child={eraseChild} sel={sel} onErased={onErased} />
+          {(history.length > 0 || erased) ? (
+            <EraseBar compact kind="requests" familyId={familyId} child={eraseChild} sel={sel}
+              heading={<h2 style={{ margin: 0 }}>{t("views.requests.historyTitle")}</h2>}
+              onErased={onErased} selecting={selecting} onSelectingChange={setSelecting} />
+          ) : (
+            <h2 style={{ marginBottom: 10 }}>{t("views.requests.historyTitle")}</h2>
           )}
           {history.length === 0 && <EmptyState title={t("views.requests.emptyHistory")} />}
           <ul className={`plain${truncated ? " truncated" : ""}`}>
             {visible.map((req) => (
               <li key={req.id} style={{ fontSize: 14 }}>
-                <RowCheck sel={sel} id={req.id} label={`${REQUEST_KIND_LABEL[req.kind]} — ${childName(req.child_id)}`}
-                  protectedReason={isLiveApproval(req) ? t("erase.protectedApproval") : null} />{" "}
+                {selecting && (
+                  <><RowCheck sel={sel} id={req.id} label={`${REQUEST_KIND_LABEL[req.kind]} — ${childName(req.child_id)}`} />{" "}</>
+                )}
                 <span className={`pill ${req.status === "approved" ? "in" : req.status === "denied" ? "blocked" : ""}`} style={{ marginInlineEnd: 8 }}>{statusLabel(req.status)}</span>
                 <Trans k="views.requests.historyLine" tags={{ b: (c) => <b>{c}</b> }}
                   params={{ child: childName(req.child_id), kind: REQUEST_KIND_LABEL[req.kind], detail: describe(req, (pkg) => appName(req.child_id, pkg)) }} />

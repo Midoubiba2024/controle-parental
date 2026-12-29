@@ -1,7 +1,7 @@
 {
-  "name": "Supervision — Console parent",
+  "name": "Supervision — Application parent",
   "short_name": "Supervision",
-  "description": "Console parent du contrôle parental transparent.",
+  "description": "Application parent du contrôle parental transparent.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

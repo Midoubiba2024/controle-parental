@@ -55,7 +55,7 @@ console.log("✓ appairage : code groupé 5+5 affiché et copié (7 assertions)"
 // Nouvelles applications (LOT 13a, K10) : « Valider » ne vise que ce que le
 // TÉLÉPHONE met en attente — application non système, vue après la base de SON
 // appareil (première synchro) + 15 min. Instants comparés, pas des jours.
-const { inventoryBaselines, installedAfterBaseline } = await load("../src/lib/newApps.ts");
+const { inventoryBaselines, installedAfterBaseline, uniqueActiveApps } = await load("../src/lib/newApps.ts");
 const inv = (device_id, first_seen_at, is_system = false) => ({ device_id, first_seen_at, is_system });
 const inventory = [
   inv("D1", "2026-11-20T08:00:00Z"),                // première synchro de D1 (base)
@@ -77,4 +77,23 @@ assert.equal(installedAfterBaseline(inventory[4], bases), true, "fuseau explicit
 assert.equal(installedAfterBaseline(inventory[6], bases), false, "base PAR APPAREIL : l'inventaire initial de D2 n'est pas « nouveau »");
 assert.equal(installedAfterBaseline(inv("D9", "2026-11-25T10:05:00Z"), bases), false, "appareil sans base : rien à valider");
 
-console.log("✓ nouvelles applications : base par appareil, système exclu (9 assertions)");
+// Dédoublonnage par paquet (plusieurs appareils ou téléphone ré-appairé).
+const appRow = (id, device_id, package_name, o = {}) => ({
+  id, device_id, package_name, app_label: "App", category: "other", removed_at: null,
+  last_seen_at: "2026-12-28T10:00:00Z", ...o,
+});
+const deduped = uniqueActiveApps([
+  appRow("1", "D1", "com.cp.child", { app_label: "Contrôle parental", last_seen_at: "2026-12-20T08:00:00Z" }),
+  appRow("2", "D2", "com.cp.child", { app_label: "Contrôle parental", last_seen_at: "2026-12-28T12:00:00Z" }),
+  appRow("3", "D0", "com.cp.child", { app_label: "Contrôle parental", last_seen_at: "2026-12-29T00:00:00Z" }), // révoqué
+  appRow("4", "D0", "com.only.revoked", { app_label: "Ancienne", last_seen_at: "2026-12-28T12:00:00Z" }),
+  appRow("5", "D2", "com.removed", { removed_at: "2026-12-27T00:00:00Z" }),
+  appRow("6", "D1", "com.chat", { app_label: null, category: "social", last_seen_at: "2026-12-28T14:00:00Z" }),
+  appRow("7", "D2", "com.chat", { app_label: "Chat", category: "other", last_seen_at: "2026-12-28T10:00:00Z" }),
+], list);
+assert.deepEqual(deduped.map((a) => a.package_name), ["com.cp.child", "com.chat"], "un seul paquet par application, révoqués et supprimés exclus");
+assert.equal(deduped[0].id, "2", "garde la ligne active la plus récente");
+assert.equal(deduped[1].app_label, "Chat", "complète le nom manquant depuis l'autre appareil");
+assert.equal(deduped[1].category, "social", "conserve la catégorie non générique");
+
+console.log("✓ nouvelles applications : base par appareil, système exclu, dédoublonnage par paquet (13 assertions)");

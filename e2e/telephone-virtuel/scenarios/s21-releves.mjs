@@ -74,11 +74,24 @@ export default {
         return `« ${ligne.texte ?? "fréquence affichée"} » — « ${envoi.texte ?? "dernier envoi affiché"} ».`;
       });
 
+      etape("le parent repasse à 60 minutes : seuls les événements déclenchent un relevé");
+      await regler(60);
+      await laisserAppliquer();
+
       await verifier("S21.9", async () => {
         // Trois jours fictifs de la semaine dernière : 1 h, 2 h et 3 h de jeu (moyenne 2 h).
-        const jours = "public.usage_daily where device_id = '" + appareil + "' and package_name = 'com.exemple.bilan'";
+        // Un lundi matin (0 h–13 h Paris), le fuseau choisi pour l'émulateur peut encore être
+        // au dimanche : l'usage réel des scénarios précédents tombe alors dans la semaine
+        // dernière (heure de Paris) et fausse la moyenne. On le met de côté le temps de l'essai.
+        const semaine = "date_trunc('week', (now() at time zone 'Europe/Paris'))::date - 7";
+        const jours = `public.usage_daily where device_id = '${appareil}' and package_name = 'com.exemple.bilan'`;
+        const deplaces = (await base.lignes(
+          `update public.usage_daily set day = day - 21
+            where child_id = '${cible.enfantId}' and day between (${semaine}) and (${semaine}) + 6
+              and package_name <> 'com.exemple.bilan'
+            returning id`)).map((r) => r.id);
         await base.executer(`insert into public.usage_daily (family_id, child_id, device_id, day, package_name, app_label, total_foreground_ms)
-          select '${cible.familleId}', '${cible.enfantId}', '${appareil}', date_trunc('week', (now() at time zone 'Europe/Paris'))::date - 7 + n, 'com.exemple.bilan', 'Jeu du bilan', n * 3600000 from generate_series(1, 3) n`);
+          select '${cible.familleId}', '${cible.enfantId}', '${appareil}', (${semaine}) + n, 'com.exemple.bilan', 'Jeu du bilan', n * 3600000 from generate_series(1, 3) n`);
         try {
           const bilan = await parent.rest("rpc/week_summary", { methode: "POST", corps: { p_child: cible.enfantId } });
           exiger(bilan?.avg_ms === 7_200_000, `Bilan inattendu chez le parent : ${JSON.stringify(bilan)}`);
@@ -92,13 +105,17 @@ export default {
           return `L'enfant lit « ${ligne.texte} » ; moyenne de 2 h par jour chez le parent.`;
         } finally {
           await base.executer(`delete from ${jours}`);
+          if (deplaces.length) {
+            const ids = deplaces.map((id) => `'${id}'`).join(",");
+            await base.executer(`delete from public.usage_daily u where u.id in (${ids}) and exists (
+              select 1 from public.usage_daily x
+               where x.child_id = u.child_id and x.device_id = u.device_id
+                 and x.day = u.day + 21 and x.package_name = u.package_name)`);
+            await base.executer(`update public.usage_daily set day = day + 21 where id in (${ids})`);
+          }
           await tel.accueil();
         }
       });
-
-      etape("le parent repasse à 60 minutes : seuls les événements déclenchent un relevé");
-      await regler(60);
-      await laisserAppliquer();
 
       await verifier("S21.3", async () => {
         const t0 = await base.maintenant();

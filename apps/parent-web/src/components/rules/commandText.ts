@@ -32,10 +32,12 @@ export function ringText(c: Command, nowMs: number): string | null {
   return t(`views.rules.instantControl.ringState.${ring.state === "stopped" ? ring.reason : ring.state}`);
 }
 
-/** Son d'un message affiché : ce que le téléphone a décidé, jamais « son joué ». */
+/** Son d'un message affiché : précise qu'il parle du dernier message avec son heure (Lot A2e). */
 export function soundText(c: Command): string | null {
   const sound = messageSoundView(c);
-  return sound && t(`views.rules.instantControl.soundResult.${sound}`);
+  if (!sound) return null;
+  const when = fmt.time(c.delivered_at ?? c.created_at);
+  return t(`views.rules.instantControl.soundResult.${sound}`, { when });
 }
 
 /** Lecture d'un message « En grand », ou null. */

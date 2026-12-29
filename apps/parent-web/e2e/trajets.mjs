@@ -278,21 +278,23 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
 
 /* ===================== Aujourd'hui : rien de figé ============================ */
 /** Le téléphone envoie une position ; la page l'apprend (ici au retour au premier plan : le serveur simulé n'a pas de canal en direct). */
-async function positionArrive(s, page, lieu) {
+async function positionArrive(s, page, lieu, quand = a(0, 14, 0)) {
   const lues = s.recues("GET location_fixes").length;
-  s.tables.location_fixes.unshift(position(new Date().toISOString(), lieu));
+  s.tables.location_fixes.unshift(position(quand, lieu));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await jusquA(() => s.recues("GET location_fixes").length > lues, "dernières positions relues");
   await repos(page);
 }
 cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée, sans relire plus d'une fois par 30 secondes", "location", hierEtAujourdhui, async ({ s, page }) => {
+  // Horloge figée en milieu de journée (14 h Paris) : même si l'essai tourne entre 0 h et 0 h 21,
+  // la position qui arrive reste à plus de 20 min de celle de 00:01 et forme une étape distincte.
+  await page.clock.install({ time: new Date(a(0, 14, 0)) });
   const lectures = () => s.recues("RPC location_track").length;
   await choisir(page, "Jour");
   await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
   egal(lectures(), 1, "journée lue une fois");
-  await page.clock.install();
 
-  await positionArrive(s, page, ECOLE);
+  await positionArrive(s, page, ECOLE, a(0, 14, 0));
   await page.clock.fastForward(20_000);
   await repos(page);
   egal(lectures(), 1, "20 secondes après la lecture : pas encore relue");
@@ -302,8 +304,8 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   egal(await page.locator(".trip-step", { hasText: "École des Tilleuls" }).count(), 1, "la position arrivée est écrite dans la liste");
 
   // Deux positions coup sur coup : une seule relecture, 30 secondes après la précédente.
-  await positionArrive(s, page, entre(MAISON, ECOLE, 1 / 2));
-  await positionArrive(s, page, MAISON);
+  await positionArrive(s, page, entre(MAISON, ECOLE, 1 / 2), a(0, 14, 1));
+  await positionArrive(s, page, MAISON, a(0, 14, 2));
   await page.clock.fastForward(10_000);
   await repos(page);
   egal(lectures(), 2, "pas de relecture à chaque position");
@@ -315,7 +317,7 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   await fleche(page, "Jour précédent").click();
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
   const avant = lectures();
-  await positionArrive(s, page, ECOLE);
+  await positionArrive(s, page, ECOLE, a(0, 14, 5));
   await page.clock.fastForward(60_000);
   await repos(page);
   egal(lectures(), avant, "journée passée : aucune relecture");
@@ -499,11 +501,17 @@ async function reponseLue(page, debut, fin) {
   verifier(possibles.includes(texte), `réponse à la demande : attendu « ${possibles[0]} », lu « ${texte} »`);
 }
 
-cas("Demander la position (Localisation) : le bouton reste utilisable pendant l'attente, puis le résultat est écrit en clair", "location", hierEtAujourdhui, async ({ s, page }) => {
-  const bouton = carteDeLaCarte(page).getByRole("button", { name: "Demander la position" });
+const carteDemande = (page) => page.getByTestId("location-locate-card");
+
+cas("Demander la position (Localisation) : tout en haut, utilisable pendant l'attente, puis résultat en clair", "location", hierEtAujourdhui, async ({ s, page }) => {
+  const bouton = carteDemande(page).getByRole("button", { name: "Demander la position" });
+  // Lot A3 : le bouton est tout en haut de Localisation, visible sans défiler, et sans doublon sur la page.
+  egal(await page.getByRole("button", { name: "Demander la position" }).count(), 1, "un seul bouton Demander la position");
+  const box = await bouton.boundingBox();
+  verifier(box && box.y + box.height <= 800, "le bouton se voit sans défiler");
   await choisir(page, "Jour");
   await bouton.click();
-  await carteDeLaCarte(page).getByText(/^Envoyée Demande envoyée\. Le téléphone la prend/).waitFor();
+  await carteDemande(page).getByText(/^Envoyée Demande envoyée\. Le téléphone la prend/).waitFor();
   egal(await bouton.getAttribute("aria-busy"), "true", "demande en cours annoncée");
   verifier(await bouton.isEnabled(), "le bouton est désactivé pendant sa propre demande");
   await bouton.click();
@@ -521,64 +529,30 @@ cas("Demander la position (Localisation) : le bouton reste utilisable pendant l'
 });
 
 cas("Demander la position (Localisation) : dans une zone, c'est son nom qui est écrit ; position peu précise, c'est dit", "location", hierEtAujourdhui, async ({ s, page }) => {
-  await carteDeLaCarte(page).getByRole("button", { name: "Demander la position" }).click();
+  await carteDemande(page).getByRole("button", { name: "Demander la position" }).click();
   await jusquA(() => s.ecritures("commands").length === 1, "demande envoyée");
   const debut = heure();
   repondre(s, ECOLE, { accuracy_m: 900 });
   await reponseLue(page, debut, "Léa était dans la zone « École des Tilleuls » à {heure} (précision ±900 m).");
-  await carteDeLaCarte(page).getByText(/Position peu précise : le téléphone s’est repéré sans GPS/).waitFor();
+  await carteDemande(page).getByText(/Position peu précise : le téléphone s’est repéré sans GPS/).waitFor();
 });
 
 cas("Demander la position (Localisation) : le téléphone ne peut pas répondre, la raison est écrite et aucune position n'est annoncée", "location", hierEtAujourdhui, async ({ s, page }) => {
-  await carteDeLaCarte(page).getByRole("button", { name: "Demander la position" }).click();
+  await carteDemande(page).getByRole("button", { name: "Demander la position" }).click();
   await jusquA(() => s.ecritures("commands").length === 1, "demande envoyée");
   Object.assign(s.tables.commands.find((c) => c.type === "locate"), { status: "failed", result_code: "location_unavailable" });
-  await carteDeLaCarte(page).getByText("Aucune position : le téléphone n’a pas pu se localiser (localisation éteinte ou pas de signal).").waitFor({ timeout: 20_000 });
+  await carteDemande(page).getByText("Aucune position : le téléphone n’a pas pu se localiser (localisation éteinte ou pas de signal).").waitFor({ timeout: 20_000 });
   egal(await page.getByTestId("locate-answer").count(), 0, "aucune position annoncée");
 });
 
 const carteOuEst = (page) => page.locator("section", { has: page.getByRole("heading", { name: "Où est Léa ?" }) });
-cas("Vue d'ensemble : « Demander la position » sans rien lire avant la demande, résultat en clair, consultation notée", "overview", hierEtAujourdhui, async ({ s, page }) => {
-  const carte = carteOuEst(page);
-  const bouton = carte.getByRole("button", { name: "Demander la position" });
-  await bouton.waitFor();
-  await carte.getByText("Le téléphone de Léa envoie sa position quand vous la demandez. Une notification le lui dit à chaque fois.").waitFor();
-  await repos(page);
+cas("Vue d'ensemble (Lot A3) : « Où est Léa ? » et « À table ! » ne sont plus sur l'accueil", "overview", hierEtAujourdhui, async ({ s, page }) => {
+  await page.getByRole("heading", { name: "7 derniers jours" }).waitFor();
+  egal(await carteOuEst(page).count(), 0, "pas de carte « Où est Léa ? » sur Vue d'ensemble");
+  egal(await page.getByRole("heading", { name: "À table !" }).count(), 0, "pas de carte « À table ! » sur Vue d'ensemble");
   egal([s.recues("GET location_fixes").length, s.recues("RPC audit_view").length, s.recues("RPC location_track").length], [0, 0, 0],
     "à l'ouverture : aucune position lue, rien au journal");
-
-  await bouton.click();
-  await carte.getByText(/^Envoyée Demande envoyée\. Le téléphone la prend/).waitFor();
-  egal(await bouton.getAttribute("aria-busy"), "true", "demande en cours annoncée");
-  verifier(await bouton.isEnabled(), "le bouton est désactivé pendant sa propre demande");
-  const debut = heure();
-  repondre(s, MAISON);
-  await reponseLue(page, debut, "Léa était dans la zone « Maison » à {heure} (précision ±8 m).");
-  await jusquA(() => s.recues("RPC audit_view").length === 1, "la position lue est notée au journal");
-  egal(s.recues("RPC audit_view")[0].corps, { p_child_id: CHILD, p_what: "location_map" }, "même note que l'ouverture de la carte");
-  const lecture = s.recues("GET location_fixes").at(-1).params;
-  egal([lecture.get("limit"), lecture.get("captured_at")?.startsWith("gte.")], ["50", true], "lecture bornée : depuis la demande, 50 lignes au plus");
-  await capture(page, "trajets-vue-d-ensemble");
-
-  await carte.getByRole("button", { name: "Voir sur la carte" }).click();
-  await page.getByRole("heading", { level: 1, name: "Localisation" }).waitFor();
 });
-
-cas("Vue d'ensemble : partage de position désactivé, pas de bouton, et où l'activer est écrit", "overview",
-  (t) => { hierEtAujourdhui(t); t.location_settings[0].mode = "off"; }, async ({ s, page }) => {
-    const carte = carteOuEst(page);
-    await carte.getByText(/Le partage de position est désactivé pour Léa : le téléphone ne répondrait pas\./).waitFor();
-    egal(await carte.getByRole("button", { name: "Demander la position" }).count(), 0, "pas de bouton sans partage");
-    await carte.getByRole("button", { name: "Ouvrir la page Localisation" }).click();
-    await page.getByRole("heading", { level: 1, name: "Localisation" }).waitFor();
-    egal(s.ecritures("commands").length, 0, "aucune demande envoyée");
-  });
-
-cas("Vue d'ensemble : sans téléphone appairé, la carte « Où est Léa ? » n'est pas affichée", "overview",
-  (t) => { t.devices = []; }, async ({ page }) => {
-    await page.getByRole("heading", { name: "7 derniers jours" }).waitFor();
-    egal(await carteOuEst(page).count(), 0, "carte absente");
-  });
 
 const enMemeTemps = Math.max(1, Math.min(3, availableParallelism()));
 const total = lesCas.length;

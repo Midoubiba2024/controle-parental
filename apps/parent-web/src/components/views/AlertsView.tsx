@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  BatteryLow, BellRing, Blocks, CheckCheck, CircleCheck, Inbox, MapPin, MapPinOff, MessageCircle, ShieldOff, Siren, SmartphoneNfc, Unplug, UserRoundCheck,
+  ArrowRight, BatteryLow, BellRing, Blocks, Check, CheckCheck, CircleCheck, Inbox, Info, MapPin, MapPinOff, MessageCircle, ShieldOff, Siren, SmartphoneNfc, Unplug, UserRoundCheck,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { fmtAgo, fmtDateTime } from "../../lib/format";
+import { dayKey, fmtAgo, fmtDateTime, localDayKey } from "../../lib/format";
 import {
   ALERT_LIMIT, ALERT_TYPES, alertPushLabel, alertText, alertView, isAlertType, isRead,
   type AlertsData, type AlertType, type ParentAlert,
@@ -14,14 +14,22 @@ import type { View } from "../Dashboard";
 import { useActions, useErased } from "../../lib/pageActions";
 import { EmptyState, useShowMore, ViewSkeleton } from "../Ui";
 import { ActionError } from "../ActionError";
-import { ic } from "../icons";
+import { ic, icSm } from "../icons";
 import { EraseBar, RowCheck } from "../EraseBar";
+import { Repli } from "../settings/PartieReglages";
 import { useEraseSelection } from "../../lib/historyErase";
 
 /* =============================================================================
-   LOT 14 — Page « Alertes » : centre d'alertes de la famille. Lu / non lu par
-   parent, filtres (état, type, enfant), lien vers la page concernée, état
-   d'envoi de la notification. Mise à jour en direct (lib/alerts.ts).
+   LOT 14 & Lot A4 — Page « Alertes » (PC et téléphone) :
+   - En-tête compact avec indicateur en direct, compteur non lues et menu « Plus »
+     sur la même ligne ; barre de filtres propre sur une ligne ;
+   - Cartes d'alerte lisibles avec couleur d'icône par type, bordure d'accentuation
+     sur les non lues / urgentes, horodatage aligné à droite et actions nettes ;
+   - Cases à cocher uniquement en mode « Sélectionner » (ou appui long), avec barre
+     de sélection en bas ;
+   - Alertes groupées par jour avec séparateur de chronologie ;
+   - Un SOS en cours reste épinglé tout en haut, mis en avant et impossible à effacer ;
+   - Explications dans « En savoir plus » en bas.
    ============================================================================= */
 
 const ICONS: Record<AlertType, LucideIcon> = {
@@ -29,7 +37,34 @@ const ICONS: Record<AlertType, LucideIcon> = {
   protection_off: ShieldOff, wellbeing: UserRoundCheck, new_app: Blocks,
   device_silent: SmartphoneNfc, device_removed: Unplug, not_arrived: MapPinOff,
 };
-const TONE: Record<ParentAlert["severity"], string> = { info: "tone-plum", warning: "tone-sand", critical: "tone-danger" };
+
+/** Couleur sémantique de la pastille d'icône selon la gravité et le type d'alerte. */
+function toneOf(a: ParentAlert): string {
+  if (a.severity === "critical" || a.type === "sos") return "tone-danger";
+  if (a.severity === "warning") return "tone-sand";
+  switch (a.type) {
+    case "sos_ended":
+    case "zone_enter":
+    case "zone_exit":
+      return "tone-sage";
+    case "request":
+    case "message":
+      return "tone-accent";
+    case "low_battery":
+    case "protection_off":
+    case "device_silent":
+    case "device_removed":
+    case "not_arrived":
+      return "tone-sand";
+    default:
+      return "tone-plum";
+  }
+}
+
+/** SOS en cours : alerte SOS critique sans alerte « sos_ended » plus récente pour la même source. */
+function isPinnedSos(a: ParentAlert, endedSources: ReadonlySet<string>): boolean {
+  return a.type === "sos" && a.severity === "critical" && !(a.source_id && endedSources.has(a.source_id));
+}
 
 export function AlertsView({ data, children, familyId, onNavigate }: {
   data: AlertsData;
@@ -37,121 +72,221 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   children: Child[];
   onNavigate: (view: View, childId: string | null) => void;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
   const [status, setStatus] = useState<"all" | "unread">("all");
   const [type, setType] = useState<AlertType | "">("");
   const [child, setChild] = useState("");
+  const [selecting, setSelecting] = useState(false);
+
+  const endedSources = useMemo(() => new Set(
+    data.alerts.filter((a) => a.type === "sos_ended" && a.source_id).map((a) => a.source_id as string),
+  ), [data.alerts]);
+
+  const pinnedSos = useMemo(
+    () => data.alerts.filter((a) =>
+      isPinnedSos(a, endedSources) && (status === "all" || !isRead(a)) && (!type || a.type === type) && (!child || a.child_id === child)),
+    [data.alerts, endedSources, status, type, child],
+  );
+  const pinnedIds = useMemo(() => new Set(pinnedSos.map((a) => a.id)), [pinnedSos]);
 
   const filtered = useMemo(() => data.alerts.filter((a) =>
-    (status === "all" || !isRead(a)) && (!type || a.type === type) && (!child || a.child_id === child)),
-  [data.alerts, status, type, child]);
+    !pinnedIds.has(a.id) && (status === "all" || !isRead(a)) && (!type || a.type === type) && (!child || a.child_id === child)),
+  [data.alerts, pinnedIds, status, type, child]);
   const more = useShowMore(filtered, 20);
-  // LOT 25 — « Tout sélectionner (sur ce filtre) » : toutes les alertes du filtre.
+  // Les SOS épinglés en cours ne sont jamais sélectionnables ni effaçables.
   const sel = useEraseSelection(useMemo(() => filtered.map((a) => a.id), [filtered]));
   const marking = useActions();
-  const { erased, onErased, page } = useErased(data.reload);
+  const { onErased, page } = useErased(data.reload);
   const eraseChild = child ? children.find((c) => c.id === child) ?? null : children.length === 1 ? children[0] : null;
+  const childNames = useMemo(() => new Map(children.map((c) => [c.id, c.display_name])), [children]);
+
+  // Groupement par jour (Aujourd'hui, Hier, ou date complète).
+  const todayKey = dayKey(0);
+  const yesterdayKey = dayKey(1);
+  const groups = useMemo(() => {
+    const out: { key: string; label: string; items: ParentAlert[] }[] = [];
+    const byKey = new Map<string, ParentAlert[]>();
+    for (const a of more.visible) {
+      const k = localDayKey(a.last_occurred_at);
+      let list = byKey.get(k);
+      if (!list) {
+        list = [];
+        byKey.set(k, list);
+        const label = k === todayKey
+          ? t("views.alerts.dayToday")
+          : k === yesterdayKey
+            ? t("views.alerts.dayYesterday")
+            : fmt.dayFull(k);
+        out.push({ key: k, label, items: list });
+      }
+      list.push(a);
+    }
+    return out;
+  }, [more.visible, todayKey, yesterdayKey, t, fmt]);
+
+  // Appui long sur une alerte : active le mode sélection et coche cette alerte (A10 / A4).
+  const pressTimer = useRef<number | null>(null);
+  const startLongPress = (id: string) => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = window.setTimeout(() => {
+      pressTimer.current = null;
+      setSelecting(true);
+      sel.toggle(id);
+    }, 520);
+  };
+  const cancelLongPress = () => {
+    if (pressTimer.current) { window.clearTimeout(pressTimer.current); pressTimer.current = null; }
+  };
 
   if (data.loading) return <ViewSkeleton compact />;
   const isFiltered = status !== "all" || type !== "" || child !== "";
 
-  return (
-    <div className="stack" style={{ gap: 20 }}>
-      {data.error && <p className="msg error">{data.error}</p>}
-      <section className="card" aria-labelledby="alerts-title" {...page}>
-        <div className="card-head">
-          <div>
-            <h2 id="alerts-title">{t("views.alerts.title")}</h2>
-            <p className="card-sub">{t("views.alerts.sub")}</p>
+  const renderAlert = (a: ParentAlert, pinned = false) => {
+    const Icon = ICONS[a.type];
+    const read = isRead(a);
+    const push = alertPushLabel(a);
+    const childName = children.length > 1 && a.child_id ? childNames.get(a.child_id) : null;
+    const isCritical = a.severity === "critical" || pinned;
+    const openClass = pinned
+      ? "btn-danger solid alert-open-btn"
+      : !read
+        ? "soft alert-open-btn"
+        : "ghost alert-open-btn";
+    return (
+      <li key={a.id}
+        className={`alert-item${read ? " is-read" : " unread"}${isCritical ? " is-critical" : ""}${pinned ? " alert-pinned" : ""}`}
+        onPointerDown={pinned ? undefined : () => startLongPress(a.id)}
+        onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress}>
+        {selecting && !pinned && (
+          <RowCheck sel={sel} id={a.id} label={`${t(`enums.alertType.${a.type}`)} — ${fmtDateTime(a.occurred_at)}`} />
+        )}
+        <span className={`tile-ic alert-ic ${toneOf(a)}`} aria-hidden="true"><Icon {...ic} size={18} /></span>
+        <div className="alert-body">
+          <div className="alert-head">
+            <span className="alert-head-left">
+              {!read && <span className="unread-dot" aria-label={t("views.alerts.unread")} title={t("views.alerts.unread")} />}
+              <span className="alert-type">{t(`enums.alertType.${a.type}`)}</span>
+              {a.severity === "critical" && <span className="badge danger">{t("views.alerts.severity.critical")}</span>}
+              {a.repeat_count > 1 && <span className="badge">{t("views.alerts.repeated", { count: a.repeat_count })}</span>}
+              {childName && <span className="badge alert-child-pill">{childName}</span>}
+            </span>
+            <time className="alert-time" dateTime={a.occurred_at} title={fmtDateTime(a.occurred_at)}>
+              {fmtAgo(a.last_occurred_at)}
+            </time>
           </div>
-          <button type="button" className="ghost" disabled={data.unread === 0} aria-busy={marking.busy("all")}
-            onClick={() => marking.run("all", data.markAllRead)}>
-            <CheckCheck {...ic} size={18} />{t("views.alerts.markAllRead")}
+          <p className="alert-text">{alertText(a, children)}</p>
+          {push && <p className="alert-meta"><span>{push}</span></p>}
+        </div>
+        <div className="alert-actions">
+          <button type="button" className={openClass}
+            onClick={() => { if (!read) void data.markRead(a); onNavigate(alertView(a.type), a.child_id); }}>
+            <span>{t("views.alerts.open")}</span>
+            <ArrowRight {...icSm} className="flip-rtl" />
           </button>
+          {!read && (
+            <button type="button" className="link alert-read-btn" aria-busy={marking.busy(a.id)}
+              onClick={() => marking.run(a.id, () => data.markRead(a))}>
+              <Check {...icSm} />
+              <span>{t("views.alerts.markRead")}</span>
+            </button>
+          )}
+          <ActionError text={marking.errorOf(a.id)} />
+        </div>
+      </li>
+    );
+  };
+
+  return (
+    <div className="stack" style={{ gap: 16 }}>
+      {data.error && <p className="msg error">{data.error}</p>}
+      <section className="card alerts-card" aria-labelledby="alerts-title" {...page}>
+        {/* En-tête : titre + direct + pastille non lues + menu « Plus » aligné à droite (PC et mobile). */}
+        <EraseBar compact kind="alerts" familyId={familyId} child={eraseChild} sel={sel}
+          onErased={onErased} filtered={status !== "all" || type !== ""}
+          selecting={selecting} onSelectingChange={setSelecting}
+          heading={
+            <div className="alerts-bar-title">
+              <h2 id="alerts-title" style={{ margin: 0 }}>{t("views.alerts.title")}</h2>
+              {data.live && (
+                <span className="dot-live" data-testid="alerts-live-dot"
+                  title={t("views.alerts.live")} aria-label={t("views.alerts.live")} />
+              )}
+              {data.unread > 0 && (
+                <span className="badge accent alerts-unread-pill" aria-hidden="true">{data.unread}</span>
+              )}
+            </div>
+          }
+          extraMenuItems={(close) => (
+            <button type="button" role="menuitem" className="more-menu-item"
+              disabled={data.unread === 0} aria-busy={marking.busy("all")}
+              onClick={() => { close(); marking.run("all", data.markAllRead); }}>
+              <CheckCheck {...ic} size={16} />{t("views.alerts.markAllRead")}
+            </button>
+          )} />
+
+        {/* Barre de filtres dédiée, une seule ligne propre sur PC comme sur téléphone. */}
+        <div className="alerts-toolbar">
+          <div className="seg alerts-seg" role="group" aria-label={t("views.alerts.filterStatus")}>
+            <button type="button" className={status === "all" ? "on" : ""} aria-pressed={status === "all"}
+              onClick={() => setStatus("all")}>{t("views.alerts.filterAll")}</button>
+            <button type="button" className={status === "unread" ? "on" : ""} aria-pressed={status === "unread"}
+              onClick={() => setStatus("unread")}>{t("views.alerts.filterUnread")}</button>
+          </div>
+          <select className="alerts-type-select" aria-label={t("views.alerts.filterType")} value={type}
+            onChange={(e) => setType(isAlertType(e.target.value) ? e.target.value : "")}>
+            <option value="">{t("views.alerts.filterAllTypes")}</option>
+            {ALERT_TYPES.map((k) => <option key={k} value={k}>{t(`enums.alertType.${k}`)}</option>)}
+          </select>
+          {children.length > 1 && (
+            <select className="alerts-child-select" aria-label={t("views.alerts.filterChild")} value={child}
+              onChange={(e) => setChild(e.target.value)}>
+              <option value="">{t("views.alerts.filterAllChildren")}</option>
+              {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
+            </select>
+          )}
         </div>
         <ActionError text={marking.errorOf("all")} />
 
-        <div className="row alerts-filters" style={{ gap: 14, flexWrap: "wrap" }}>
-          <label className="fld">
-            {t("views.alerts.filterStatus")}
-            <select value={status} onChange={(e) => setStatus(e.target.value === "unread" ? "unread" : "all")}>
-              <option value="all">{t("views.alerts.filterAll")}</option>
-              <option value="unread">{t("views.alerts.filterUnread")}</option>
-            </select>
-          </label>
-          <label className="fld">
-            {t("views.alerts.filterType")}
-            <select value={type} onChange={(e) => setType(isAlertType(e.target.value) ? e.target.value : "")}>
-              <option value="">{t("views.alerts.filterAllTypes")}</option>
-              {ALERT_TYPES.map((k) => <option key={k} value={k}>{t(`enums.alertType.${k}`)}</option>)}
-            </select>
-          </label>
-          {children.length > 1 && (
-            <label className="fld">
-              {t("views.alerts.filterChild")}
-              <select value={child} onChange={(e) => setChild(e.target.value)}>
-                <option value="">{t("views.alerts.filterAllChildren")}</option>
-                {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-              </select>
-            </label>
-          )}
-          {data.live && <span className="badge good alerts-live"><span className="sw" style={{ background: "currentColor" }} />{t("views.alerts.live")}</span>}
-        </div>
-
-        {(data.alerts.length > 0 || erased) && (
-          <EraseBar kind="alerts" familyId={familyId} child={eraseChild} sel={sel} onErased={onErased} filtered={status !== "all" || type !== ""} />
+        {/* SOS en cours épinglé tout en haut, impossible à effacer. */}
+        {pinnedSos.length > 0 && (
+          <div className="alerts-pinned-box" data-testid="alerts-pinned-sos" role="region" aria-label={t("views.alerts.pinnedSosTitle")}>
+            <div className="alerts-pinned-head">
+              <span className="alerts-pinned-pulse" aria-hidden="true" />
+              <p className="alerts-day-head danger" style={{ margin: 0 }}>{t("views.alerts.pinnedSosTitle")}</p>
+            </div>
+            <ul className="alert-list">{pinnedSos.map((a) => renderAlert(a, true))}</ul>
+          </div>
         )}
-        {filtered.length === 0 ? (
+
+        {filtered.length === 0 && pinnedSos.length === 0 ? (
           <EmptyState icon={BellRing}
             title={t(isFiltered ? "views.alerts.emptyFilteredTitle" : "views.alerts.emptyTitle")}
             hint={t(isFiltered ? "views.alerts.emptyFilteredHint" : "views.alerts.emptyHint")} />
         ) : (
           <>
-            <ul className="alert-list">
-              {more.visible.map((a) => {
-                const Icon = ICONS[a.type];
-                const read = isRead(a);
-                const push = alertPushLabel(a);
-                return (
-                  <li key={a.id} className={`alert-item${read ? "" : " unread"}`}>
-                    <RowCheck sel={sel} id={a.id} label={`${t(`enums.alertType.${a.type}`)} — ${fmtDateTime(a.occurred_at)}`} />
-                    <span className={`tile-ic ${TONE[a.severity]}`} aria-hidden="true"><Icon {...ic} size={18} /></span>
-                    <div className="alert-body">
-                      <p className="alert-head">
-                        <span className="alert-type">{t(`enums.alertType.${a.type}`)}</span>
-                        {!read && <span className="badge accent">{t("views.alerts.unread")}</span>}
-                        {a.severity === "critical" && <span className="badge danger">{t("views.alerts.severity.critical")}</span>}
-                        {a.repeat_count > 1 && <span className="badge">{t("views.alerts.repeated", { count: a.repeat_count })}</span>}
-                      </p>
-                      <p className="alert-text">{alertText(a, children)}</p>
-                      <p className="alert-meta">
-                        <time dateTime={a.occurred_at} title={fmtDateTime(a.occurred_at)}>{fmtAgo(a.last_occurred_at)}</time>
-                        {push && <span>{push}</span>}
-                      </p>
-                    </div>
-                    <div className="alert-actions">
-                      <button type="button" className="ghost"
-                        onClick={() => { if (!read) void data.markRead(a); onNavigate(alertView(a.type), a.child_id); }}>
-                        {t("views.alerts.open")}
-                      </button>
-                      {!read && (
-                        <button type="button" className="link" aria-busy={marking.busy(a.id)}
-                          onClick={() => marking.run(a.id, () => data.markRead(a))}>
-                          {t("views.alerts.markRead")}
-                        </button>
-                      )}
-                      <ActionError text={marking.errorOf(a.id)} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            {groups.map((g) => (
+              <div key={g.key} className="alerts-day-group" data-testid={`alerts-day-${g.key}`}>
+                <div className="alerts-day-row">
+                  <h3 className="alerts-day-head">{g.label}</h3>
+                  <span className="alerts-day-count" aria-hidden="true">{g.items.length}</span>
+                  <span className="alerts-day-rule" aria-hidden="true" />
+                </div>
+                <ul className="alert-list">{g.items.map((a) => renderAlert(a, false))}</ul>
+              </div>
+            ))}
             {more.button}
             {data.alerts.length >= ALERT_LIMIT && (
               <p className="settings-hint">{t("views.alerts.limited", { count: ALERT_LIMIT })}</p>
             )}
           </>
         )}
+
+        {/* Lot A4 : les explications passent dans « En savoir plus », tout en bas. */}
+        <Repli style={{ marginTop: 18 }} data-testid="alerts-more-info"
+          titre={<span className="row" style={{ gap: 8 }}><Info {...ic} size={18} />{t("views.alerts.moreInfoTitle")}</span>}>
+          <p style={{ margin: 0 }}>{t("views.alerts.sub")}</p>
+          <p className="muted small" style={{ margin: "8px 0 0" }}>{t("erase.keep.alerts")}</p>
+        </Repli>
       </section>
     </div>
   );

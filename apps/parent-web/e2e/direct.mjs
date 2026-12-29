@@ -345,7 +345,7 @@ try {
 
     // Règles d'accès : battement immédiat avec la relève rapide.
     let n = etat.battements.length;
-    await page.locator('.sidebar .nav-item', { hasText: "Règles d’accès" }).click();
+    await page.locator('.sidebar .nav-item', { hasText: "Règles & pauses" }).click();
     await attendre(() => etat.battements.length > n, "battement à l'entrée dans Règles d'accès");
     assert.deepEqual(etat.battements.at(-1), { enfant: LEA, rapide: true });
     await page.waitForTimeout(200);
@@ -355,7 +355,7 @@ try {
     assert.ok(etat.battements.slice(n).length >= 10 && etat.battements.slice(n).every((b) => b.rapide));
     ok("« Règles d'accès », 5 minutes sans geste : la relève rapide reste demandée, comme avant");
     n = etat.battements.length;
-    await page.locator('.sidebar .nav-item', { hasText: "Vue d’ensemble" }).click();
+    await page.locator('.sidebar .nav-item', { hasText: "Accueil" }).click();
     await avancer(page, etat, 60 * S);
     assert.deepEqual(etat.battements.slice(n), [{ enfant: LEA, rapide: true }, { enfant: LEA, rapide: true }]);
     ok("en quittant la page : aucun battement de plus, et la relève rapide reste demandée tant que le parent est actif");
@@ -471,7 +471,7 @@ try {
     const etat = serveur({ battement });
     const { context, page, erreurs, pastille } = await ouvrir(etat);
     await avancer(page, etat, 3 * MIN);
-    await page.locator('.sidebar .nav-item', { hasText: "Règles d’accès" }).click();
+    await page.locator('.sidebar .nav-item', { hasText: "Règles & pauses" }).click();
     await page.evaluate(() => { window.montrer(false); window.montrer(true); });
     await page.waitForTimeout(300);
     assert.equal(etat.battements.length, 1);
@@ -706,6 +706,7 @@ try {
   await Promise.all([{ width: 360, height: 740 }, { width: 390, height: 844 }, { width: 1280, height: 800 }].map(async (viewport) => {
     const etat = serveur({ sos: true });
     const { context, page, pastille } = await ouvrir(etat, { vue: "rules", viewport, vu: ".sos-alarm" });
+    await page.getByTestId("regles-instant").locator("> summary").click();
     const appuyer = async (nom) => {
       await avancer(page, etat, 11 * MIN);
       await attendre(async () => EN_PAUSE.test(await texte(pastille)), "en pause");
@@ -719,7 +720,7 @@ try {
       await page.mouse.down();
       await page.mouse.up();
     };
-    await appuyer("Verrouiller");
+    await appuyer("Verrouiller l’écran maintenant");
     await attendre(() => etat.commandes.length > 0, "commande envoyée");
     assert.deepEqual(etat.commandes.map((c) => c.type), ["lock_now"], `${viewport.width} px : commande du bouton touché`);
     await page.mouse.move(5, 5);
@@ -737,7 +738,7 @@ try {
     await avancer(page, etat, 30 * S);
     await attendre(async () => /La position garde son propre rythme$/.test(await texte(pastille)), "page Localisation");
     assert.doesNotMatch(await texte(pastille), /direct|chaque minute/i);
-    await page.locator(".sidebar .nav-item", { hasText: "Vue d’ensemble" }).click();
+    await page.locator(".sidebar .nav-item", { hasText: "Accueil" }).click();
     await attendre(async () => CHAQUE_MINUTE.test(await texte(pastille)), "autre page");
     assert.deepEqual(erreurs, []);
     ok("page « Localisation » : la pastille dit que la position garde son propre rythme");
@@ -767,6 +768,7 @@ try {
   await Promise.all([["rules", "Règles d'accès"], ["apps", "Applications"]].map(async ([vue, quoi]) => {
     const etat = serveur();
     const { context, page, erreurs } = await ouvrir(etat, { vue });
+    if (vue === "rules") await page.getByTestId("regles-apps").locator("> summary").click();
     const carte = page.locator(".card").filter({ has: page.getByRole("searchbox") });
     // Règles d'accès : « Nouvelles apps » est coché d'office (27/12/2026) ; l'essai porte sur toute la liste.
     if (vue === "rules") await carte.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
@@ -912,13 +914,14 @@ try {
 
   // --- 17. Les autres envois préviennent aussi le battement ----------------------------------
   {
-    // Boutons de « Règles d'accès » (pause, verrouillage, sonnerie, message) : même chemin, sendCommand.
+    // Boutons de « Règles d'accès » (pause, verrouillage, sonnerie) : même chemin, sendCommand.
     const etat = serveur();
     const { context, page, erreurs } = await ouvrir(etat, { vue: "rules" });
+    await page.getByTestId("regles-instant").locator("> summary").click();
     await avancer(page, etat, 3 * S);
     const avant = etat.battements.length;
     await page.evaluate(() => { window.partis.length = 0; });
-    await page.getByRole("button", { name: "Verrouiller", exact: true }).click();
+    await page.getByRole("button", { name: "Verrouiller l’écran maintenant", exact: true }).click();
     await attendre(() => etat.commandes.length === 1 && etat.battements.length === avant + 1, "battement et commande au moment de l'envoi");
     assert.deepEqual(etat.commandes.map((c) => c.type), ["lock_now"]);
     assert.deepEqual(await partis(page), ["battement", "commande"]);
@@ -928,11 +931,12 @@ try {
   }
   {
     const etat = serveur();
-    const { context, page, erreurs, pastille } = await ouvrir(etat);
+    const { context, page, erreurs, pastille } = await ouvrir(etat, { vue: "rules" });
+    await page.getByTestId("regles-instant").locator("> summary").click();
     await avancer(page, etat, 3 * S);
     const avant = etat.battements.length;
     await page.evaluate(() => { window.partis.length = 0; });
-    const carte = page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
+    const carte = page.locator(".family-pause-in-rules");
     await carte.getByRole("button", { name: "Mettre tout le monde en pause" }).click();
     await attendre(async () => (await partis(page)).includes("pause familiale") && etat.battements.length === avant + 1, "battement et pause familiale");
     assert.deepEqual(await partis(page), ["battement", "pause familiale"]);

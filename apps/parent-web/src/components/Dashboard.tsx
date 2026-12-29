@@ -2,7 +2,7 @@ import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef,
 import type { Session } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import {
-  Bell, Blocks, CalendarClock, Clock3, Funnel, House, Inbox, Gauge, Lock, LogOut, MapPin,
+  ArrowRight, Bell, Blocks, CalendarClock, Clock3, Funnel, HelpCircle, House, Inbox, Gauge, Lock, LogOut, MapPin,
   Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, ShieldCheck, Sun, TriangleAlert, UserRoundCheck, Users, X,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -35,6 +35,7 @@ import { pendingInvite } from "../lib/inviteLink";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
 import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
+import { HelpTooltipLayer } from "./HelpTooltipLayer";
 import { ic, Logo } from "./icons";
 import { demanderPartie } from "./settings/parties";
 import type { Child, Device, DeviceReportState, DeviceStatus, Family } from "../lib/types";
@@ -115,6 +116,7 @@ const NAV: { section: "follow" | "protect" | "exchange" | "account"; items: { ke
   ] },
 ];
 const VIEW_ICON = Object.fromEntries(NAV.flatMap((s) => s.items.map((i) => [i.key, i.icon]))) as Record<View, LucideIcon>;
+const VIEW_SECTION = Object.fromEntries(NAV.flatMap((s) => s.items.map((i) => [i.key, s.section]))) as Record<View, "follow" | "protect" | "exchange" | "account">;
 const ALL_VIEWS = NAV.flatMap((s) => s.items.map((i) => i.key));
 
 // Même seuil que le tiroir dans styles.css (dont iPhone en paysage).
@@ -158,6 +160,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const [error, setError] = useState<string | null>(null);
   const [theme, cycleTheme] = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [helpMode, setHelpMode] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -608,12 +611,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
         <nav className="nav" aria-label={t("dashboard.navLabel")}>
           {NAV.map((s) => (
-            <div className="nav-section" key={s.section}>
+            <div className="nav-section" key={s.section} data-group={s.section}>
               <p className="nav-title" id={`nav-${s.section}`}>{t(`dashboard.navSections.${s.section}`)}</p>
-              <ul className="nav-section" aria-labelledby={`nav-${s.section}`} style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              <ul className="nav-section-list" aria-labelledby={`nav-${s.section}`} style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {s.items.map(({ key, icon: Icon }) => (
                   <li key={key}>
-                    <button type="button" className="nav-item" onClick={() => go(key)}
+                    <button type="button" className="nav-item" data-help={`nav_${key}`} onClick={() => go(key)}
                       aria-current={view === key ? "page" : undefined}>
                       <Icon {...ic} className="nav-ic" />
                       <span className="nav-label">{t(`nav.${key}`)}</span>
@@ -674,8 +677,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             </button>
             {wide && <div className="header-ctl">{identity}</div>}
             <div className="header-where">
-              {/* Le nom de la page reste à l'écran, lui aussi (parent, 25/12/2026). */}
-              <h1><span key={view} className="page-name-pill"><PageIcon {...ic} /><span>{t(`dashboard.viewTitle.${view}`)}</span></span></h1>
+              {/* Lot A9 : le nom de la page reprend la couleur de son groupe (PC et mobile). */}
+              <h1><span key={view} className="page-name-pill" data-group={VIEW_SECTION[view]}><PageIcon {...ic} /><span>{t(`dashboard.viewTitle.${view}`)}</span></span></h1>
               <p className="header-date">
                 {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
                 <ConsoleVersionShort className="header-version" />{" "}
@@ -689,10 +692,17 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               {currentChild && (refreshTarget || obs.loading) && (
                 <RefreshReportButton refresh={refresh} child={currentChild.display_name} ready={refreshTarget !== null} />
               )}
-              <button type="button" className="icon-btn" title={themeTitle} aria-label={themeTitle} onClick={cycleTheme}>
+              <button type="button" className="icon-btn" title={themeTitle} aria-label={themeTitle} data-help="theme" onClick={cycleTheme}>
                 <ThemeIcon {...ic} />
               </button>
-              <button type="button" className="icon-btn bell-btn" onClick={() => go("alerts")}
+              <button type="button" className={`icon-btn help-btn${helpMode ? " active" : ""}`}
+                data-testid="help-mode-btn" data-help="help"
+                aria-pressed={helpMode}
+                title={t("buttonHelp.toggleLabel")} aria-label={t("buttonHelp.toggleLabel")}
+                onClick={() => setHelpMode((v) => !v)}>
+                <HelpCircle {...ic} />
+              </button>
+              <button type="button" className="icon-btn bell-btn" onClick={() => go("alerts")} data-help="bell"
                 aria-current={view === "alerts" ? "page" : undefined}
                 title={t("dashboard.bell.label")}
                 aria-label={alerts.unread > 0 ? t("dashboard.bell.unread", { count: alerts.unread }) : t("dashboard.bell.label")}>
@@ -745,11 +755,13 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
         )}
         {onEnableMfa && (
-          <div className="banner info" role="note" data-testid="mfa-reminder">
-            <span className="banner-ic"><ShieldCheck {...ic} /></span>
-            <div className="row between" style={{ flex: "1 1 auto", gap: 12 }}>
+          <div className="account-reminder" role="note" data-testid="mfa-reminder">
+            <ShieldCheck {...ic} size={19} />
+            <div className="row between">
               <span>{t("auth.banner.text")}</span>
-              <button type="button" className="ghost" onClick={onEnableMfa}>{t("auth.banner.action")}</button>
+              <button type="button" className="link" onClick={onEnableMfa}>
+                {t("auth.banner.action")}<ArrowRight {...ic} size={16} className="flip-rtl" />
+              </button>
             </div>
           </div>
         )}
@@ -784,9 +796,9 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : !currentChild ? (
             <div className="card"><p className="empty"><Trans k="dashboard.noChild" tags={{ b: (c) => <b>{c}</b> }} /></p></div>
           ) : view === "rules" ? (
-            <RulesView familyId={familyId!} child={currentChild} obs={obs} />
+            <RulesView familyId={familyId!} child={currentChild} children={children} obs={obs} />
           ) : view === "messages" ? (
-            <MessagesView familyId={familyId!} child={currentChild} />
+            <MessagesView familyId={familyId!} child={currentChild} obs={obs} />
           ) : view === "filter" ? (
             <FilteringView familyId={familyId!} child={currentChild} />
           ) : view === "location" ? (
@@ -800,13 +812,14 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               onChanged={() => { void loadFamilies(); void loadChildren(); }} />
           ) : obs.loading ? (
             <ViewSkeleton />
-          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} children={children} viewerId={viewerId} onNavigate={go} />
+          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} viewerId={session.user.id} onNavigate={go} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
             : view === "apps" ? <ApplicationsView obs={obs} />
             : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}
         </Suspense>
         </ViewErrorBoundary>
       </main>
+      <HelpTooltipLayer helpMode={helpMode} onExitHelpMode={() => setHelpMode(false)} />
     </div>
   );
 }

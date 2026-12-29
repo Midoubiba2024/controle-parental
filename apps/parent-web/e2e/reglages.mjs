@@ -350,7 +350,7 @@ section("1. Six parties, une seule ouverte à la fois", async () => {
     ok("une partie s'ouvre à la souris, avec Entrée ou avec Espace ; ouvrir l'une referme l'autre");
 
     await tete(page, "sos").click();
-    await page.locator('nav button:has-text("Vue d’ensemble")').click();
+    await page.locator('nav button:has-text("Accueil")').click();
     await partie(page, "sos").waitFor({ state: "detached" });
     await page.locator('nav button:has-text("Réglages")').click();
     await attendre(() => ouvertes(page), ["sos"]);
@@ -455,7 +455,7 @@ section("2. Lignes d'état, parties fermées", async () => {
 
     // La console ne démarre pas sans lire le compte : la panne arrive ensuite, page ouverte.
     serveur.st = etat();
-    await page.locator('nav button:has-text("Vue d’ensemble")').click();
+    await page.locator('nav button:has-text("Accueil")').click();
     await partie(page, "notifications").waitFor({ state: "detached" });
     [...lectures, "compte"].forEach((fn) => serveur.st.pannes.add(fn));
     await page.locator('nav button:has-text("Réglages")').click();

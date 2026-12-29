@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "check:help": "node scripts/check-button-help.mjs",
     "check:theme": "node scripts/check-theme-colors.mjs",
     "check:fonts": "node scripts/check-lazy-fonts.mjs",
     "check:devices": "node scripts/check-devices.mjs && node scripts/check-exemptions.mjs && node scripts/check-commands.mjs && node scripts/check-reports.mjs && node scripts/check-updates.mjs",

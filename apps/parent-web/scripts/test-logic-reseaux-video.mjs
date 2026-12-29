@@ -194,7 +194,7 @@ test("textes : la vue « Vidéo » est devenue « Réseaux sociaux et vidéo »"
 });
 
 /* --------------------------- Applications, jour par jour --------------------- */
-const { socialVideoKind, socialVideoDays } = await charger("src/lib/knownServices.ts", "src/lib/socialVideoApps.ts");
+const { socialVideoKind, socialVideoDays, socialVideoSummary, messagingDays } = await charger("src/lib/knownServices.ts", "src/lib/socialVideoApps.ts");
 const LEA = "c0a1b2c3-0000-4000-8000-000000000002";
 let numero = 0;
 /** Une ligne de temps d'écran fictive (table usage_daily). */
@@ -211,10 +211,35 @@ test("type d'une application : la liste passe avant ce que l'application déclar
   assert.deepEqual(socialVideoKind("com.google.android.youtube", "other"), { kind: "video", listed: true });
   // Inconnue de la liste : le type déclaré, s'il est « réseaux sociaux » ou « vidéo ».
   assert.deepEqual(socialVideoKind("com.exemple.films", "video"), { kind: "video", listed: false });
-  assert.deepEqual(socialVideoKind("com.exemple.messagerie", "social"), { kind: "social", listed: false });
-  for (const type of ["game", "audio", "productivity", "maps", "news", "image", "other", "", null]) {
+  assert.deepEqual(socialVideoKind("com.exemple.reseau", "social"), { kind: "social", listed: false });
+  // Lot A6 : SMS, WhatsApp, Telegram, Signal, Messenger, Viber, Skype sont des MESSAGERIES — jamais réseaux sociaux.
+  for (const pkg of ["com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
+    "com.whatsapp", "org.telegram.messenger", "org.thoughtcrime.securesms", "com.facebook.orca", "com.viber.voip", "com.skype.raider"]) {
+    assert.equal(socialVideoKind(pkg, "social"), null, `${pkg} ne doit jamais être compté comme réseau social`);
+  }
+  for (const type of ["game", "audio", "productivity", "maps", "news", "image", "messaging", "other", "", null]) {
     assert.equal(socialVideoKind("com.exemple.dessin", type), null, String(type));
   }
+});
+
+test("lot A5 & A6 : bilan de la période et applications de messagerie par jour", () => {
+  const usage = [
+    ligne("2026-12-26", "com.google.android.youtube", 40, 2, "17:20", { nom: "YouTube", type: "video" }),
+    ligne("2026-12-26", "com.instagram.android", 12, 3, "18:05", { nom: "Instagram", type: "social" }),
+    ligne("2026-12-26", "com.google.android.apps.messaging", 15, 6, "19:00", { nom: "Messages", type: "social" }),
+    ligne("2026-12-26", "com.whatsapp", 20, 8, "19:15", { nom: "WhatsApp", type: "social" }),
+    ligne("2026-12-25", "com.google.android.youtube", 10, 1, "10:00", { nom: "YouTube", type: "video" }),
+  ];
+  const sv = socialVideoDays(usage, "2026-12-20", "2026-12-26");
+  const bilan = socialVideoSummary(sv);
+  assert.equal(bilan.socialMs, 12 * 60_000);
+  assert.equal(bilan.videoMs, 50 * 60_000);
+  assert.deepEqual(bilan.busiestDay, { day: "2026-12-26", ms: 52 * 60_000 });
+  const msg = messagingDays(usage, "2026-12-20", "2026-12-26");
+  assert.equal(msg.length, 1);
+  assert.deepEqual(msg[0].apps.map((a) => [a.packageName, a.ms]), [
+    ["com.whatsapp", 20 * 60_000], ["com.google.android.apps.messaging", 15 * 60_000],
+  ]);
 });
 
 test("tableau par jour : seulement les réseaux sociaux et la vidéo, du jour le plus récent au plus ancien", () => {

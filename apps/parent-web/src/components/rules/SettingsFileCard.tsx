@@ -60,7 +60,7 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
   }, t("settingsFile.undone"));
 
   return (
-    <PartieRegles id="file" titre={t("settingsFile.title")} icone={Download} tone="neutral" resume={t("settingsFile.resume")}>
+    <PartieRegles id="file" groupe={t("views.rules.groups.tools")} titre={t("settingsFile.title")} icone={Download} tone="neutral" resume={t("settingsFile.resume")}>
       <p className="card-sub">{t("settingsFile.sub", { name })}</p>
       <div className="row" style={{ gap: 8 }}>
         <button type="button" aria-busy={busy === "save"} onClick={() => void run("save", () => saveSettingsFile(child), t("settingsFile.saved"))}>

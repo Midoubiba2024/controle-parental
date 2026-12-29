@@ -111,10 +111,12 @@ const YOUTUBE_KIDS = "com.google.android.apps.youtube.kids";
 const DERNIER_TIKTOK = il(35 * MIN);
 // TikTok : le téléphone ne lui donne aucun type → c'est la liste de l'application parent qui le range.
 // « Films » : inconnu de la liste, mais déclaré « vidéo » sur le téléphone. « Coloriage » : ni l'un ni l'autre.
+// « Messages » (SMS) : déclaré « social » sur Android → exclu (messagerie, Lot A6).
 const PLUS = [
   { package_name: TIKTOK, app_label: "TikTok", category: null, minutes: 65, launch_count: 9, jour: 0, last_used_at: DERNIER_TIKTOK },
   { package_name: TIKTOK, app_label: "TikTok", category: null, minutes: 20, launch_count: 2, jour: 1, last_used_at: il(26 * H) },
   { package_name: "com.exemple.films", app_label: "Films", category: "video", minutes: 25, launch_count: 1, jour: 0, last_used_at: il(4 * H) },
+  { package_name: "com.google.android.apps.messaging", app_label: "SMS du téléphone", category: "social", minutes: 15, launch_count: 6, jour: 0, last_used_at: il(2 * H) },
   { package_name: "com.exemple.coloriage", app_label: "Coloriage", category: "image", minutes: 240, launch_count: 30, jour: 0, last_used_at: il(H) },
 ].map(({ minutes, jour, ...r }, i) => ({ id: `rv-u${i}`, child_id: LEA, device_id: DEV, day: dayKey(jour), total_foreground_ms: minutes * MIN, ...r }));
 const tempsEcran = (t) => { t.usage_daily = [...t.usage_daily, ...PLUS].sort((a, b) => b.day.localeCompare(a.day)); };
@@ -441,29 +443,34 @@ const jours = (page) => carte(page).locator('[data-testid^="social-video-day-"]'
 const clesDesJours = (page) => jours(page).evaluateAll((els) => els.map((e) => e.dataset.testid.slice("social-video-day-".length)));
 const periode = (page, n) => page.getByRole("button", { name: texte(fr.views.screenTime.periodDays, { count: n }), exact: true });
 
-cas("Applications : tableau par jour — durée, ouvertures, dernière utilisation, date en entier", "apps", tempsEcran, async ({ s, page }) => {
+cas("Applications : bilan, graphique 7 jours, détail 1 ligne/appli, exclusion des SMS", "apps", tempsEcran, async ({ s, page }) => {
   await carte(page).waitFor();
   const dit = propre(await carte(page).innerText());
   verifier(dit.startsWith(A.title), "titre de la carte");
   verifier(dit.includes(propre(texte(A.sub, { count: 7 }))), "sous-titre : 7 jours, « Jamais ce qui a été regardé »");
-  // 7 jours à l'ouverture, du plus récent au plus ancien, chaque jour écrit en entier.
+  // Phrase de bilan + graphique 7 jours 2 couleurs.
+  await page.getByTestId("social-video-summary").waitFor();
+  await page.getByTestId("social-video-chart").waitFor();
+  // 7 jours actifs proposés, aujourd'hui sélectionné d'emblée.
   egal(await clesDesJours(page), Array.from({ length: 7 }, (_, i) => dayKey(i)), "sept jours, aujourd'hui d'abord");
-  const aujourdhui = page.getByTestId(`social-video-day-${dayKey(0)}`);
+  const detail = page.getByTestId("social-video-detail");
   const duJour = s.tables.usage_daily.filter((u) => u.day === dayKey(0));
   const de = (pkg) => duJour.find((u) => u.package_name === pkg);
   const NOMS = { [TIKTOK]: ["TikTok", fr.enums.appCategory.social], [YOUTUBE_KIDS]: ["YouTube Kids", fr.enums.appCategory.video],
     "com.exemple.films": ["Films", fr.enums.appCategory.video] };
   const attendus = Object.keys(NOMS).map(de).sort((a, b) => b.total_foreground_ms - a.total_foreground_ms);
-  egal(propre(await aujourdhui.locator("h3").innerText()),
+  egal(propre(await detail.locator("h3").innerText()),
     propre(`${jourDeCle(dayKey(0))} ${texte(A.dayTotal, { duration: duree(attendus.reduce((n, u) => n + u.total_foreground_ms, 0)) })}`), "jour en entier et total du jour");
-  egal((await aujourdhui.locator("thead th").allTextContents()).map(propre), [A.colApp, A.colKind, A.colTime, A.colLaunches, A.colLastUsed], "colonnes");
-  const lignes = (await aujourdhui.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((c) => c.innerText)))).map((l) => l.map(propre));
-  egal(lignes, attendus.map((u) => [...NOMS[u.package_name], duree(u.total_foreground_ms), String(u.launch_count), dateHeure(u.last_used_at)].map(propre)),
-    "lignes d'aujourd'hui, de la plus longue durée à la plus courte");
-  // TikTok n'a aucun type sur le téléphone : c'est la liste de l'application parent qui le range, comme réseau social.
-  egal(lignes.find((l) => l[0] === "TikTok"), ["TikTok", fr.enums.appCategory.social, duree(65 * MIN), "9", dateHeure(DERNIER_TIKTOK)].map(propre), "ligne de TikTok");
-  // Le coloriage, quatre heures aujourd'hui, n'est ni un réseau social ni de la vidéo : dans aucun tableau.
-  verifier(!(await jours(page).allInnerTexts()).join(" ").includes("Coloriage"), "une application d'un autre type n'est pas dans le tableau");
+  const lignes = (await detail.locator(".sv-app-row").allInnerTexts()).map(propre);
+  egal(lignes.length, attendus.length, "une ligne par application (sans Coloriage ni SMS)");
+  verifier(lignes[0].includes("TikTok") && lignes[0].includes(propre(duree(65 * MIN))), "TikTok en tête avec sa durée");
+  // Ni Coloriage ni l'application de SMS ne figurent dans « Réseaux sociaux et vidéo ».
+  const texteDetail = lignes.join(" ");
+  verifier(!texteDetail.includes("Coloriage"), "une application d'un autre type n'est pas dans la liste");
+  verifier(!texteDetail.includes("SMS du téléphone"), "l'application de SMS ne doit jamais apparaître en Réseaux sociaux");
+  // Toucher un autre jour change le détail affiché.
+  await page.getByTestId(`social-video-day-${dayKey(1)}`).click();
+  verifier(propre(await detail.locator("h3").innerText()).startsWith(jourDeCle(dayKey(1))), "détail passé à hier");
   // D'où vient le classement, et de quand date la liste.
   const revue = new Intl.DateTimeFormat("fr-FR", ENTIER).format(new Date(`${KNOWN_SERVICES_REVISED}T12:00:00`));
   verifier(dit.includes(propre(texte(A.listNote, { date: revue }))), `note sur la liste, revue le ${revue}`);
@@ -553,18 +560,12 @@ const tempsEcranCharge = (t) => {
     .sort((a, b) => b.day.localeCompare(a.day));
 };
 
-cas("Fenêtre étroite d'ordinateur (641 à 1024 px) : tableau par jour des applications — aucune valeur coupée, aucune colonne sur sa voisine", "apps", tempsEcranCharge, async ({ page }) => {
+cas("Fenêtre étroite d'ordinateur (641 à 1024 px) : réseaux sociaux et vidéo — aucun débordement", "apps", tempsEcranCharge, async ({ page }) => {
   await carte(page).waitFor();
   for (const largeur of FENETRES_ETROITES) {
     await page.setViewportSize({ width: largeur, height: 900 });
     await repos(page);
-    // Type, durée et nombre d'ouvertures : des valeurs courtes, qui se lisent d'un seul tenant.
-    egal(await cellulesAbimees(page, "social-video-apps", [1, 2, 3]), [], `tableau par jour à ${largeur} px`);
     await rienNeDepasse(page, "social-video-apps", `Applications, ${largeur} px`);
-    // Les cinq colonnes se voient d'un coup. Seule exception : juste au-dessus de 900 px, quand le menu de
-    // gauche vient de prendre sa place, le tableau défile de quelques dizaines de pixels dans son cadre.
-    const cache = await jours(page).first().locator(".tbl-wrap").evaluate((cadre) => cadre.scrollWidth - cadre.clientWidth);
-    if (largeur !== 901) verifier(cache <= 1, `à ${largeur} px, le tableau par jour défile de ${cache} px dans son cadre : une colonne est cachée`);
     await capture(page, `fenetre-applications-${largeur}`);
   }
 }, ORDINATEUR);

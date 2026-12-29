@@ -19,9 +19,43 @@
    ============================================================================= */
 
 /** Dernière relecture de la liste (affichée au parent). */
-export const KNOWN_SERVICES_REVISED = "2026-12-27";
+export const KNOWN_SERVICES_REVISED = "2026-12-28";
 
 export type ServiceKind = "social" | "video";
+
+export interface MessagingService {
+  key: string;
+  /** Nom de marque (ou libellé générique pour les SMS du téléphone). */
+  label: string;
+  /** Noms des applications Android (identifiants de paquet exacts). */
+  packages: readonly string[];
+}
+
+/**
+ * Lot A6 — Applications de MESSAGERIE connues (hors réseaux sociaux).
+ * Ce classement passe AVANT le type déclaré par Android sur le téléphone :
+ * les applications de SMS et de messagerie se déclarent souvent « social »,
+ * ce qui les faisait apparaître à tort dans « Réseaux sociaux et vidéo ».
+ */
+export const MESSAGING_SERVICES: readonly MessagingService[] = [
+  {
+    key: "sms", label: "SMS",
+    packages: [
+      "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
+      "com.android.messaging", "com.miui.mms", "com.oneplus.mms", "com.sonyericsson.conversations",
+      "com.motorola.messaging", "com.huawei.message",
+    ],
+  },
+  { key: "whatsapp", label: "WhatsApp", packages: ["com.whatsapp", "com.whatsapp.w4b"] },
+  {
+    key: "telegram", label: "Telegram",
+    packages: ["org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.plus", "org.thunderdog.challegram"],
+  },
+  { key: "signal", label: "Signal", packages: ["org.thoughtcrime.securesms"] },
+  { key: "messenger", label: "Messenger", packages: ["com.facebook.orca", "com.facebook.mlite"] },
+  { key: "viber", label: "Viber", packages: ["com.viber.voip"] },
+  { key: "skype", label: "Skype", packages: ["com.skype.raider", "com.skype.m2"] },
+];
 
 export interface SocialVideoService {
   key: string;
@@ -127,4 +161,15 @@ export function serviceOfHost(host: string): SocialVideoService | null {
 export function serviceOfPackage(packageName: string): SocialVideoService | null {
   const p = packageName.trim();
   return SOCIAL_VIDEO_SERVICES.find((s) => s.packages.includes(p)) ?? null;
+}
+
+/** Service de messagerie auquel appartient une application Android (paquet exact) ; null sinon. */
+export function messagingServiceOfPackage(packageName: string): MessagingService | null {
+  const p = packageName.trim();
+  return MESSAGING_SERVICES.find((s) => s.packages.includes(p)) ?? null;
+}
+
+/** Vrai si le paquet est une application de messagerie (SMS, WhatsApp, Telegram, Signal, Messenger…). */
+export function isMessagingPackage(packageName: string): boolean {
+  return messagingServiceOfPackage(packageName) != null;
 }

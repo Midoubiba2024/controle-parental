@@ -9,7 +9,7 @@
 // la première synchro), plus une marge pour l'inventaire initial envoyé en
 // plusieurs fois. On compare des INSTANTS (Date.parse), jamais des jours : le
 // fuseau du navigateur n'a aucun effet.
-import type { AppInventory } from "./types";
+import type { AppInventory, Device } from "./types";
 
 export const NEW_APP_BASELINE_MARGIN_MS = 15 * 60_000;
 
@@ -36,4 +36,49 @@ export function installedAfterBaseline(
   const base = baselines.get(app.device_id);
   const seen = Date.parse(app.first_seen_at);
   return base !== undefined && !Number.isNaN(seen) && seen > base + NEW_APP_BASELINE_MARGIN_MS;
+}
+
+/**
+ * Dédoublonne l'inventaire des applications d'un enfant par nom de paquet.
+ * Un enfant qui a plusieurs appareils (ou un appareil ré-appairé) possède une ligne
+ * `app_inventory` par appareil pour la même application : sans regroupement, celle-ci
+ * apparaît plusieurs fois dans la liste avec le même temps total.
+ *
+ * - Ignore les applications désinstallées (`removed_at`) et celles des appareils révoqués.
+ * - Garde UNE ligne par `package_name` : celle vue le plus récemment (`last_seen_at`),
+ *   en complétant le nom et la catégorie s'ils manquaient sur cette ligne.
+ */
+export function uniqueActiveApps<T extends Pick<
+  AppInventory,
+  "device_id" | "package_name" | "app_label" | "category" | "removed_at" | "last_seen_at"
+>>(
+  inventory: readonly T[],
+  devices: readonly Pick<Device, "id" | "revoked_at">[] = [],
+): T[] {
+  const revoked = new Set(devices.filter((d) => d.revoked_at).map((d) => d.id));
+  const byPkg = new Map<string, T>();
+  const seenMs = (a: T) => {
+    const ms = a.last_seen_at ? Date.parse(a.last_seen_at) : NaN;
+    return Number.isNaN(ms) ? -Infinity : ms;
+  };
+  for (const a of inventory) {
+    if (a.removed_at || revoked.has(a.device_id)) continue;
+    const cur = byPkg.get(a.package_name);
+    if (!cur) {
+      byPkg.set(a.package_name, a);
+      continue;
+    }
+    const aMs = seenMs(a);
+    const cMs = seenMs(cur);
+    const newer = aMs > cMs || (aMs === cMs && !cur.app_label && Boolean(a.app_label));
+    const best = newer ? a : cur;
+    const other = newer ? cur : a;
+    const label = best.app_label || other.app_label;
+    const category = best.category && best.category !== "other" ? best.category : (other.category || best.category);
+    byPkg.set(
+      a.package_name,
+      label === best.app_label && category === best.category ? best : { ...best, app_label: label, category },
+    );
+  }
+  return [...byPkg.values()];
 }

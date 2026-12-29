@@ -124,10 +124,11 @@ export function Bars({
   const labelSpace = showValues ? 22 : 4;
   const plotH = height - labelSpace;
   const max = Math.max(1, ...data.map((d) => d.value), ...(limits ?? []).map((l) => l ?? 0));
-  const gap = dense ? 4 : 14;
+  // Même écart pour l'axe et les colonnes, y compris à 200 % de zoom.
+  const gap = dense ? "min(4px, 0.6cqi)" : "min(14px, 1.6cqi)";
   const hasLimit = !!limits?.some((l) => l != null);
   const constantLimit = hasLimit && limits!.every((l) => l === limits![0]) ? limits![0] : null;
-  const pad = constantLimit != null && limitLabel ? 60 : 0;
+  const pad = constantLimit != null && limitLabel ? "min(60px, 21cqi)" : "0px";
   const aria = data.map((d) => t("views.charts.point", { label: d.label, value: fmt(d.value) }))
     .join(t("views.charts.pointSeparator"));
 
@@ -137,7 +138,7 @@ export function Bars({
     <div className="bars" role="img" aria-label={aria}>
       <div className="bars-plot" style={{ height, gap, paddingInlineStart: pad }}>
         {constantLimit != null && limitLabel && (
-          <div className="bars-limit-label" style={{ insetBlockEnd: (constantLimit / max) * plotH - 16, width: pad - 6 }}>
+          <div className="bars-limit-label" style={{ insetBlockEnd: (constantLimit / max) * plotH - 16, width: `calc(${pad} - 6px)` }}>
             {limitLabel}
           </div>
         )}

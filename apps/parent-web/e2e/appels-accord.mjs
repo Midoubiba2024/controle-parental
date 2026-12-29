@@ -232,8 +232,12 @@ try {
     for (const texte of vides) assert.equal(await c.page.getByText(texte).count(), 0, `« ${texte} » : la page vide ne dit qu'une chose`);
     ok("page vide : elle dit pourquoi, et le bouton pour demander est juste là");
     assert.match(await c.statut.innerText(), /activer ce partage sans demande, dans l’onglet « Réglages »/);
+    // Lot A8 : l'explication complète est repliée tout en bas, et s'ouvre au clic.
+    const details = c.page.getByTestId("calls-notice-details");
+    assert.equal(await details.evaluate((d) => d.open), false, "explication repliée par défaut");
+    await details.locator("summary").click();
     assert.ok(await c.page.getByText(/secours \(112, 15, 17, 18…\).*119, 3018, 3114.*jamais transmis, compté ni montré/).isVisible());
-    ok("rien n'est partagé au départ ; la page dit que les appels aux secours et d'aide ne sont jamais montrés");
+    ok("rien n'est partagé au départ ; l'explication repliée dit que les appels aux secours et d'aide ne sont jamais montrés");
     assert.equal(envoyes(etat, "calls_consent_request").length, 0);
 
     await c.bouton("Demander l’accord de Léa").click();
@@ -300,25 +304,27 @@ try {
   // --- La liste : ce que l'on voit d'un correspondant ---------------------------------------
   {
     const c = await ouvrir(serveur());
-    const vues = () => c.page.locator("table.tbl tbody tr").evaluateAll((lignes) => lignes.map((l) => [...l.cells].slice(1).map((x) => {
+    const vues = () => c.page.locator("table.tbl tbody tr").evaluateAll((lignes) => lignes.map((l) => [...l.cells].filter((td) => !td.classList.contains("col-check")).map((x) => {
       const copie = x.cloneNode(true);
       copie.querySelectorAll(".visually-hidden").forEach((cache) => cache.remove());
       return copie.textContent.replace(/\s+/g, " ").trim();
     })));
     await c.correspondant("Numéro finissant par 00 01").first().waitFor();
-    assert.deepEqual(await c.page.locator("table.tbl thead th").allInnerTexts().then((t) => t.slice(1).map((x) => x.toLowerCase())), ["correspondant", "type", "durée", "date et heure"]);
+    assert.deepEqual(await c.page.locator("table.tbl thead th:not(.col-check)").allInnerTexts().then((t) => t.map((x) => x.toLowerCase())), ["correspondant", "type", "durée", "date et heure"]);
     const lignes = await vues();
     assert.deepEqual(lignes.map(([qui]) => qui), ["•• •• 00 01", "•• •• 00 02", "•• •• 00 01", "•• •• 00 03", "•• •• 00 01", "Numéro masqué"]);
     assert.deepEqual(lignes.slice(0, 5).map(([, type, duree]) => `${type} ${duree}`), ["Entrant 4 min 12 s", "Sortant 2 min", "Manqué —", "Entrant 11 min", "Sortant 45 s"]);
     for (const [, , , quand] of lignes) assert.match(quand, /^(aujourd’hui|hier|\d{1,2} \S+( \d{4})?) à \d{2}:\d{2}$/, "le jour est toujours écrit");
     assert.doesNotMatch(await c.page.content(), /a91f|7be2|c40e/, "aucun code quand les chiffres suffisent");
-    assert.match(await c.page.getByRole("checkbox").nth(1).getAttribute("aria-label"), /^Sélectionner : Numéro finissant par 00.01 — (aujourd’hui|hier) à/);
+    await c.page.getByTestId("calls-more-menu").locator("summary").click();
+    await c.page.getByRole("menuitem", { name: "Sélectionner" }).click();
+    assert.match(await c.page.locator("table.tbl input.row-check").first().getAttribute("aria-label"), /^Sélectionner : Numéro finissant par 00.01 — (aujourd’hui|hier) à/);
     ok("la liste : 4 derniers chiffres, type, durée, date et heure ; aucun code à l'écran");
     await c.fermer();
 
     const d = await ouvrir(serveur({ journal: CORRESPONDANTS }));
     await d.correspondant("Numéro finissant par 00 01 · a91f").waitFor();
-    const seconds = await d.page.locator("table.tbl tbody tr td:nth-child(2)").evaluateAll((els) => els.map((el) => (el.querySelector("[aria-hidden]") ?? el).textContent.replace(/\s+/g, " ")));
+    const seconds = await d.page.locator("table.tbl tbody tr td.who").evaluateAll((els) => els.map((el) => (el.querySelector("[aria-hidden]") ?? el).textContent.replace(/\s+/g, " ")));
     assert.deepEqual(seconds, ["•• •• 00 01 · a91f", "•• •• 00 01 · c40e", "•• •• 00 02", "Numéro court ou spécial", "Numéro masqué"]);
     assert.ok(await d.page.getByText(/le petit repère à côté \(par exemple « a91f »\) évite de les confondre/).isVisible());
     ok("deux numéros qui finissent pareil : un petit repère les distingue, expliqué sous la liste ; numéro court ou masqué : aucun chiffre");

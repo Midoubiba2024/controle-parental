@@ -333,11 +333,12 @@ publication **suivante**. Le numéro de la console est dans **Réglages**.
   explicite, alerte au parent) tant qu'elle n'est pas nulle. À compléter par un essai sur
   un émulateur Android 8 ou 9 dans le téléphone virtuel.
 
-### Limites connues (sources lues le 25 décembre 2026)
+### Limites connues (mis à jour le 29 décembre 2026)
 
-La mise à jour automatique n'a **encore jamais abouti sur un vrai téléphone**, et la cause de
-l'échec du 12 décembre (`install_aborted`) n'est **pas établie**. La raison précise (§1) doit
-permettre de la nommer au prochain essai. Ce que l'on sait des obstacles possibles :
+Une première mise à jour automatique a abouti sur un vrai téléphone (version 471), environ vingt
+minutes après sa publication, sans action manuelle. Les essais complets avec l'ensemble des
+protections système et constructeur actives restent à confirmer ; les raisons détaillées (§1)
+permettent d'identifier chaque refus éventuel. Ce que l'on sait des obstacles possibles :
 
 - **Google Play Protect** bloque sans recours une app qui déclare l'accès aux notifications
   quand elle vient d'un navigateur, d'une messagerie ou d'un gestionnaire de fichiers

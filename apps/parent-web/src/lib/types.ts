@@ -336,6 +336,8 @@ export interface AccessRequest {
   answer?: { minutes?: number; today?: boolean; withdrawn?: boolean } | null;
   decided_by: string | null;
   decided_at: string | null;
+  /** Lot A7 (0112) : date de retrait de l'historique pour une validation d'application encore active. */
+  history_hidden_at?: string | null;
   created_at: string;
 }
 
