@@ -3,7 +3,7 @@ import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, revokeTodayBonus, saveCategoryLimits, savePolicy, saveQuota,
+  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
   saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline, uniqueActiveApps } from "../../lib/newApps";
@@ -177,8 +177,7 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
   }
 
   const effLimit = effectiveDailyLimit(policy, r.limits, r.grantsToday);
-  const globalGrantsToday = r.grantsToday.filter((g) => g.scope_package == null);
-  const bonusToday = globalGrantsToday.reduce((s, g) => s + g.bonus_minutes, 0);
+  const bonusToday = r.grantsToday.filter((g) => g.scope_package == null).reduce((s, g) => s + g.bonus_minutes, 0);
   const baseLimit = effLimit != null ? Math.max(0, effLimit - bonusToday) : null;
 
   const [grace, setGrace] = usePendingValue(policy?.grace_enabled ?? true, w.reads, (on: boolean) =>
@@ -235,17 +234,8 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
               ? t("views.rules.timeLimits.bonusTodayDetail", { base: fmtDuration(baseLimit * 60_000), minutes: bonusToday })
               : t("views.rules.timeLimits.bonusToday", { minutes: bonusToday })}
           </span>
-          <button type="button" className="ghost bonus-revoke-btn" aria-busy={w.saving("time:bonus")}
-            aria-label={t("views.rules.timeLimits.revokeBonusAria", { minutes: bonusToday })}
-            onClick={() => {
-              if (w.saving("time:bonus")) return;
-              void w.save({ spot: "time:bonus", control: "time:bonus" }, () => revokeTodayBonus(globalGrantsToday.map((g) => g.id)));
-            }}>
-            {t("views.rules.timeLimits.revokeBonus")}
-          </button>
         </div>
       )}
-      <SettingNotes w={w} spot="time:bonus" />
       {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>

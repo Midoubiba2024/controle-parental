@@ -802,8 +802,6 @@ const fr = {
         usageOfLimit: "{used} / {limit}",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         bonusTodayDetail: "Limite de base : {base} + {minutes} min de bonus accordé aujourd’hui",
-        revokeBonus: "Retirer le bonus",
-        revokeBonusAria: "Retirer les {minutes} minutes de bonus accordées aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère règle la limite de chaque jour (semaine et week-end) et celles des catégories conseillées.",
         // {usage} = « 45 min / 1 h 30 », ou la durée seule.

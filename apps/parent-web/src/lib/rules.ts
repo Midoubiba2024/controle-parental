@@ -484,13 +484,6 @@ export function isNewAppRequest(req: Pick<AccessRequest, "kind" | "payload">): b
   return req.kind === "unblock_app" && req.payload?.reason === NEW_APP_REASON;
 }
 
-/** Retire les bonus de temps globaux accordés aujourd'hui (ex. accordés par erreur). */
-export async function revokeTodayBonus(grantIds: readonly string[]): Promise<{ error: string | null }> {
-  if (grantIds.length === 0) return { error: null };
-  const { error } = await supabase.from("time_grants").delete().in("id", [...grantIds]);
-  return { error: error ? errorMessage(error) : null };
-}
-
 /** Le parent valide lui-même une nouvelle application (trace visible de l'enfant). */
 export async function validateNewApp(
   args: { familyId: string; childId: string; packageName: string },

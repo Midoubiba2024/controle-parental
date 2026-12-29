@@ -1540,6 +1540,20 @@ essai("Catégories sur une ligne, quota à côté du choix", async () => {
   });
 });
 
+essai("Bonus accordé sans retrait", async () => {
+  const grant = { id: "bonus", child_id: LEA, grant_date: new Date().toISOString().slice(0, 10), bonus_minutes: 17 };
+  await avecPage(new ServeurRegles({ tables: { time_grants: [grant] } }), async (page) => {
+    const panneau = await ouvrir(page, "time");
+    assert.match(await panneau.getByTestId("time-bonus-today").innerText(), /Limite de base.*17.min de bonus/);
+    assert.equal(await panneau.getByRole("button", { name: /Retirer.*bonus/ }).count(), 0);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (captures) await panneau.screenshot({ path: join(captures, `bonus-jour-${width}.png`) });
+    }
+    ok("Le bonus reste détaillé sans bouton de retrait");
+  });
+});
+
 // `node e2e/regles.mjs Pause` : seulement les essais dont le nom contient « Pause ».
 const choisis = essais.filter((e) => e.nom.includes(process.argv[2] ?? ""));
 const rates = [];
