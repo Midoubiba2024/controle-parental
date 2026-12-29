@@ -86,10 +86,13 @@ export default {
         const semaine = "date_trunc('week', (now() at time zone 'Europe/Paris'))::date - 7";
         const jours = `public.usage_daily where device_id = '${appareil}' and package_name = 'com.exemple.bilan'`;
         const deplaces = (await base.lignes(
-          `update public.usage_daily set day = day - 21
+          `select id from public.usage_daily
             where child_id = '${cible.enfantId}' and day between (${semaine}) and (${semaine}) + 6
-              and package_name <> 'com.exemple.bilan'
-            returning id`)).map((r) => r.id);
+              and package_name <> 'com.exemple.bilan'`)).map((r) => r.id);
+        if (deplaces.length) {
+          const ids = deplaces.map((id) => `'${id}'`).join(",");
+          await base.executer(`update public.usage_daily set day = day - 21 where id in (${ids})`);
+        }
         await base.executer(`insert into public.usage_daily (family_id, child_id, device_id, day, package_name, app_label, total_foreground_ms)
           select '${cible.familleId}', '${cible.enfantId}', '${appareil}', (${semaine}) + n, 'com.exemple.bilan', 'Jeu du bilan', n * 3600000 from generate_series(1, 3) n`);
         try {
