@@ -24,7 +24,7 @@ alter table public.device_push_tokens add column if not exists last_wake_at time
 comment on table public.device_push_tokens is
   'Lot B1 : abonnements de réveil push des appareils enfant (fcm, apns, ou webpush/UnifiedPush). Aucune donnée personnelle dans les réveils.';
 
--- Les mêmes services que push-send, dont le service public UnifiedPush ntfy.sh.
+-- Les mêmes services de push que push-send (Google FCM, Mozilla, Windows, Apple ; aucun tiers supplémentaire).
 create or replace function app.push_endpoint_allowed(p_endpoint text)
 returns boolean
 language sql immutable set search_path = ''
@@ -37,7 +37,6 @@ as $$
        or p_endpoint ~ '^https://([a-z0-9-]+\.)+push\.services\.mozilla\.com/'
        or p_endpoint ~ '^https://([a-z0-9-]+\.)+notify\.windows\.com/'
        or p_endpoint ~ '^https://([a-z0-9-]+\.)+push\.apple\.com/'
-       or p_endpoint ~ '^https://ntfy\.sh/'
      );
 $$;
 revoke execute on function app.push_endpoint_allowed(text) from public, anon, authenticated;

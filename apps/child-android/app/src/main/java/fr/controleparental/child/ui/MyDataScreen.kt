@@ -858,6 +858,7 @@ fun MyDataScreen(
             versionCode = BuildConfig.VERSION_CODE,
             buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
             reinforcedStatus = enforcer.status(rules?.policy?.lockSystemSettings == true),
+            wakeStatus = DeviceWakeClient.status(context),
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile), calls),
     )

@@ -31,18 +31,14 @@ select t.act(:'AL', true); set role authenticated;
 select public.pairing_complete(:'code_l', '{"platform":"android","model":"Téléphone de Léa"}'::jsonb) ->> 'device_id' as dl \gset
 reset role;
 
--- A — Enregistrement Web Push par l'appareil enfant appairé (rejet d'URL non autorisée)
-select t.ok(app.push_endpoint_allowed('https://ntfy.sh/reveil-fictif-lot-b1'),
-  '56 A le service public UnifiedPush ntfy.sh est accepté');
+-- A — Enregistrement Web Push par l'appareil enfant appairé (rejet d'URL non autorisée, y compris ntfy.sh)
+select t.ok(not app.push_endpoint_allowed('https://ntfy.sh/reveil-fictif-lot-b1'),
+  '56 A aucun tiers supplémentaire : ntfy.sh est refusé');
 select t.act(:'AL', true); set role authenticated;
 select t.err($$select public.device_push_register('$$ || :'dl' || $$', 'https://evil.example/push', 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', 'AAAAAAAAAAAAAAAAAAAAAA')$$,
   'invalid_push_endpoint', '56 A URL push hors liste blanche refusée');
-select t.ok((public.device_push_register(
-  :'dl',
-  'https://ntfy.sh/reveil-fictif-lot-b1',
-  'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
-  'AAAAAAAAAAAAAAAAAAAAAA'
-) ->> 'ok')::boolean = true, '56 A enregistrement UnifiedPush ntfy.sh accepté par device_push_register');
+select t.err($$select public.device_push_register('$$ || :'dl' || $$', 'https://ntfy.sh/reveil-fictif-lot-b1', 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U', 'AAAAAAAAAAAAAAAAAAAAAA')$$,
+  'invalid_push_endpoint', '56 A ntfy.sh refusé par device_push_register');
 
 select public.device_push_register(
   :'dl',

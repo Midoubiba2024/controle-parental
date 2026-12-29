@@ -246,11 +246,13 @@ dependencies {
     // LOT 16 — activité d'accueil des tests Compose (variante debug seulement, jamais en release).
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
-    // Lot B1 — connecteur UnifiedPush officiel : enregistrement, clés RFC 8291 et déchiffrement.
+    // Lot B1 — connecteur UnifiedPush officiel + distributeur FCM embarqué (services Google Play,
+    // sans compte Firebase ni nouvelle clé : notre serveur signe déjà en VAPID).
     implementation("org.unifiedpush.android:connector:3.0.10") {
         // Une seule variante de Tink dans l'APK, partagée avec security-crypto.
         exclude(group = "com.google.crypto.tink", module = "tink")
     }
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.0.0")
     implementation("com.google.crypto.tink:tink-android:1.17.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

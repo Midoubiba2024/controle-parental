@@ -6,6 +6,7 @@ import android.content.Intent
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.LocationCoordinator
+import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.update.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,8 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 LocationCoordinator(appContext).registerGeofencesAfterBoot()
+                // Lot B1 — ré-enregistrement du réveil instantané au redémarrage et après mise à jour.
+                runCatching { DeviceWakeClient.register(appContext) }
             } finally {
                 pending.finish()
             }

@@ -215,6 +215,8 @@ class SupervisionService : Service() {
             // relance) par la boucle ; la tâche horaire reste en filet de secours.
             requestReport(applicationContext, ReportTrigger.Reason.START)
             MetricsWorker.schedule(this)
+            // Lot B1 — enregistrement du réveil instantané au démarrage du service.
+            scope.launch(Dispatchers.IO) { runCatching { fr.controleparental.child.sync.DeviceWakeClient.register(applicationContext) } }
             scope.launch { loop() }
         } else if (origin == FgsPolicy.Origin.APP) {
             // L'enfant rouvre l'appli : relevé si le dernier a plus de 2 min (#40).
@@ -769,10 +771,17 @@ class SupervisionService : Service() {
         }
 
         private val wakePending = java.util.concurrent.atomic.AtomicBoolean(false)
+        internal var wakeEnrollmentCheck: (Context) -> Boolean = { SupervisionStore(it).isEnrolled }
+
+        internal fun isWakePendingForTest(): Boolean = wakePending.get()
+        internal fun resetWakePendingForTest() {
+            wakePending.set(false)
+            wakeEnrollmentCheck = { SupervisionStore(it).isEnrolled }
+        }
 
         /** Lot B1 — Réveil silencieux (Web Push) : déclenche une relève immédiate des commandes et règles. */
         fun wakeNow(context: Context) {
-            if (SupervisionStore.current.value == null) return
+            if (!wakeEnrollmentCheck(context)) return
             wakePending.set(true)
             if (!foregroundActive) {
                 runCatching { start(context, FgsPolicy.Origin.APP) }

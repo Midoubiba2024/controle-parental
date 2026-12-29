@@ -1,7 +1,7 @@
 package fr.controleparental.child.sync
 
 import android.content.Context
-import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
@@ -19,23 +19,34 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 /**
- * Lot B1 — Réveil par UnifiedPush. Le connecteur officiel choisit le distributeur,
- * génère les clés RFC 8291 et déchiffre le signal ; l'application n'en lit pas le contenu.
+ * Lot B1 — Réveil silencieux par UnifiedPush avec distributeur FCM embarqué
+ * (`embedded-fcm-distributor`, services Google Play, sans compte Firebase ni
+ * nouvelle clé). Le connecteur officiel gère les clés RFC 8291 et le
+ * déchiffrement ; l'application n'en lit pas le contenu et force simplement
+ * une relève immédiate.
  */
 class DeviceWakeService : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
-        if (!SupervisionStore(this).isEnrolled) return
         SupervisionService.wakeNow(this)
     }
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
-        val keys = endpoint.pubKeySet ?: return
+        val keys = endpoint.pubKeySet
+        if (keys == null) {
+            DeviceWakeClient.recordFailure(this, DeviceWakeClient.UnavailableReason.INTERNAL_ERROR)
+            return
+        }
         scope.launch {
-            DeviceWakeClient.registerEndpoint(this@DeviceWakeService, endpoint.url, keys.pubKey, keys.auth)
+            val ok = DeviceWakeClient.registerEndpoint(this@DeviceWakeService, endpoint.url, keys.pubKey, keys.auth)
+            if (!ok) {
+                DeviceWakeClient.recordFailure(this@DeviceWakeService, DeviceWakeClient.UnavailableReason.NETWORK)
+            }
         }
     }
 
-    override fun onRegistrationFailed(reason: FailedReason, instance: String) = Unit
+    override fun onRegistrationFailed(reason: FailedReason, instance: String) {
+        DeviceWakeClient.recordFailure(this, DeviceWakeClient.mapFailedReason(reason))
+    }
 
     override fun onUnregistered(instance: String) {
         scope.launch { DeviceWakeClient.unregister(this@DeviceWakeService, notifyDistributor = false) }
@@ -49,34 +60,127 @@ class DeviceWakeService : PushService() {
 object DeviceWakeClient {
     private const val PREFS = "device_wake_push"
     private const val KEY_REGISTERED_ENDPOINT = "registered_endpoint"
+    private const val KEY_STATE = "wake_state"
+    private const val KEY_REASON = "wake_reason"
+    private const val GMS_PACKAGE = "com.google.android.gms"
 
-    /** Demande la clé VAPID au serveur, puis l'enregistrement au distributeur choisi par l'utilisateur. */
+    enum class UnavailableReason(val code: String) {
+        SERVER_NOT_READY("server_not_ready"),
+        NO_GOOGLE_PLAY_SERVICES("no_google_play_services"),
+        NO_DISTRIBUTOR("no_distributor"),
+        NETWORK("network"),
+        VAPID_REQUIRED("vapid_required"),
+        ACTION_REQUIRED("action_required"),
+        INTERNAL_ERROR("internal_error");
+
+        companion object {
+            fun fromCode(v: String?): UnavailableReason =
+                entries.firstOrNull { it.code == v } ?: INTERNAL_ERROR
+        }
+    }
+
+    sealed interface WakeStatus {
+        data object Active : WakeStatus
+        data object Pending : WakeStatus
+        data class Unavailable(val reason: UnavailableReason) : WakeStatus
+    }
+
+    /** État courant du réveil instantané, affiché dans « Appareil ». Le relevé normal reste toujours en secours. */
+    fun status(context: Context): WakeStatus {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return when (prefs.getString(KEY_STATE, null)) {
+            "active" -> if (!prefs.getString(KEY_REGISTERED_ENDPOINT, null).isNullOrBlank()) WakeStatus.Active else WakeStatus.Pending
+            "unavailable" -> WakeStatus.Unavailable(UnavailableReason.fromCode(prefs.getString(KEY_REASON, null)))
+            else -> WakeStatus.Pending
+        }
+    }
+
+    fun mapFailedReason(reason: FailedReason): UnavailableReason = when (reason) {
+        FailedReason.NETWORK -> UnavailableReason.NETWORK
+        FailedReason.VAPID_REQUIRED -> UnavailableReason.VAPID_REQUIRED
+        FailedReason.ACTION_REQUIRED -> UnavailableReason.ACTION_REQUIRED
+        FailedReason.INTERNAL_ERROR -> UnavailableReason.INTERNAL_ERROR
+    }
+
+    fun recordFailure(context: Context, reason: UnavailableReason) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_STATE, "unavailable")
+            .putString(KEY_REASON, reason.code)
+            .remove(KEY_REGISTERED_ENDPOINT)
+            .apply()
+    }
+
+    internal fun recordActive(context: Context, endpoint: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_STATE, "active")
+            .putString(KEY_REGISTERED_ENDPOINT, endpoint)
+            .remove(KEY_REASON)
+            .apply()
+    }
+
+    private fun hasGooglePlayServices(context: Context): Boolean = runCatching {
+        val info = context.packageManager.getApplicationInfo(GMS_PACKAGE, 0)
+        info.enabled
+    }.getOrDefault(false)
+
+    /**
+     * Demande la clé publique VAPID au serveur puis enregistre le téléphone auprès du
+     * distributeur FCM embarqué (ou du distributeur déjà reconnu). Fonctionne depuis
+     * l'application, après appairage, au démarrage du service et après une mise à jour.
+     */
     suspend fun register(context: Context): Boolean {
-        val store = runCatching { SupervisionStore(context) }.getOrNull() ?: return false
+        val app = context.applicationContext ?: context
+        val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return false
         val e = store.load() ?: return false
         val client = SupabaseClient(store, Http.syncClient)
         val result = client.rpc("device_push_vapid_key", JSONObject().put("p_device_id", e.deviceId))
-        val body = (result as? SupabaseClient.GetResult.Ok)?.body ?: return false
-        val json = runCatching { JSONObject(body) }.getOrNull() ?: return false
-        if (!json.optBoolean("ready")) return false
-        val vapid = json.optString("vapid_public_key").takeIf { it.isNotBlank() } ?: return false
+        val body = (result as? SupabaseClient.GetResult.Ok)?.body
+        if (body == null) {
+            if (status(app) !is WakeStatus.Active) recordFailure(app, UnavailableReason.NETWORK)
+            return false
+        }
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        val vapid = json?.takeIf { it.optBoolean("ready") }
+            ?.optString("vapid_public_key")
+            ?.takeIf { it.isNotBlank() }
+        if (vapid == null) {
+            recordFailure(app, UnavailableReason.SERVER_NOT_READY)
+            return false
+        }
 
-        return withContext(Dispatchers.Main) {
-            val activity = context.findActivity()
-            if (activity == null) {
-                if (UnifiedPush.getAckDistributor(context) == null) return@withContext false
-                runCatching { UnifiedPush.register(context, vapid = vapid) }.isSuccess
-            } else {
-                UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { success ->
-                    if (success) runCatching { UnifiedPush.register(activity, vapid = vapid) }
-                }
-                true
+        return registerWithVapid(app, vapid)
+    }
+
+    internal suspend fun registerWithVapid(app: Context, vapid: String): Boolean {
+        return withContext(Dispatchers.Main.immediate) {
+            val existing = UnifiedPush.getAckDistributor(app) ?: UnifiedPush.getSavedDistributor(app)
+            val distributors = runCatching { UnifiedPush.getDistributors(app) }.getOrDefault(emptyList())
+            val embeddedAvailable = app.packageName in distributors && hasGooglePlayServices(app)
+            val chosen = when {
+                existing != null && existing in distributors -> existing
+                embeddedAvailable -> app.packageName
+                distributors.any { it != app.packageName } -> distributors.first { it != app.packageName }
+                else -> null
             }
+            if (chosen == null) {
+                recordFailure(
+                    app,
+                    if (!hasGooglePlayServices(app)) UnavailableReason.NO_GOOGLE_PLAY_SERVICES else UnavailableReason.NO_DISTRIBUTOR,
+                )
+                return@withContext false
+            }
+            runCatching {
+                UnifiedPush.saveDistributor(app, chosen)
+                UnifiedPush.register(app, vapid = vapid)
+            }.onFailure {
+                recordFailure(app, UnavailableReason.INTERNAL_ERROR)
+            }.isSuccess
         }
     }
 
     suspend fun registerEndpoint(context: Context, endpoint: String, p256dh: String, auth: String): Boolean {
-        val store = runCatching { SupervisionStore(context) }.getOrNull() ?: return false
+        val app = context.applicationContext ?: context
+        val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return false
         val e = store.load() ?: return false
         val client = SupabaseClient(store, Http.syncClient)
         val args = JSONObject()
@@ -86,16 +190,16 @@ object DeviceWakeClient {
             .put("p_auth", auth)
         val ok = client.rpc("device_push_register", args) is SupabaseClient.GetResult.Ok
         if (ok) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY_REGISTERED_ENDPOINT, endpoint).apply()
+            recordActive(app, endpoint)
         }
         return ok
     }
 
     suspend fun unregister(context: Context, notifyDistributor: Boolean = true) {
-        if (notifyDistributor) runCatching { UnifiedPush.unregister(context) }
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val store = runCatching { SupervisionStore(context) }.getOrNull()
+        val app = context.applicationContext ?: context
+        if (notifyDistributor) runCatching { UnifiedPush.unregister(app) }
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val store = runCatching { SupervisionStore(app) }.getOrNull()
         val e = store?.load()
         if (store != null && e != null) {
             runCatching {
@@ -107,10 +211,4 @@ object DeviceWakeClient {
         }
         prefs.edit().clear().apply()
     }
-}
-
-private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
-    is android.app.Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

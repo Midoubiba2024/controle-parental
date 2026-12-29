@@ -700,6 +700,15 @@
         <item quantity="other">Masquer les %1$d réglages déjà activés</item>
     </plurals>
     <string name="settings_phone_title">Mon téléphone</string>
+    <string name="settings_wake_label">Réveil instantané</string>
+    <string name="settings_wake_active">Actif</string>
+    <string name="settings_wake_pending">En cours…</string>
+    <string name="settings_wake_unavailable">Indisponible</string>
+    <string name="settings_wake_reason_server">Le serveur n\'est pas encore prêt pour le réveil. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_gms">Services Google Play absents ou désactivés. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_distributor">Aucun service de réveil disponible. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_network">Réseau indisponible pour activer le réveil. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_internal">Impossible d\'activer le réveil sur cet appareil. Le relevé normal reste actif en secours.</string>
     <string name="settings_version">Version</string>
     <string name="settings_display_title">Affichage</string>
     <string name="settings_text_size">Taille du texte</string>

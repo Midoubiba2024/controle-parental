@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.AllGoodCard
 import fr.controleparental.child.ui.components.BlockGap
@@ -159,6 +160,37 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
                 Pill(
                     stringResource(if (reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
                     if (reinforced) PillStyle.TEAL else PillStyle.SUCCESS,
+                )
+            }
+            SectionDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.settings_wake_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                val (wakeTextRes, wakeStyle) = when (settings.wakeStatus) {
+                    DeviceWakeClient.WakeStatus.Active -> R.string.settings_wake_active to PillStyle.SUCCESS
+                    DeviceWakeClient.WakeStatus.Pending -> R.string.settings_wake_pending to PillStyle.TEAL
+                    is DeviceWakeClient.WakeStatus.Unavailable -> R.string.settings_wake_unavailable to PillStyle.WARNING
+                }
+                Pill(stringResource(wakeTextRes), wakeStyle)
+            }
+            if (settings.wakeStatus is DeviceWakeClient.WakeStatus.Unavailable) {
+                val reasonRes = when (settings.wakeStatus.reason) {
+                    DeviceWakeClient.UnavailableReason.SERVER_NOT_READY -> R.string.settings_wake_reason_server
+                    DeviceWakeClient.UnavailableReason.NO_GOOGLE_PLAY_SERVICES -> R.string.settings_wake_reason_gms
+                    DeviceWakeClient.UnavailableReason.NO_DISTRIBUTOR -> R.string.settings_wake_reason_distributor
+                    DeviceWakeClient.UnavailableReason.NETWORK -> R.string.settings_wake_reason_network
+                    DeviceWakeClient.UnavailableReason.VAPID_REQUIRED,
+                    DeviceWakeClient.UnavailableReason.ACTION_REQUIRED,
+                    DeviceWakeClient.UnavailableReason.INTERNAL_ERROR -> R.string.settings_wake_reason_internal
+                }
+                Text(
+                    stringResource(reasonRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.inkSecondary,
                 )
             }
             SectionDivider()
