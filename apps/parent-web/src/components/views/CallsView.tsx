@@ -1,8 +1,10 @@
+import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
+import { periodRange, type Period } from "../../lib/periods";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage, labelMap, t, Trans, useI18n } from "../../i18n";
 import type { ObservationData } from "../../lib/observation";
 import { describeCallers, type CallerShown } from "../../lib/callNumbers";
-import { dayKey, fmtCallDuration, fmtDatedTime, fmtDuration, localDayKey, shiftDay } from "../../lib/format";
+import { dayKey, fmtCallDuration, fmtDatedTime, fmtDuration, localDayKey } from "../../lib/format";
 import { supabase } from "../../lib/supabase";
 import { Info, Moon, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, ShieldAlert, Timer, Users } from "lucide-react";
 import { Tile, EmptyState } from "../Ui";
@@ -14,9 +16,6 @@ import { EraseBar, RowCheck } from "../EraseBar";
 import { Repli } from "../settings/PartieReglages";
 import { useEraseSelection } from "../../lib/historyErase";
 import { useErased } from "../../lib/pageActions";
-
-type CallsPeriod = "all" | "today" | "yesterday" | "days7" | "month" | "sinceMonth";
-const CALLS_PERIODS: readonly CallsPeriod[] = ["all", "today", "yesterday", "days7", "month", "sinceMonth"];
 
 const DIR_LABEL: Readonly<Record<CommDirection, string>> = labelMap(
   ["incoming", "outgoing", "missed", "rejected", "blocked"] as const,
@@ -44,7 +43,7 @@ function isNightCall(iso: string): boolean {
 
 export function CallsView({ obs, familyId, child }: { obs: ObservationData; familyId: string; child: Child }) {
   const { t } = useI18n();
-  const [period, setPeriod] = useState<CallsPeriod>("all");
+  const [period, setPeriod] = useState<Period | "all">("today");
   const [selecting, setSelecting] = useState(false);
   const consent = useCallConsent(child, obs.fetchedAt);
 
@@ -102,13 +101,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
   const today = dayKey(0);
   const filtered = useMemo(() => {
     if (period === "all") return comms;
-    const yesterday = shiftDay(today, -1);
-    const from = period === "today" ? today
-      : period === "yesterday" ? yesterday
-        : period === "days7" ? shiftDay(today, -6)
-          : period === "month" ? `${today.slice(0, 8)}01`
-            : shiftDay(today, -29);
-    const to = period === "yesterday" ? yesterday : today;
+    const { from, to } = periodRange(period, today);
     return comms.filter((c) => {
       const d = localDayKey(c.occurred_at);
       return d >= from && d <= to;
@@ -204,12 +197,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
         !explained && <div className="card">{emptyState}</div>
       ) : (
         <>
-          <div className="seg screen-periods" role="group" aria-label={t("views.calls.periodLabel")}>
-            {CALLS_PERIODS.map((p) => (
-              <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
-                onClick={() => setPeriod(p)}>{t(`views.calls.periods.${p}`)}</button>
-            ))}
-          </div>
+          <PeriodPicker value={period} options={WITH_ALL} onChange={setPeriod} />
 
           <div className="grid cols-4">
             <Tile label={t("views.calls.tiles.incoming")} value={counts.in} icon={PhoneIncoming} tone="sage" />

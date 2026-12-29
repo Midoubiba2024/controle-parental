@@ -1,3 +1,5 @@
+import { PeriodPicker } from "../PeriodPicker";
+import { periodRange, type Period, PERIODS } from "../../lib/periods";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowRight, Battery, BatteryCharging, Check, ChevronRight, Clock3, Database, EyeOff, Globe, LayoutGrid, ShieldCheck,
@@ -198,9 +200,6 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   );
 }
 
-type OverviewPeriod = 1 | 7 | 30;
-const OVERVIEW_PERIODS: readonly OverviewPeriod[] = [1, 7, 30];
-
 /**
  * Accueil : réseaux sociaux & vidéo (depuis le temps d'écran) + sites internet
  * (chargés à la demande avec trace au journal), classés du plus utilisé au moins utilisé.
@@ -212,14 +211,13 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
   onNavigate: (view: View) => void;
 }) {
   const { t } = useI18n();
-  const [period, setPeriod] = useState<OverviewPeriod>(7);
+  const [period, setPeriod] = useState<Period>("today");
   const [showSites, setShowSites] = useState(false);
   const [siteEvents, setSiteEvents] = useState<Pick<DomainEvent, "domain" | "action" | "occurred_at">[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
   const [sitesErr, setSitesErr] = useState<string | null>(null);
 
-  const to = obs.anchorDay;
-  const from = shiftDay(to, -(period - 1));
+  const { from, to } = periodRange(period, obs.anchorDay);
 
   // Réseaux sociaux & vidéo cumulés sur la période choisie, triés du plus utilisé au moins utilisé.
   const socialApps = useMemo(() => {
@@ -257,6 +255,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
       .select("domain,action,occurred_at")
       .eq("child_id", child.id)
       .gte("occurred_at", sinceIso)
+      .lt("occurred_at", new Date(`${shiftDay(to, 1)}T00:00:00`).toISOString())
       .order("occurred_at", { ascending: false })
       .limit(2000)
       .then(({ data, error }) => {
@@ -266,7 +265,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
         setSiteEvents((data ?? []) as Pick<DomainEvent, "domain" | "action" | "occurred_at">[]);
       });
     return () => { active = false; };
-  }, [showSites, child.id, from]);
+  }, [showSites, child.id, from, to]);
 
   const topSites = useMemo(() => {
     const acc = new Map<string, { site: string; label: string; count: number; blocked: number; isSocial: boolean }>();
@@ -286,11 +285,6 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
   }, [siteEvents]);
   const siteMax = Math.max(1, ...topSites.map((s) => s.count));
 
-  const periodLabel = (p: OverviewPeriod) =>
-    p === 1 ? t("views.overview.socialWeb.periodToday")
-      : p === 7 ? t("views.overview.socialWeb.period7d")
-        : t("views.overview.socialWeb.period30d");
-
   const openSites = () => {
     if (viewerId) reportSensitiveView("filter", child.id, viewerId);
     setShowSites(true);
@@ -300,12 +294,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
     <section className="card stack-card" aria-labelledby="ov-social-web" data-testid="overview-social-web">
       <CardHead id="ov-social-web" title={t("views.overview.socialWeb.title")} sub={t("views.overview.socialWeb.subtitle")}
         action={
-          <div className="seg ov-sw-period" role="group" aria-label={t("views.overview.socialWeb.periodLabel")}>
-            {OVERVIEW_PERIODS.map((p) => (
-              <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
-                onClick={() => setPeriod(p)}>{periodLabel(p)}</button>
-            ))}
-          </div>
+          <PeriodPicker value={period} options={PERIODS} onChange={setPeriod} />
         } />
 
       <div className="ov-sw-block">

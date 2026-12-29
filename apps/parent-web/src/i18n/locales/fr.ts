@@ -3386,9 +3386,10 @@ const fr = {
       periods: {
         today: "Aujourd’hui",
         yesterday: "Hier",
-        month: "Mois en cours",
-        sinceMonth: "Depuis 1 mois",
-        custom: "Personnalisé",
+        label: "Période",
+        month: "Ce mois-ci",
+        all: "Tout",
+        custom: "De… à…",
         from: "Du",
         to: "Au",
         customRange: "du {from} au {to}",
@@ -3421,6 +3422,8 @@ const fr = {
       // {count} = nombre d'applications listées ; <muted>…</muted> = partie atténuée.
       listTitle: "Applications <muted>({count})</muted>",
       // Sous-titre de la liste : période du temps affiché.
+      totals: "Total par application",
+      day: "{day} · {duration}",
       listPeriod: { one: "Temps d’usage sur {count} jour", other: "Temps d’usage sur {count} jours" },
       searchPlaceholder: "Rechercher une application…",
       // Ligne de méta d'une app système : {category} = catégorie de l'app.
@@ -3437,7 +3440,7 @@ const fr = {
       },
       // Observation n° 14 & Lot A5 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
       socialVideo: {
-        title: "Réseaux sociaux et vidéo, jour par jour",
+        title: "Réseaux sociaux et vidéo",
         // {count} = nombre de jours de la période choisie en haut de la page
         sub: {
           one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
@@ -3446,7 +3449,7 @@ const fr = {
         empty: "Aucune application de réseaux sociaux ou de vidéo utilisée sur la période",
         // Phrase de bilan (A5)
         summaryWeek: "Cette semaine : {social} de réseaux sociaux, {video} de vidéo.",
-        summaryPeriod: "Sur les {count} derniers jours : {social} de réseaux sociaux, {video} de vidéo.",
+        summaryPeriod: "Sur la période : {social} de réseaux sociaux, {video} de vidéo.",
         summaryBusiest: "Jour le plus chargé : {day} ({duration}).",
         zeroMinutes: "0 min",
         lessThanMinute: "moins d’une minute",

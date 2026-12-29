@@ -2842,3 +2842,16 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface));
 }
 .alerts-card .alert-actions button { min-height: 44px; }
+
+.seg.screen-periods button { min-height: 44px; }
+
+.app-days, .sv-chart-wrap .sv-bars {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 56px), 1fr));
+  max-height: 270px; overflow-y: auto; gap: 4px; padding: 4px;
+}
+.app-days button { display: flex; flex-direction: column; justify-content: flex-end; padding: 6px; min-height: 92px; font-size: var(--fs-caption); }
+.app-days button span { background: var(--chart-bar); width: 65%; border-radius: var(--r-sm); }
+.app-days button[aria-pressed=true] { background: var(--c-accent-soft); }
+.app-days button[aria-pressed=true] span { background: var(--c-accent); }
+.sv-chart-wrap .sv-bar-track { height: 70px; }
+.app-row .meta { white-space: normal; overflow-wrap: anywhere; }

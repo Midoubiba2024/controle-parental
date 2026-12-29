@@ -48,7 +48,6 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
-import { TABLES, RPC, USER, dayKey } from "./fixtures.mjs";
 import { fuseauDeMidi } from "./lib/fuseau.mjs";
 import { deplierLesRegles } from "./lib/regles-ouvertes.mjs";
 
@@ -56,6 +55,8 @@ import { deplierLesRegles } from "./lib/regles-ouvertes.mjs";
 // universelle et une page à l'heure de Paris, leurs dates différaient d'un jour entre minuit et 1 h.
 const FUSEAU = fuseauDeMidi();
 process.env.TZ = FUSEAU;
+// Les relevés relatifs doivent eux aussi être créés dans ce fuseau.
+const { TABLES, RPC, USER, dayKey } = await import("./fixtures.mjs");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -329,6 +330,7 @@ try {
     await page.getByRole("searchbox").fill(retiree.app_label);
     await attendre(async () => await page.locator(".app-row").count() === 0, "application retirée pendant le direct");
     await page.locator(".sidebar .nav-item", { hasText: "Appels" }).click();
+    await page.getByRole("button", { name: "Tout", exact: true }).click();
     await attendre(async () => await page.locator(".tbl tbody tr").count() === etat.appels.length, "nouvel appel");
     ok("l'application installée apparaît, celle qui a été retirée disparaît, le nouvel appel s'ajoute");
 

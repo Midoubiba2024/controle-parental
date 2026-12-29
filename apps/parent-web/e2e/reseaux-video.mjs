@@ -445,15 +445,21 @@ const periode = (page, n) => page.getByRole("button", { name: texte(fr.views.scr
 
 cas("Applications : bilan, graphique 7 jours, détail 1 ligne/appli, exclusion des SMS", "apps", tempsEcran, async ({ s, page }) => {
   await carte(page).waitFor();
+  await periode(page, 7).click();
   const dit = propre(await carte(page).innerText());
   verifier(dit.startsWith(A.title), "titre de la carte");
   verifier(dit.includes(propre(texte(A.sub, { count: 7 }))), "sous-titre : 7 jours, « Jamais ce qui a été regardé »");
   // Phrase de bilan + graphique 7 jours 2 couleurs.
   await page.getByTestId("social-video-summary").waitFor();
   await page.getByTestId("social-video-chart").waitFor();
-  // 7 jours actifs proposés, aujourd'hui sélectionné d'emblée.
-  egal(await clesDesJours(page), Array.from({ length: 7 }, (_, i) => dayKey(i)), "sept jours, aujourd'hui d'abord");
+  // D’abord le total par application, puis le détail sur demande.
+  egal(await clesDesJours(page), Array.from({ length: 7 }, (_, i) => dayKey(6 - i)), "sept jours chronologiques");
   const detail = page.getByTestId("social-video-detail");
+  const cumul = s.tables.usage_daily.filter((u) => u.day >= dayKey(6) && u.package_name === TIKTOK);
+  const ligne = detail.getByTestId(`social-video-app-${TIKTOK}`);
+  verifier(propre(await ligne.innerText()).includes(propre(duree(cumul.reduce((n, u) => n + u.total_foreground_ms, 0)))), "durée cumulée");
+  verifier(propre(await ligne.innerText()).includes(texte(A.launches, { count: cumul.reduce((n, u) => n + u.launch_count, 0) })), "ouvertures cumulées");
+  await page.getByTestId(`social-video-day-${dayKey(0)}`).click();
   const duJour = s.tables.usage_daily.filter((u) => u.day === dayKey(0));
   const de = (pkg) => duJour.find((u) => u.package_name === pkg);
   const NOMS = { [TIKTOK]: ["TikTok", fr.enums.appCategory.social], [YOUTUBE_KIDS]: ["YouTube Kids", fr.enums.appCategory.video],
@@ -477,17 +483,15 @@ cas("Applications : bilan, graphique 7 jours, détail 1 ligne/appli, exclusion d
   await capture(page, "applications-reseaux-video");
 }, ORDINATEUR);
 
-cas("Applications : 30 jours — une semaine montrée, le reste se déplie ; la période suit le choix du haut de page", "apps", tempsEcran, async ({ page }) => {
+cas("Applications : 30 jours — toutes les barres ouvrent leur jour ; la période suit le choix du haut de page", "apps", tempsEcran, async ({ page }) => {
   await carte(page).waitFor();
   await periode(page, 30).click();
   await page.getByText(propre(texte(A.sub, { count: 30 }))).waitFor();
-  egal(await clesDesJours(page), Array.from({ length: 7 }, (_, i) => dayKey(i)), "une semaine montrée d'abord");
-  const plus = carte(page).getByRole("button", { name: texte(fr.common.showMore, { count: 23 }) });
-  egal(await plus.getAttribute("aria-expanded"), "false", "bouton « Afficher les 23 autres »");
-  await plus.click();
-  egal(await clesDesJours(page), Array.from({ length: 30 }, (_, i) => dayKey(i)), "trente jours, du plus récent au plus ancien");
-  await carte(page).getByRole("button", { name: fr.common.showLess }).click();
-  egal((await clesDesJours(page)).length, 7, "repli");
+  egal(await clesDesJours(page), Array.from({ length: 30 }, (_, i) => dayKey(29 - i)), "trente jours chronologiques");
+  await jours(page).first().click();
+  verifier(propre(await page.getByTestId("social-video-detail").innerText()).startsWith(jourDeCle(dayKey(29))), "premier jour accessible");
+  await jours(page).first().click();
+  await page.getByText(fr.views.applications.totals).waitFor();
   await periode(page, 7).click();
   await page.getByText(propre(texte(A.sub, { count: 7 }))).waitFor();
   egal((await clesDesJours(page)).length, 7, "retour à 7 jours");
@@ -514,6 +518,7 @@ for (const [nom, options] of [["320 px", { taille: { width: 320, height: 640 } }
   }, options);
   cas(`Affichage ${nom} : rien ne dépasse, tableau par jour des applications et guides ouverts`, "apps", tempsEcran, async ({ page }) => {
     await carte(page).waitFor();
+    await periode(page, 7).click();
     for (const guide of ["guide-youtube", "guide-time"]) await page.getByTestId(guide).locator("summary").click();
     await repos(page);
     await rienNeDepasse(page, "social-video-apps", `Applications, ${nom}`);
