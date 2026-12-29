@@ -81,14 +81,40 @@ select t.err($$select public.attachment_prepare_upload('$$ || :'lea' || $$', 'im
   'daily_limit_reached', '55 C 21e pièce dans la journée refusée');
 reset role;
 
--- D — Expiration et purge client-side
+-- D — Point A : expiration, visibilité SELECT+DELETE sur storage.objects et refus de marquer tant que l'objet existe
+select storage_path as path1 from public.message_attachments where id = :'att1' \gset
+select t.act(:'PA', false); set role authenticated;
+insert into storage.objects (bucket_id, name, owner, metadata)
+values ('message-attachments', :'path1', :'PA', jsonb_build_object('size', 400000, 'mimetype', 'image/jpeg'));
+reset role;
+
 update public.message_attachments set expires_at = now() - interval '1 day' where id = :'att1';
 select t.act(:'PA', false); set role authenticated;
 select public.attachments_expired_paths(:'fd', :'lea') as exp \gset
+-- Tant que l'objet existe dans storage.objects, attachments_mark_purged DOIT refuser (0 marqué).
+select public.attachments_mark_purged(array[:'att1']::uuid[]) as purged_still_present \gset
+-- Un autre parent ne voit ni n'efface l'objet expiré.
+reset role;
+select t.act(:'PB', false); set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'message-attachments' and name = :'path1') = 0,
+  '55 D une autre famille ne voit pas le fichier expiré dans storage.objects');
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'path1';
+reset role;
+select t.ok(exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path1'),
+  '55 D une autre famille ne peut pas effacer le fichier expiré');
+
+-- Le parent de la famille voit (SELECT) et efface (DELETE) le fichier expiré, puis le marque purgé.
+select t.act(:'PA', false); set role authenticated;
+select t.ok((select count(*) from storage.objects where bucket_id = 'message-attachments' and name = :'path1') = 1,
+  '55 D le parent voit le fichier expiré (SELECT requis par Storage remove())');
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'path1';
 select public.attachments_mark_purged(array[:'att1']::uuid[]) as purged_n \gset
 reset role;
-select t.ok(jsonb_array_length(:'exp'::jsonb) >= 1 and :purged_n = 1,
-  '55 D pièce expirée listée et marquée purgée sans service_role');
+select t.ok(jsonb_array_length(:'exp'::jsonb) >= 1
+        and :purged_still_present = 0
+        and :purged_n = 1
+        and not exists (select 1 from storage.objects where bucket_id = 'message-attachments' and name = :'path1'),
+  '55 D objet refusé au marquage tant qu''il existe, puis effacé par RLS SELECT+DELETE et marqué purgé');
 
 -- Nettoyage des acteurs du test
 select set_config('request.jwt.claims', '', false) \g /dev/null

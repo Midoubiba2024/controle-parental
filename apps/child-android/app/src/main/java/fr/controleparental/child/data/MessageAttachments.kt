@@ -301,26 +301,41 @@ object MessageAttachments {
         return client.rpc("attachment_attach_message", linkArgs) is SupabaseClient.GetResult.Ok
     }
 
+    /** Logique PURE : extrait les chemins réellement rendus par `DELETE /storage/v1/object/<bucket>`. */
+    fun parseRemovedPaths(jsonBody: String): Set<String> {
+        val arr = runCatching { JSONArray(jsonBody) }.getOrNull() ?: return emptySet()
+        val out = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val name = arr.optJSONObject(i)?.optString("name").orEmpty()
+            if (name.isNotBlank()) out += name
+        }
+        return out
+    }
+
+    /** Logique PURE : ne retient que les identifiants dont le fichier a vraiment été effacé par Storage. */
+    fun selectPurgedIds(rows: List<Pair<String, String>>, removedPaths: Set<String>): List<String> {
+        if (removedPaths.isEmpty()) return emptyList()
+        return rows.filter { (_, path) -> path in removedPaths }.map { (id, _) -> id }
+    }
+
     /** Efface silencieusement les fichiers expirés (> 30 j) de l'enfant dans Storage (sans service_role). */
     suspend fun purgeExpired(client: SupabaseClient, childId: String) {
         val res = client.rpc("attachments_expired_paths", JSONObject().put("p_child_id", childId))
         val body = (res as? SupabaseClient.GetResult.Ok)?.body ?: return
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return
         if (arr.length() == 0) return
-        val ids = JSONArray()
-        val paths = mutableListOf<String>()
+        val rows = mutableListOf<Pair<String, String>>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id")
             val p = o.optString("storage_path")
-            if (id.isNotBlank() && p.isNotBlank()) {
-                ids.put(id)
-                paths += p
-            }
+            if (id.isNotBlank() && p.isNotBlank()) rows += (id to p)
         }
-        if (paths.isEmpty()) return
-        if (client.storageRemove(BUCKET, paths) is SupabaseClient.Result.Ok) {
-            client.rpc("attachments_mark_purged", JSONObject().put("p_ids", ids))
+        if (rows.isEmpty()) return
+        val removed = client.storageRemove(BUCKET, rows.map { it.second }) ?: return
+        val purgedIds = selectPurgedIds(rows, removed)
+        if (purgedIds.isNotEmpty()) {
+            client.rpc("attachments_mark_purged", JSONObject().put("p_ids", JSONArray(purgedIds)))
         }
     }
 }

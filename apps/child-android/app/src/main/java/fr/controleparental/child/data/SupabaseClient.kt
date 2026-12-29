@@ -149,13 +149,16 @@ class SupabaseClient(
             else "${Config.supabaseUrl.trimEnd('/')}/storage/v1${if (signed.startsWith("/")) signed else "/$signed"}"
         }
 
-    /** Lot B3 — Supprime des objets expirés du compartiment privé (autorisé par RLS sans service_role). */
-    suspend fun storageRemove(bucket: String, paths: List<String>): Result =
+    /**
+     * Lot B3 — Supprime des objets expirés du compartiment privé (autorisé par RLS sans service_role).
+     * Retourne l'ensemble des chemins réellement rendus par Supabase Storage (ou null en cas d'erreur).
+     */
+    suspend fun storageRemove(bucket: String, paths: List<String>): Set<String>? =
         withContext(Dispatchers.IO) {
-            if (paths.isEmpty()) return@withContext Result.Ok
+            if (paths.isEmpty()) return@withContext emptySet()
             val token = when (val t = accessToken()) {
                 is Token.Ok -> t.value
-                is Token.Error -> return@withContext Result.Error(t.code)
+                is Token.Error -> return@withContext null
             }
             val url = "${Config.supabaseUrl.trimEnd('/')}/storage/v1/object/$bucket"
             val body = JSONObject().put("prefixes", JSONArray(paths)).toString()
@@ -166,8 +169,9 @@ class SupabaseClient(
                 .addHeader("Content-Type", "application/json")
                 .delete(body.toRequestBody(jsonType))
                 .build()
-            val resp = execute(req, wantBody = false)
-            if (resp.ok) Result.Ok else Result.Error(resp.error())
+            val resp = execute(req, wantBody = true)
+            if (!resp.ok) return@withContext null
+            MessageAttachments.parseRemovedPaths(resp.body)
         }
 
     /**

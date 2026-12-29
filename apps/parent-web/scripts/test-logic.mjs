@@ -474,3 +474,19 @@ test("LOT 24 — compte rendu récent, appareils retirés, seuils", () => {
   const seul = DL.deviceRows([{ ...d, last_seen_at: "2026-12-10T21:40:00Z" }], new Map(), now, () => "X");
   assert.equal(DL.revokeWarning(seul[0], seul, now), null);
 });
+
+// --- Lot B3 (Point A) — seuls les chemins réellement rendus par Storage remove() sont marqués purgés ---
+const ATT = await load("src/lib/attachmentPurge.ts");
+test("Lot B3 — purge ne marque que les chemins réellement rendus par Storage remove()", () => {
+  const rows = [
+    { id: "id-1", storage_path: "fam/lea/a.jpg" },
+    { id: "id-2", storage_path: "fam/lea/b.jpg" },
+  ];
+  assert.deepEqual(ATT.selectPurgedAttachmentIds(rows, []), [], "liste vide de Storage = rien de marqué");
+  assert.deepEqual(ATT.selectPurgedAttachmentIds(rows, null), [], "réponse absente = rien de marqué");
+  assert.deepEqual(
+    ATT.selectPurgedAttachmentIds(rows, [{ name: "fam/lea/a.jpg" }]),
+    ["id-1"],
+    "seule la pièce vraiment effacée par Storage est marquée purgée",
+  );
+});

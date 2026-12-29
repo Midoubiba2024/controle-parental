@@ -8,6 +8,7 @@
    ============================================================================= */
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
+import { selectPurgedAttachmentIds } from "./attachmentPurge";
 
 export type AttachmentKind = "image" | "video" | "audio" | "document";
 
@@ -347,8 +348,10 @@ export async function purgeExpiredAttachments(familyId: string, childId: string)
   if (error || !Array.isArray(data) || data.length === 0) return;
   const rows = data as { id: string; storage_path: string }[];
   const rm = await supabase.storage.from(BUCKET).remove(rows.map((r) => r.storage_path));
-  if (!rm.error) {
-    await supabase.rpc("attachments_mark_purged", { p_ids: rows.map((r) => r.id) });
+  if (rm.error) return;
+  const purgedIds = selectPurgedAttachmentIds(rows, rm.data);
+  if (purgedIds.length > 0) {
+    await supabase.rpc("attachments_mark_purged", { p_ids: purgedIds });
   }
 }
 

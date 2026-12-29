@@ -348,6 +348,25 @@ $$;
 revoke execute on function public.attachments_expired_paths(uuid, uuid) from public, anon;
 grant  execute on function public.attachments_expired_paths(uuid, uuid) to authenticated;
 
+-- Vérifie côté serveur si un objet existe encore dans storage.objects (compatible
+-- aussi avec un Postgres nu sans schéma storage).
+create or replace function app.storage_object_exists(p_bucket text, p_name text)
+returns boolean
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_exists boolean := false;
+begin
+  if to_regclass('storage.objects') is null then
+    return false;
+  end if;
+  execute 'select exists (select 1 from storage.objects where bucket_id = $1 and name = $2)'
+    into v_exists using p_bucket, p_name;
+  return coalesce(v_exists, false);
+end;
+$$;
+revoke execute on function app.storage_object_exists(text, text) from public, anon, authenticated;
+
 create or replace function public.attachments_mark_purged(p_ids uuid[])
 returns integer
 language plpgsql security definer set search_path = ''
@@ -356,12 +375,14 @@ declare
   v_n integer := 0;
 begin
   if p_ids is null or cardinality(p_ids) = 0 then return 0; end if;
+  -- Point A : refuse de marquer « purgé » tant que le fichier existe encore dans storage.objects.
   update public.message_attachments a
      set purged_at = now()
    where a.id = any(p_ids)
      and a.purged_at is null
      and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
-     and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false));
+     and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+     and not app.storage_object_exists('message-attachments', a.storage_path);
   get diagnostics v_n = row_count;
   return v_n;
 end;
@@ -380,56 +401,70 @@ begin
   end if;
 
   if to_regclass('storage.objects') is not null then
-    begin
-      create policy message_attachments_obj_select on storage.objects
-        for select to authenticated
-        using (
-          bucket_id = 'message-attachments'
-          and exists (
+    drop policy if exists message_attachments_obj_select on storage.objects;
+    create policy message_attachments_obj_select on storage.objects
+      for select to authenticated
+      using (
+        bucket_id = 'message-attachments'
+        and exists (
+          select 1 from public.message_attachments a
+           where a.storage_path = name
+             and a.purged_at is null
+             and a.expires_at > now()
+             and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+        )
+      );
+
+    -- Point A : Supabase Storage remove() exige SELECT et DELETE sur storage.objects.
+    -- Cette règle laisse voir à la famille ses fichiers expirés ou orphelins afin
+    -- de permettre leur effacement effectif.
+    drop policy if exists message_attachments_obj_select_purge on storage.objects;
+    create policy message_attachments_obj_select_purge on storage.objects
+      for select to authenticated
+      using (
+        bucket_id = 'message-attachments'
+        and exists (
+          select 1 from public.message_attachments a
+           where a.storage_path = name
+             and a.purged_at is null
+             and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
+             and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
+        )
+      );
+
+    drop policy if exists message_attachments_obj_insert on storage.objects;
+    create policy message_attachments_obj_insert on storage.objects
+      for insert to authenticated
+      with check (
+        bucket_id = 'message-attachments'
+        and exists (
+          select 1 from public.message_attachments a
+           where a.storage_path = name
+             and a.sender_user_id = (select auth.uid())
+             and a.purged_at is null
+        )
+      );
+
+    drop policy if exists message_attachments_obj_delete on storage.objects;
+    create policy message_attachments_obj_delete on storage.objects
+      for delete to authenticated
+      using (
+        bucket_id = 'message-attachments'
+        and (
+          -- Pièce expirée ou orpheline de la famille : effacement autorisé sans service_role.
+          exists (
             select 1 from public.message_attachments a
              where a.storage_path = name
-               and a.purged_at is null
-               and a.expires_at > now()
+               and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
                and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
           )
-        );
-    exception when duplicate_object then null; end;
-
-    begin
-      create policy message_attachments_obj_insert on storage.objects
-        for insert to authenticated
-        with check (
-          bucket_id = 'message-attachments'
-          and exists (
-            select 1 from public.message_attachments a
-             where a.storage_path = name
-               and a.sender_user_id = (select auth.uid())
-               and a.purged_at is null
+          -- Ou ligne déjà supprimée (message/enfant effacé) dans le dossier de la famille :
+          or (
+            not exists (select 1 from public.message_attachments a where a.storage_path = name)
+            and app.is_parent_of(nullif(split_part(name, '/', 1), '')::uuid)
           )
-        );
-    exception when duplicate_object then null; end;
-
-    begin
-      create policy message_attachments_obj_delete on storage.objects
-        for delete to authenticated
-        using (
-          bucket_id = 'message-attachments'
-          and (
-            -- Pièce expirée ou orpheline de la famille : effacement autorisé sans service_role.
-            exists (
-              select 1 from public.message_attachments a
-               where a.storage_path = name
-                 and (a.expires_at <= now() or (a.message_id is null and a.created_at < now() - interval '2 hours'))
-                 and (app.is_parent_of(a.family_id) or coalesce(a.child_id = app.current_child_id(), false))
-            )
-            -- Ou ligne déjà supprimée (message/enfant effacé) dans le dossier de la famille :
-            or (
-              not exists (select 1 from public.message_attachments a where a.storage_path = name)
-              and app.is_parent_of(nullif(split_part(name, '/', 1), '')::uuid)
-            )
-          )
-        );
-    exception when duplicate_object then null; end;
+        )
+      );
   end if;
 end $$;
 

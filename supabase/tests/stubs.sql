@@ -113,3 +113,28 @@ begin
   return v_id;
 end $$;
 
+-- Lot B3 — bouchon minimal de Supabase Storage (`storage.buckets` et `storage.objects`)
+-- pour vérifier en CI les règles RLS réelles SELECT / INSERT / DELETE et le contrôle
+-- serveur de présence de l'objet avant marquage « purgé ».
+create schema if not exists storage;
+create table if not exists storage.buckets (
+  id                 text primary key,
+  name               text not null,
+  public             boolean not null default false,
+  file_size_limit    bigint,
+  allowed_mime_types text[]
+);
+create table if not exists storage.objects (
+  id         uuid primary key default gen_random_uuid(),
+  bucket_id  text references storage.buckets (id) on delete cascade,
+  name       text not null,
+  owner      uuid,
+  metadata   jsonb default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  unique (bucket_id, name)
+);
+alter table storage.objects enable row level security;
+grant usage on schema storage to anon, authenticated, service_role;
+grant select on table storage.buckets to authenticated, service_role;
+grant select, insert, update, delete on table storage.objects to authenticated, service_role;
+
