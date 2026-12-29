@@ -37,10 +37,7 @@ class DeviceWakeService : PushService() {
             return
         }
         scope.launch {
-            val ok = DeviceWakeClient.registerEndpoint(this@DeviceWakeService, endpoint.url, keys.pubKey, keys.auth)
-            if (!ok) {
-                DeviceWakeClient.recordFailure(this@DeviceWakeService, DeviceWakeClient.UnavailableReason.NETWORK)
-            }
+            DeviceWakeClient.registerEndpoint(this@DeviceWakeService, endpoint.url, keys.pubKey, keys.auth)
         }
     }
 
@@ -68,6 +65,7 @@ object DeviceWakeClient {
         SERVER_NOT_READY("server_not_ready"),
         NO_GOOGLE_PLAY_SERVICES("no_google_play_services"),
         NO_DISTRIBUTOR("no_distributor"),
+        ENDPOINT_REJECTED("endpoint_rejected"),
         NETWORK("network"),
         VAPID_REQUIRED("vapid_required"),
         ACTION_REQUIRED("action_required"),
@@ -151,21 +149,49 @@ object DeviceWakeClient {
         return registerWithVapid(app, vapid)
     }
 
+    /**
+     * Choisit le distributeur UnifiedPush : le distributeur FCM embarqué passe EN PREMIER dès que
+     * les services Google Play sont disponibles, avant tout distributeur externe précédemment
+     * mémorisé (dont l'adresse pourrait être refusée par le serveur, ex. ntfy.sh).
+     */
+    internal fun chooseDistributor(
+        appPackage: String,
+        distributors: List<String>,
+        existing: String?,
+        gmsAvailable: Boolean,
+    ): String? {
+        val embeddedAvailable = appPackage in distributors && gmsAvailable
+        return when {
+            embeddedAvailable -> appPackage
+            existing != null && existing in distributors && existing != appPackage -> existing
+            distributors.any { it != appPackage } -> distributors.first { it != appPackage }
+            else -> null
+        }
+    }
+
+    /** Distingue un refus d'adresse par le serveur (4xx) d'une panne réseau ou serveur (0 / 5xx). */
+    internal fun classifyRegisterError(errorCode: String): UnavailableReason {
+        val lower = errorCode.lowercase()
+        if ("endpoint_not_allowed" in lower || "invalid_endpoint" in lower || "invalid_push" in lower) {
+            return UnavailableReason.ENDPOINT_REJECTED
+        }
+        val status = Regex("http_(\\d+)").find(lower)?.groupValues?.get(1)?.toIntOrNull()
+        if (status != null && status in 400..499 && status != 401 && status != 408 && status != 429) {
+            return UnavailableReason.ENDPOINT_REJECTED
+        }
+        return UnavailableReason.NETWORK
+    }
+
     internal suspend fun registerWithVapid(app: Context, vapid: String): Boolean {
         return withContext(Dispatchers.Main.immediate) {
             val existing = UnifiedPush.getAckDistributor(app) ?: UnifiedPush.getSavedDistributor(app)
             val distributors = runCatching { UnifiedPush.getDistributors(app) }.getOrDefault(emptyList())
-            val embeddedAvailable = app.packageName in distributors && hasGooglePlayServices(app)
-            val chosen = when {
-                existing != null && existing in distributors -> existing
-                embeddedAvailable -> app.packageName
-                distributors.any { it != app.packageName } -> distributors.first { it != app.packageName }
-                else -> null
-            }
+            val gms = hasGooglePlayServices(app)
+            val chosen = chooseDistributor(app.packageName, distributors, existing, gms)
             if (chosen == null) {
                 recordFailure(
                     app,
-                    if (!hasGooglePlayServices(app)) UnavailableReason.NO_GOOGLE_PLAY_SERVICES else UnavailableReason.NO_DISTRIBUTOR,
+                    if (!gms) UnavailableReason.NO_GOOGLE_PLAY_SERVICES else UnavailableReason.NO_DISTRIBUTOR,
                 )
                 return@withContext false
             }
@@ -188,11 +214,16 @@ object DeviceWakeClient {
             .put("p_endpoint", endpoint)
             .put("p_p256dh", p256dh)
             .put("p_auth", auth)
-        val ok = client.rpc("device_push_register", args) is SupabaseClient.GetResult.Ok
-        if (ok) {
-            recordActive(app, endpoint)
+        return when (val res = client.rpc("device_push_register", args)) {
+            is SupabaseClient.GetResult.Ok -> {
+                recordActive(app, endpoint)
+                true
+            }
+            is SupabaseClient.GetResult.Error -> {
+                recordFailure(app, classifyRegisterError(res.code))
+                false
+            }
         }
-        return ok
     }
 
     suspend fun unregister(context: Context, notifyDistributor: Boolean = true) {

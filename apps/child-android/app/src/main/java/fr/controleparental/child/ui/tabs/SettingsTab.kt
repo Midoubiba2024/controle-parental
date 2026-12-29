@@ -182,6 +182,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
                     DeviceWakeClient.UnavailableReason.SERVER_NOT_READY -> R.string.settings_wake_reason_server
                     DeviceWakeClient.UnavailableReason.NO_GOOGLE_PLAY_SERVICES -> R.string.settings_wake_reason_gms
                     DeviceWakeClient.UnavailableReason.NO_DISTRIBUTOR -> R.string.settings_wake_reason_distributor
+                    DeviceWakeClient.UnavailableReason.ENDPOINT_REJECTED -> R.string.settings_wake_reason_rejected
                     DeviceWakeClient.UnavailableReason.NETWORK -> R.string.settings_wake_reason_network
                     DeviceWakeClient.UnavailableReason.VAPID_REQUIRED,
                     DeviceWakeClient.UnavailableReason.ACTION_REQUIRED,

@@ -16,6 +16,7 @@ import fr.controleparental.child.data.ReportRunner
 import fr.controleparental.child.data.ReportTrigger
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.NetworkCadence
+import fr.controleparental.child.sync.DeviceWakeClient
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,6 +37,11 @@ class MetricsWorker(
         // prévient l'enfant et le parent et relève les commandes en repli (c'est le
         // « repli WorkManager » annoncé depuis le LOT 2 : docs/06, docs/15).
         runCatching { SupervisionWatchdog.ensure(applicationContext) }
+        // Lot B1 : si le réveil instantané n'est pas encore actif (ex. réseau coupé au
+        // démarrage ou à l'appairage), on retente son enregistrement à chaque passage horaire.
+        if (DeviceWakeClient.status(applicationContext) !is DeviceWakeClient.WakeStatus.Active) {
+            runCatching { DeviceWakeClient.register(applicationContext) }
+        }
         // LOT 17 — le relevé est fait par le SERVICE de supervision, à la fréquence
         // choisie par le parent (1 à 240 min ; WorkManager ne descend pas sous
         // 15 min). Cette tâche horaire n'est plus qu'un FILET DE SECOURS : elle ne

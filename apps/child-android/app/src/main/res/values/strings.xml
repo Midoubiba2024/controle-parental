@@ -707,6 +707,7 @@
     <string name="settings_wake_reason_server">Le serveur n\'est pas encore prêt pour le réveil. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_gms">Services Google Play absents ou désactivés. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_distributor">Aucun service de réveil disponible. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_rejected">Adresse de réveil refusée par le serveur. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_network">Réseau indisponible pour activer le réveil. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_internal">Impossible d\'activer le réveil sur cet appareil. Le relevé normal reste actif en secours.</string>
     <string name="settings_version">Version</string>
