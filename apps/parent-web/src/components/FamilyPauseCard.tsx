@@ -9,7 +9,9 @@ import { ic } from "./icons";
 import { CardHead } from "./Ui";
 
 /** « À table ! » : une pause pour tous les enfants d'un coup, avec un message en grand. */
-export function FamilyPauseCard({ familyId, children }: { familyId: string; children: readonly Child[] }) {
+export function FamilyPauseCard({ familyId, children, inRules = false }: {
+  familyId: string; children: readonly Child[]; inRules?: boolean;
+}) {
   const { t, fmt } = useI18n();
   const offset = useServerClockOffset();
   const family = useFamilyPause(familyId, offset);
@@ -32,9 +34,11 @@ export function FamilyPauseCard({ familyId, children }: { familyId: string; chil
   const childName = (id: string) => children.find((c) => c.id === id)?.display_name ?? "";
 
   return (
-    <section className="card stack-card" aria-labelledby="family-pause">
-      <CardHead id="family-pause" title={t("familyPause.title")} sub={t("familyPause.hint")} />
-      <div className="inline" style={{ alignItems: "flex-end" }}>
+    <section className={inRules ? "panel stack-card family-pause-in-rules" : "card stack-card"} aria-labelledby="family-pause">
+      <CardHead id="family-pause" icon={Utensils} tone="accent"
+        title={t(inRules ? "familyPause.titleAllFamily" : "familyPause.title")}
+        sub={t("familyPause.hint")} />
+      <div className="inline family-pause-form">
         {action === "pause" && (
           <>
             <label className="fld">{t("familyPause.duration")}
@@ -42,7 +46,7 @@ export function FamilyPauseCard({ familyId, children }: { familyId: string; chil
                 {FAMILY_PAUSE_MINUTES.map((m) => <option key={m} value={m}>{t("familyPause.minutes", { minutes: m })}</option>)}
               </select>
             </label>
-            <div className="fld" style={{ flex: "1 1 230px" }}>
+            <div className="fld">
               <label htmlFor={messageId}>{t("familyPause.message")}</label>
               <EmojiField id={messageId} value={message} max={FAMILY_MESSAGE_MAX} onText={setMessage} panelIn={emojis} />
             </div>

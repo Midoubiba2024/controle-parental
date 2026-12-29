@@ -44,6 +44,7 @@ jobs:
       - run: npm run check:i18n
       - run: npm run check:devices
       - run: npm run check:theme
+      - run: npm run check:help
       # LOT 35 — Une console dont la mise à jour automatique serait cassée ne pourrait plus
       # se réparer seule chez les parents : elle est essayée avant chaque publication.
       - run: npm run test:logic

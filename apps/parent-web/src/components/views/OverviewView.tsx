@@ -1,34 +1,34 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  ArrowRight, Battery, BatteryCharging, Check, ChevronRight, Clock3, Database, EyeOff, LayoutGrid, ShieldCheck,
+  ArrowRight, Battery, BatteryCharging, Check, ChevronRight, Clock3, Database, EyeOff, Globe, LayoutGrid, ShieldCheck,
 } from "lucide-react";
 import {
   byApp, byCategory, dailyTotals, totalForDay, type ObservationData,
 } from "../../lib/observation";
+import { uniqueActiveApps } from "../../lib/newApps";
+import { socialVideoDays } from "../../lib/socialVideoApps";
+import { serviceOfHost } from "../../lib/knownServices";
+import { supabase } from "../../lib/supabase";
+import { reportSensitiveView } from "../../lib/family";
 import {
-  appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtBytes, 
+  appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtBytes,
   fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
 import { useDailyLimits } from "../../lib/rules";
 import { useReturnFocus } from "../../lib/focus";
-import { Trans, useI18n } from "../../i18n";
+import { errorMessage, Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
 import { CardHead, EmptyState, Meter, Tile } from "../Ui";
-import { FamilyPauseCard } from "../FamilyPauseCard";
-import { LocateCard } from "../LocateCard";
 import { WeekSummaryCard } from "../WeekSummaryCard";
 import { Modal } from "../Modal";
 import { appCategoryIcon, ic, icSm } from "../icons";
-import type { Child } from "../../lib/types";
+import type { Child, DomainEvent } from "../../lib/types";
 import type { View } from "../Dashboard";
 
-export function OverviewView({ obs, child, children, viewerId, onNavigate }: {
+export function OverviewView({ obs, child, viewerId, onNavigate }: {
   obs: ObservationData;
   child: Child;
-  /** Tous les enfants de la famille (« À table ! »). */
-  children: readonly Child[];
-  /** L'adulte connecté : une position lue ici est notée au journal, comme sur la carte. */
-  viewerId: string;
+  viewerId?: string;
   onNavigate: (v: View) => void;
 }) {
   const { t, fmt } = useI18n();
@@ -78,13 +78,13 @@ export function OverviewView({ obs, child, children, viewerId, onNavigate }: {
   const st = status.find((s) => liveIds.has(s.device_id)) ?? null;
   const storageUsed = st?.storage_total_bytes && st?.storage_free_bytes != null
     ? st.storage_total_bytes - st.storage_free_bytes : null;
-  const activeApps = inventory.filter((a) => !a.removed_at);
+  const activeApps = uniqueActiveApps(inventory, devices);
   const lastInstalled = activeApps
     .filter((a) => a.installed_at && !a.is_system)
     .sort((a, b) => (b.installed_at ?? "").localeCompare(a.installed_at ?? ""))[0] ?? null;
 
   return (
-    <div className="stack" style={{ gap: 24 }}>
+    <div className="stack overview">
       <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
         <Tile label={t("views.overview.tiles.screenTimeToday")} value={fmtDuration(todayMs)} icon={Clock3} tone="accent"
           foot={diffMs != null && (
@@ -120,73 +120,39 @@ export function OverviewView({ obs, child, children, viewerId, onNavigate }: {
           ) : null} />
       </section>
 
-      <WeekSummaryCard child={child} readAt={obs.fetchedAt} />
-
-      <FamilyPauseCard familyId={child.family_id} children={children} />
-
-      <LocateCard child={child} devices={devices} viewerId={viewerId} onOpenMap={() => onNavigate("location")} />
-
-      <section className="card stack-card" aria-labelledby="ov-7d">
-        <CardHead id="ov-7d" title={t("views.overview.last7Days")}
-          sub={avg > 0 ? t("views.overview.averagePerDay", { avg: fmtDuration(avg) }) : undefined}
-          action={totals.some((v) => v > 0) && (
-            <div className="legend" style={{ marginTop: 0 }}>
-              <span className="it"><span className="sw" style={{ background: "var(--c-accent)" }} />{t("views.overview.legend.today")}</span>
-              <span className="it"><span className="sw" style={{ background: "var(--chart-bar)" }} />{t("views.overview.legend.previousDays")}</span>
-              {hasLimit && <span className="it"><span className="sw" style={{ background: "var(--chart-bar-over)" }} />{t("views.overview.legend.overLimit")}</span>}
-              {hasLimit && <span className="it"><span className="sw-line" />{t("views.overview.legend.dailyLimit")}</span>}
-            </div>
-          )} />
-        {totals.some((v) => v > 0) ? (
-          <>
-            <Bars data={barData} fmt={fmtDuration} valueFmt={fmtDurationShort} highlightKey={today}
-              limits={hasLimit ? limitsMs : undefined}
-              limitLabel={constantLimit != null ? <Trans k="views.overview.limitLabel" params={{ value: fmtDuration(constantLimit) }}
-                tags={{ l: (c) => <span style={{ display: "block" }}>{c}</span> }} /> : undefined} />
-            {hasLimit && (
-              <p className="card-sub card-foot">
-                {exceeded > 0 ? t("views.overview.limitExceeded", { count: exceeded }) : t("views.overview.limitNeverExceeded")}
-              </p>
-            )}
-          </>
-        ) : <EmptyState icon={Clock3} title={t("views.overview.noScreenTimeTitle")}
-              hint={t("views.overview.noScreenTimeHint")} />}
-      </section>
-
-      <div className="grid dash-wide top">
-        <section className="card stack-card" aria-labelledby="ov-apps">
-          <CardHead id="ov-apps" title={t("views.overview.topAppsToday")} sub={t("views.overview.topAppsSubtitle")}
-            action={<button type="button" className="link" onClick={() => onNavigate("apps")}>
-              {t("views.overview.seeAllApps")}<ArrowRight {...icSm} className="flip-rtl" />
-            </button>} />
-          {topApps.length === 0 ? <EmptyState icon={LayoutGrid} title={t("views.overview.noActivityToday")} /> : (
-            <ul className="app-list">
-              {topApps.map((a) => {
-                const Icon = appCategoryIcon(a.category);
-                const color = categoryColor(a.category);
-                return (
-                  <li key={a.packageName}>
-                    <span className="app-ic" style={{ "--ic-color": color } as CSSProperties}><Icon {...ic} /></span>
-                    <span className="nm-wrap">
-                      <span className="nm">{appLabelOf(a.label, a.packageName)}</span>
-                      <span className="meta">{categoryLabel(a.category)}</span>
-                    </span>
-                    <span className="bar-track" aria-hidden="true">
-                      <span style={{ width: `${Math.max((a.ms / topMax) * 100, 3)}%`, background: color }} />
-                    </span>
-                    <span className="dur">{fmtDuration(a.ms)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+      <div className="grid overview-charts">
+        <section className="card stack-card" aria-labelledby="ov-7d">
+          <CardHead id="ov-7d" title={t("views.overview.last7Days")}
+            sub={avg > 0 ? t("views.overview.averagePerDay", { avg: fmtDuration(avg) }) : undefined}
+            action={totals.some((v) => v > 0) && (
+              <div className="legend" style={{ marginTop: 0 }}>
+                <span className="it"><span className="sw" style={{ background: "var(--c-accent)" }} />{t("views.overview.legend.today")}</span>
+                <span className="it"><span className="sw" style={{ background: "var(--chart-bar)" }} />{t("views.overview.legend.previousDays")}</span>
+                {hasLimit && <span className="it"><span className="sw" style={{ background: "var(--chart-bar-over)" }} />{t("views.overview.legend.overLimit")}</span>}
+                {hasLimit && <span className="it"><span className="sw-line" />{t("views.overview.legend.dailyLimit")}</span>}
+              </div>
+            )} />
+          {totals.some((v) => v > 0) ? (
+            <>
+              <Bars data={barData} fmt={fmtDuration} valueFmt={fmtDurationShort} highlightKey={today}
+                limits={hasLimit ? limitsMs : undefined}
+                limitLabel={constantLimit != null ? <Trans k="views.overview.limitLabel" params={{ value: fmtDuration(constantLimit) }}
+                  tags={{ l: (c) => <span style={{ display: "block" }}>{c}</span> }} /> : undefined} />
+              {hasLimit && (
+                <p className="card-sub card-foot">
+                  {exceeded > 0 ? t("views.overview.limitExceeded", { count: exceeded }) : t("views.overview.limitNeverExceeded")}
+                </p>
+              )}
+            </>
+          ) : <EmptyState icon={Clock3} title={t("views.overview.noScreenTimeTitle")}
+                hint={t("views.overview.noScreenTimeHint")} />}
         </section>
 
         <section className="card" aria-labelledby="ov-cat">
           <CardHead id="ov-cat" title={t("views.overview.todayByCategory")} sub={t("views.overview.categorySubtitle")} />
           {catSlices.length > 0 ? (
             <>
-              <Donut data={catSlices} fmt={fmtDuration}
+              <Donut size={144} thickness={18} data={catSlices} fmt={fmtDuration}
                 center={{ primary: fmtDuration(todayMs), secondary: t("views.overview.donutTotal") }} />
               <CategoryList items={catSlices} fmt={fmtDuration} />
             </>
@@ -194,9 +160,235 @@ export function OverviewView({ obs, child, children, viewerId, onNavigate }: {
         </section>
       </div>
 
+      <WeekSummaryCard child={child} readAt={obs.fetchedAt} />
+
+      <section className="card stack-card" aria-labelledby="ov-apps">
+        <CardHead id="ov-apps" title={t("views.overview.topAppsToday")} sub={t("views.overview.topAppsSubtitle")}
+          action={<button type="button" className="link" onClick={() => onNavigate("apps")}>
+            {t("views.overview.seeAllApps")}<ArrowRight {...icSm} className="flip-rtl" />
+          </button>} />
+        {topApps.length === 0 ? <EmptyState icon={LayoutGrid} title={t("views.overview.noActivityToday")} /> : (
+          <ul className="app-list">
+            {topApps.map((a) => {
+              const Icon = appCategoryIcon(a.category);
+              const color = categoryColor(a.category);
+              return (
+                <li key={a.packageName}>
+                  <span className="app-ic" style={{ "--ic-color": color } as CSSProperties}><Icon {...ic} /></span>
+                  <span className="nm-wrap">
+                    <span className="nm">{appLabelOf(a.label, a.packageName)}</span>
+                    <span className="meta">{categoryLabel(a.category)}</span>
+                  </span>
+                  <span className="bar-track" aria-hidden="true">
+                    <span style={{ width: `${Math.max((a.ms / topMax) * 100, 3)}%`, background: color }} />
+                  </span>
+                  <span className="dur">{fmtDuration(a.ms)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <SocialWebOverviewCard obs={obs} child={child} viewerId={viewerId} onNavigate={onNavigate} />
+
       <TransparencyCard name={child.display_name} active={liveDevices.length > 0}
         onPrivacy={() => onNavigate("privacy")} />
     </div>
+  );
+}
+
+type OverviewPeriod = 1 | 7 | 30;
+const OVERVIEW_PERIODS: readonly OverviewPeriod[] = [1, 7, 30];
+
+/**
+ * Accueil : réseaux sociaux & vidéo (depuis le temps d'écran) + sites internet
+ * (chargés à la demande avec trace au journal), classés du plus utilisé au moins utilisé.
+ */
+function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
+  obs: ObservationData;
+  child: Child;
+  viewerId?: string;
+  onNavigate: (view: View) => void;
+}) {
+  const { t } = useI18n();
+  const [period, setPeriod] = useState<OverviewPeriod>(7);
+  const [showSites, setShowSites] = useState(false);
+  const [siteEvents, setSiteEvents] = useState<Pick<DomainEvent, "domain" | "action" | "occurred_at">[]>([]);
+  const [sitesLoading, setSitesLoading] = useState(false);
+  const [sitesErr, setSitesErr] = useState<string | null>(null);
+
+  const to = obs.anchorDay;
+  const from = shiftDay(to, -(period - 1));
+
+  // Réseaux sociaux & vidéo cumulés sur la période choisie, triés du plus utilisé au moins utilisé.
+  const socialApps = useMemo(() => {
+    const byPkg = new Map<string, { packageName: string; label: string | null; kind: "social" | "video"; ms: number }>();
+    for (const day of socialVideoDays(obs.usage, from, to)) {
+      for (const a of day.apps) {
+        const cur = byPkg.get(a.packageName) ?? { packageName: a.packageName, label: a.label, kind: a.kind, ms: 0 };
+        cur.ms += a.ms;
+        if (!cur.label && a.label) cur.label = a.label;
+        byPkg.set(a.packageName, cur);
+      }
+    }
+    return [...byPkg.values()]
+      .filter((a) => a.ms > 0)
+      .sort((a, b) => b.ms - a.ms || appLabelOf(a.label, a.packageName).localeCompare(appLabelOf(b.label, b.packageName)))
+      .slice(0, 8);
+  }, [obs.usage, from, to]);
+  const socialMax = Math.max(1, ...socialApps.map((a) => a.ms));
+
+  // Changement d'enfant : on referme la liste des sites (page sensible propre à chaque enfant).
+  useEffect(() => {
+    setShowSites(false);
+    setSiteEvents([]);
+    setSitesErr(null);
+  }, [child.id]);
+
+  // Sites internet chargés uniquement après un clic explicite (journalisé comme page sensible).
+  useEffect(() => {
+    if (!showSites) return;
+    let active = true;
+    setSitesLoading(true);
+    setSitesErr(null);
+    const sinceIso = new Date(`${from}T00:00:00`).toISOString();
+    void supabase.from("domain_events")
+      .select("domain,action,occurred_at")
+      .eq("child_id", child.id)
+      .gte("occurred_at", sinceIso)
+      .order("occurred_at", { ascending: false })
+      .limit(2000)
+      .then(({ data, error }) => {
+        if (!active) return;
+        setSitesLoading(false);
+        if (error) { setSitesErr(errorMessage(error)); return; }
+        setSiteEvents((data ?? []) as Pick<DomainEvent, "domain" | "action" | "occurred_at">[]);
+      });
+    return () => { active = false; };
+  }, [showSites, child.id, from]);
+
+  const topSites = useMemo(() => {
+    const acc = new Map<string, { site: string; label: string; count: number; blocked: number; isSocial: boolean }>();
+    for (const ev of siteEvents) {
+      const clean = ev.domain.trim().toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+      if (!clean) continue;
+      const svc = serviceOfHost(clean);
+      const key = svc ? `svc:${svc.key}` : clean;
+      const cur = acc.get(key) ?? { site: clean, label: svc ? svc.label : clean, count: 0, blocked: 0, isSocial: Boolean(svc) };
+      cur.count += 1;
+      if (ev.action === "blocked") cur.blocked += 1;
+      acc.set(key, cur);
+    }
+    return [...acc.values()]
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 8);
+  }, [siteEvents]);
+  const siteMax = Math.max(1, ...topSites.map((s) => s.count));
+
+  const periodLabel = (p: OverviewPeriod) =>
+    p === 1 ? t("views.overview.socialWeb.periodToday")
+      : p === 7 ? t("views.overview.socialWeb.period7d")
+        : t("views.overview.socialWeb.period30d");
+
+  const openSites = () => {
+    if (viewerId) reportSensitiveView("filter", child.id, viewerId);
+    setShowSites(true);
+  };
+
+  return (
+    <section className="card stack-card" aria-labelledby="ov-social-web" data-testid="overview-social-web">
+      <CardHead id="ov-social-web" title={t("views.overview.socialWeb.title")} sub={t("views.overview.socialWeb.subtitle")}
+        action={
+          <div className="seg ov-sw-period" role="group" aria-label={t("views.overview.socialWeb.periodLabel")}>
+            {OVERVIEW_PERIODS.map((p) => (
+              <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
+                onClick={() => setPeriod(p)}>{periodLabel(p)}</button>
+            ))}
+          </div>
+        } />
+
+      <div className="ov-sw-block">
+        <div className="ov-sw-sub">
+          <h3>{t("views.overview.socialWeb.socialTitle")}</h3>
+          <button type="button" className="link" onClick={() => onNavigate("apps")}>
+            {t("views.overview.socialWeb.socialLink")}<ArrowRight {...icSm} className="flip-rtl" />
+          </button>
+        </div>
+        {socialApps.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>{t("views.overview.socialWeb.socialEmpty")}</p>
+        ) : (
+          <ul className="app-list">
+            {socialApps.map((a) => {
+              const Icon = appCategoryIcon(a.kind);
+              const color = categoryColor(a.kind);
+              const dur = a.ms < 60_000 ? t("views.applications.socialVideo.lessThanMinute") : fmtDuration(a.ms);
+              return (
+                <li key={a.packageName}>
+                  <span className="app-ic" style={{ "--ic-color": color } as CSSProperties}><Icon {...ic} /></span>
+                  <span className="nm-wrap">
+                    <span className="nm">{appLabelOf(a.label, a.packageName)}</span>
+                    <span className="meta">{categoryLabel(a.kind)}</span>
+                  </span>
+                  <span className="bar-track" aria-hidden="true">
+                    <span style={{ width: `${Math.max((a.ms / socialMax) * 100, 3)}%`, background: color }} />
+                  </span>
+                  <span className="dur">{dur}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="ov-sw-block ov-sw-sites">
+        <div className="ov-sw-sub">
+          <h3>{t("views.overview.socialWeb.sitesTitle")}</h3>
+          <button type="button" className="link" onClick={() => onNavigate("filter")}>
+            {t("views.overview.socialWeb.sitesLink")}<ArrowRight {...icSm} className="flip-rtl" />
+          </button>
+        </div>
+        {!showSites ? (
+          <div className="ov-web-gate">
+            <p className="muted small" style={{ margin: 0 }}>{t("views.overview.socialWeb.sitesGateHint")}</p>
+            <button type="button" className="soft" onClick={openSites}>
+              <Globe {...icSm} />{t("views.overview.socialWeb.sitesShow")}
+            </button>
+          </div>
+        ) : sitesLoading ? (
+          <p className="muted small" style={{ margin: 0 }}>{t("app.loading")}</p>
+        ) : sitesErr ? (
+          <p className="msg error" style={{ margin: 0 }}>{sitesErr}</p>
+        ) : topSites.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>{t("views.overview.socialWeb.sitesEmpty")}</p>
+        ) : (
+          <ul className="app-list">
+            {topSites.map((s) => {
+              const color = s.blocked === s.count ? "var(--c-danger)" : s.isSocial ? categoryColor("social") : "var(--c-accent)";
+              return (
+                <li key={s.site + s.label}>
+                  <span className="app-ic" style={{ "--ic-color": color } as CSSProperties}><Globe {...ic} /></span>
+                  <span className="nm-wrap">
+                    <span className="nm">{s.label}</span>
+                    {s.blocked > 0 && (
+                      <span className="meta">
+                        {s.blocked === s.count
+                          ? t("views.overview.socialWeb.sitesBlocked")
+                          : t("views.overview.socialWeb.sitesPartialBlocked", { count: s.blocked })}
+                      </span>
+                    )}
+                  </span>
+                  <span className="bar-track" aria-hidden="true">
+                    <span style={{ width: `${Math.max((s.count / siteMax) * 100, 3)}%`, background: color }} />
+                  </span>
+                  <span className="dur">{t("views.overview.socialWeb.sitesCount", { count: s.count })}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
 

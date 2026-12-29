@@ -117,7 +117,7 @@ async function ecouterEnregistre(page) {
 }
 /** Efface la sélection et confirme ; rend la place de la barre à l'écran juste avant l'appui final. */
 async function effacerSelection(barre) {
-  await barre.getByRole("button", { name: "Supprimer la sélection" }).click();
+  await barre.getByRole("button", { name: /^Supprimer/ }).click();
   const confirmer = barre.getByRole("button", { name: /^Effacer définitivement/ });
   await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
   // Barre entière à l'écran : coupée en haut, le retour du focus (voulu) la ramènerait.
@@ -126,8 +126,27 @@ async function effacerSelection(barre) {
   await confirmer.click();
   return place;
 }
+/** Ouvre le mode sélection si la barre est en version compacte (« ··· Plus » → « Sélectionner »). */
+async function ouvrirSelection(barre) {
+  const menu = barre.locator(".more-menu");
+  if (await menu.count()) {
+    await menu.locator("> summary").click();
+    await menu.getByRole("menuitem", { name: "Sélectionner" }).click();
+  }
+}
 /** Efface toutes les lignes d'une liste avec sa barre d'effacement (même valeur rendue). */
 async function toutEffacer(barre) {
+  const menu = barre.locator(".more-menu");
+  if (await menu.count()) {
+    await menu.locator("> summary").click();
+    await menu.getByRole("menuitem", { name: "Tout effacer…" }).click();
+    const confirmer = barre.getByRole("button", { name: /^Effacer définitivement/ });
+    await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
+    await barre.scrollIntoViewIfNeeded();
+    const place = await haut(barre);
+    await confirmer.click();
+    return place;
+  }
   await barre.getByLabel("Tout sélectionner (sur ce filtre)").check();
   return effacerSelection(barre);
 }
@@ -452,6 +471,7 @@ cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", gran
 cas("Filtrage : après un effacement, le journal garde autant de lignes, sans se vider ni bouger", "filter", grandJournal, async ({ s, page }) => {
   await deuxPages(page);
   const outils = barre(page, "web");
+  await ouvrirSelection(outils);
   await page.locator("input.row-check").nth(2).check();
   await amener(page, outils, 200);
   const relecture = s.retenir("GET domain_events");
@@ -857,6 +877,7 @@ cas("Localisation : effacer les entrées et sorties garde la barre et son messag
 
 cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", "messages", messages(30), async ({ s, page }) => {
   const outils = barre(page, "messages");
+  await ouvrirSelection(outils);
   await fil(page).locator("input.row-check").nth(28).check();
   const relecture = s.retenir("GET messages");
   const avant = await effacerSelection(outils);
@@ -870,12 +891,13 @@ cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", 
 
 cas("Effacement : la barre juste sous le bandeau ne bouge pas quand le message de réussite s'affiche en haut", "messages", messages(30), async ({ page }) => {
   const outils = barre(page, "messages");
+  await ouvrirSelection(outils);
   await fil(page).locator("input.row-check").nth(28).check();
   const bandeau = await page.locator(".topbar").evaluate((e) => e.getBoundingClientRect().bottom);
   // Un message est déjà affiché en haut : la place réservée aux messages est prise avant l'effacement.
   await page.locator(".refresh-btn").click();
   await page.locator(".zone-message").getByText("Demande envoyée. Le téléphone la prend", { exact: false }).waitFor();
-  await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
+  await outils.getByRole("button", { name: /^Supprimer/ }).click();
   const confirmer = outils.getByRole("button", { name: /^Effacer définitivement/ });
   await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
   await amener(page, outils, bandeau + 3);
@@ -1527,26 +1549,30 @@ cas("Alertes : « Marquer comme lue » signale l'envoi, garde son échec à côt
 });
 
 cas("Alertes : « Tout marquer comme lu » signale l'envoi et garde son échec à côté malgré une relecture", "alerts", null, async ({ s, page }) => {
-  const bouton = page.getByRole("button", { name: "Tout marquer comme lu" });
+  const ouvrirEtCliquer = async () => {
+    await page.getByTestId("alerts-more-menu").locator("> summary").click();
+    await page.getByRole("menuitem", { name: "Tout marquer comme lu" }).click();
+  };
+  const ancre = page.getByTestId("alerts-more-menu");
   s.refuser("RPC alerts_mark_all_read", { ...REFUS, fois: 1 });
-  await bouton.click();
+  await ouvrirEtCliquer();
   const message = page.getByText(TEXTE_REFUS);
-  await aCote(bouton, message, "échec de « Tout marquer comme lu »");
+  await aCote(ancre, message, "échec de « Tout marquer comme lu »");
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await repos(page);
-  await aCote(bouton, message, "échec après une relecture");
+  await aCote(ancre, message, "échec après une relecture");
   const envoi = s.retenir("RPC alerts_mark_all_read", { moment: "avant", fois: 1 });
-  await bouton.click();
+  await ouvrirEtCliquer();
   await envoi.attendre();
-  await enCours(bouton, "« Tout marquer comme lu »");
   s.refuser("GET parent_alerts", REFUS);
   envoi.ouvrir();
   await jusquA(async () => (await page.getByRole("button", { name: "Marquer comme lue" }).count()) === 0, "alertes montrées lues même si la relecture échoue");
 });
 
 /* ============ « À table ! » : une pause pour toute la famille ================= */
-const carteFamille = (page) => page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
-cas("À table : pause pour tous, réponse des appareils, puis fin de la pause", "overview", null, async ({ s, page }) => {
+const carteFamille = (page) => page.locator(".family-pause-in-rules");
+cas("À table : pause pour tous, réponse des appareils, puis fin de la pause", "rules", null, async ({ s, page }) => {
+  await page.getByTestId("regles-instant").locator("> summary").click();
   const carte = carteFamille(page);
   const lancer = carte.getByRole("button", { name: "Mettre tout le monde en pause" });
   await carte.getByLabel("Durée").selectOption("45");
@@ -1568,7 +1594,8 @@ cas("À table : pause pour tous, réponse des appareils, puis fin de la pause", 
   await lancer.waitFor();
   await carte.getByText("pas en pause").first().waitFor();
 });
-cas("À table : refus du serveur affiché à côté du bouton, rien n'est en pause", "overview", null, async ({ s, page }) => {
+cas("À table : refus du serveur affiché à côté du bouton, rien n'est en pause", "rules", null, async ({ s, page }) => {
+  await page.getByTestId("regles-instant").locator("> summary").click();
   const carte = carteFamille(page);
   s.refuser("RPC family_pause", { ...REFUS, fois: 1 });
   await carte.getByRole("button", { name: "Mettre tout le monde en pause" }).click();
@@ -1578,6 +1605,7 @@ cas("À table : refus du serveur affiché à côté du bouton, rien n'est en pau
 
 /* ============ Mode vacances : dates scolaires et coucher gardé ================ */
 cas("Vacances : la zone choisie propose les prochaines vacances, un appui remplit les deux dates", "rules", null, async ({ s, page }) => {
+  await page.getByTestId("regles-guards").locator("> summary").click();
   await page.getByLabel("Zone scolaire").selectOption("C");
   const premiere = page.getByRole("button", { name: /^(Toussaint|Noël|Hiver|Printemps|Été) : / }).first();
   await premiere.click();
@@ -1606,9 +1634,10 @@ cas("Bilan : trois phrases, et rien si la lecture échoue", "overview", null, as
 });
 
 /* ============ Sauvegarde des réglages dans un fichier ========================= */
-const carteFichier = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Sauvegarde des réglages" }) });
+const carteFichier = (page) => page.getByTestId("regles-file");
 cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglages d'avant", "rules", null, async ({ s, page }) => {
   const carte = carteFichier(page);
+  await carte.locator("> summary").click();
   const limite = () => s.tables.access_policies[0].daily_limit_minutes;
   const avant = limite();
   const [fichier] = await Promise.all([page.waitForEvent("download"), carte.getByRole("button", { name: "Enregistrer dans un fichier" }).click()]);
@@ -1633,6 +1662,7 @@ cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglage
 });
 cas("Sauvegarde : fichier étranger ou refusé par le serveur, rien ne change", "rules", null, async ({ s, page }) => {
   const carte = carteFichier(page);
+  await carte.locator("> summary").click();
   const choisir = (texte) => carte.locator('input[type="file"]').setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(texte) });
   for (const texte of ["pas du JSON", "{}", '{"format":"autre","settings":{}}']) {
     await choisir(texte);
@@ -1679,9 +1709,9 @@ const PAGES = [
     await page.getByLabel("Me prévenir si l’arrivée n’est pas signalée").check();
     s.refuser("PATCH sos_events", REFUS); await aide(bandeau(page)).click(); }],
   ["alerts", null, async (s, page) => { s.refuser("RPC alerts_mark_read", REFUS); await page.getByRole("button", { name: "Marquer comme lue" }).first().click(); }],
-  ["overview", null, async (s, page) => { s.refuser("RPC family_pause", REFUS); await carteFamille(page).getByRole("button", { name: "Mettre tout le monde en pause" }).click(); }],
+  ["overview", null, null],
   ["rules", null, async (s, page) => {
-    await carteFichier(page).locator('input[type="file"]').setInputFiles({ name: "r.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "controle-parental/reglages", child: "Léa", saved_at: "2026-12-01T10:00:00Z", settings: { version: 1 } })) });
+    await page.getByTestId("regles-guards").locator("> summary").click();
     await page.getByLabel("Zone scolaire").selectOption("B"); s.refuser("POST access_policies", REFUS); await page.getByLabel("Garder l’heure du coucher pendant les vacances").click(); }],
   ["location", null, null],
   ["calls", null, null],

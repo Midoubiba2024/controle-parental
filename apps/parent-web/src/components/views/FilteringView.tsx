@@ -56,6 +56,7 @@ import type {
    ============================================================================= */
 
 export function FilteringView({ familyId, child }: { familyId: string; child: Child }) {
+  const { t } = useI18n();
   const childId = child.id;
   const f = useFilter(familyId, childId);
   const { erased, onErased, page, kept } = useErased(f.reload);
@@ -78,23 +79,77 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
     return { error: error ? errorMessage(error) : null };
   }
 
-  return (
-    <div className="grid dash" {...page}>
-      {f.error && <p className="msg error" style={{ gridColumn: "1 / -1" }}>{f.error}</p>}
+  const jumpTo = (id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  };
+  const hasRequests = f.browseRequests.length > 0;
+  const blockedCount = effectivePolicy(f.policy).blocked_categories.length;
 
-      {/* Deux colonnes équilibrées : état + catégories ; recherche sécurisée + demandes. */}
-      <div className="stack">
-        <StatusCard f={f} child={child} />
+  return (
+    <div className="stack filter-page" style={{ gap: 18 }} {...page}>
+      {f.error && <p className="msg error">{f.error}</p>}
+
+      {/* Accès rapide aux sections : un geste mène directement au bloc voulu (PC et mobile). */}
+      <nav className="filter-jump" aria-label={t("views.filtering.jumpLabel")}>
+        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-status")}>
+          {t("views.filtering.jump.status")}
+        </button>
+        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-lists")}>
+          {t("views.filtering.jump.lists")}
+          {f.rules.length > 0 && <span className="filter-jump-count">{f.rules.length}</span>}
+        </button>
+        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-categories")}>
+          {t("views.filtering.jump.categories")}
+          {blockedCount > 0 && <span className="filter-jump-count">{blockedCount}</span>}
+        </button>
+        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-safesearch")}>
+          {t("views.filtering.jump.safeSearch")}
+        </button>
+        {hasRequests && (
+          <button type="button" className="soft filter-jump-btn" onClick={() => jumpTo("filter-requests")}>
+            {t("views.filtering.jump.requests", { count: f.browseRequests.length })}
+          </button>
+        )}
+        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-journal")}>
+          {t("views.filtering.jump.journal")}
+        </button>
+      </nav>
+
+      {/* Bande 1 : état + réglages de recherche & YouTube côte à côte sur PC. */}
+      <div className="grid dash filter-top-grid">
+        <div id="filter-status" className="scroll-anchor">
+          <StatusCard f={f} child={child} />
+        </div>
+        <div id="filter-safesearch" className="scroll-anchor">
+          <SafeSearchCard f={f} />
+        </div>
+      </div>
+
+      {/* Bande 2 : bloquer ou autoriser un site précis, directement accessible. */}
+      <div id="filter-lists" className="scroll-anchor">
+        <ListsCard f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
+      </div>
+
+      {/* Bande 3 : catégories bloquées en grille lisible. */}
+      <div id="filter-categories" className="scroll-anchor">
         <CategoriesCard f={f} />
       </div>
-      <div className="stack">
-        <SafeSearchCard f={f} />
+
+      {/* Bande 4 : journal des sites consultés / bloqués. */}
+      <div id="filter-journal" className="scroll-anchor">
+        {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
+        <JournalCard key={childId} f={f} familyId={familyId} child={child} childId={childId} allowSite={allowSite}
+          erased={erased} onErased={onErased} kept={kept} />
+      </div>
+
+      {/* Demandes d'accès : un seul emplacement DOM (jamais démonté quand la liste se vide),
+          remonté visuellement tout en haut par CSS order dès qu'une demande est en attente. */}
+      <div id="filter-requests" className={`scroll-anchor${hasRequests ? " is-priority" : ""}`}>
         <AskToBrowseCard f={f} />
       </div>
-      <ListsCard f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
-      {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
-      <JournalCard key={childId} f={f} familyId={familyId} child={child} childId={childId} allowSite={allowSite}
-        erased={erased} onErased={onErased} kept={kept} />
     </div>
   );
 }
@@ -336,56 +391,62 @@ function SafeSearchCard({ f }: Base) {
     <div className="card">
       <h2>{t("views.filtering.safeSearch.title")}</h2>
 
-      <SettingCheck saving={f} column="safe_search" checked={p.safe_search}>
-        <Trans k="views.filtering.safeSearch.forceSafeSearch" tags={{ b: (c) => <b>{c}</b> }} />
-      </SettingCheck>
-      <p className="muted small" style={{ marginTop: -2 }}>{t("views.filtering.safeSearch.safeSearchHint")}</p>
+      <div className="filter-subbox">
+        <SettingCheck saving={f} column="safe_search" checked={p.safe_search}>
+          <Trans k="views.filtering.safeSearch.forceSafeSearch" tags={{ b: (c) => <b>{c}</b> }} />
+        </SettingCheck>
+        <p className="muted small" style={{ margin: "2px 0 0" }}>{t("views.filtering.safeSearch.safeSearchHint")}</p>
 
-      <h3 style={{ marginTop: 16 }}>{t("views.filtering.safeSearch.youtubeTitle")}</h3>
-      <div className="inline">
-        <select aria-label={t("views.filtering.safeSearch.youtubeTitle")} value={p.youtube_restriction} aria-busy={f.busy("youtube_restriction")}
-          onChange={(e) => f.save("youtube_restriction", { youtube_restriction: e.target.value as YoutubeMode }, e.target)}>
-          {(Object.keys(YOUTUBE_MODE_LABEL) as YoutubeMode[]).map((m) =>
-            <option key={m} value={m}>{YOUTUBE_MODE_LABEL[m]}</option>)}
-        </select>
-        <span className="muted small">{t(`views.filtering.safeSearch.youtubeHint.${p.youtube_restriction}`)}</span>
-      </div>
-      <ActionError text={f.errorOf("youtube_restriction")} />
-      <p className="muted small" style={{ marginTop: 6 }}>{t("views.filtering.safeSearch.whitelistKeepsSafe")}</p>
-
-      <h3 style={{ marginTop: 16 }}>{t("views.filtering.safeSearch.whitelistTitle")}</h3>
-      <SettingCheck saving={f} column="whitelist_only" checked={p.whitelist_only}>
-        <Trans k="views.filtering.safeSearch.whitelistOnly" tags={{ b: (c) => <b>{c}</b> }} />
-      </SettingCheck>
-      <p className="muted small" style={{ marginTop: -2 }}>
-        {t("views.filtering.safeSearch.whitelistHint")}
-      </p>
-      {p.whitelist_only && (
-        <div className="note" style={{ marginTop: 8 }}>
-          <Info {...icSm} size={16} />
-          <span>{t("views.filtering.safeSearch.whitelistCompanions")}</span>
+        <h3 style={{ marginTop: 14 }}>{t("views.filtering.safeSearch.youtubeTitle")}</h3>
+        <div className="inline">
+          <select aria-label={t("views.filtering.safeSearch.youtubeTitle")} value={p.youtube_restriction} aria-busy={f.busy("youtube_restriction")}
+            onChange={(e) => f.save("youtube_restriction", { youtube_restriction: e.target.value as YoutubeMode }, e.target)}>
+            {(Object.keys(YOUTUBE_MODE_LABEL) as YoutubeMode[]).map((m) =>
+              <option key={m} value={m}>{YOUTUBE_MODE_LABEL[m]}</option>)}
+          </select>
+          <span className="muted small">{t(`views.filtering.safeSearch.youtubeHint.${p.youtube_restriction}`)}</span>
         </div>
-      )}
-
-      <h3 style={{ marginTop: 16 }}>{t("views.filtering.safeSearch.askToBrowseTitle")}</h3>
-      <SettingCheck saving={f} column="ask_to_browse" checked={p.ask_to_browse}>
-        <Trans k="views.filtering.safeSearch.askToBrowse" tags={{ b: (c) => <b>{c}</b> }} />
-      </SettingCheck>
-      <p className="muted small" style={{ marginTop: -2 }}>{t("views.filtering.safeSearch.askToBrowseHint")}</p>
-
-      <h3 style={{ marginTop: 16 }}>{t("views.filtering.safeSearch.journalTitle")}</h3>
-      <SettingCheck saving={f} column="log_allowed" checked={p.log_allowed}>
-        <Trans k="views.filtering.safeSearch.logAllowed" tags={{ b: (c) => <b>{c}</b> }} />
-      </SettingCheck>
-      <div className="inline" style={{ marginTop: 8 }}>
-        <label className="fld">{t("views.filtering.safeSearch.retentionLabel")}
-          <input type="number" min={1} max={365} value={retention ?? p.retention_days} aria-busy={f.busy("retention_days")} style={{ width: 90 }}
-            onChange={(e) => setRetention(e.target.value)} onBlur={(e) => saveRetention(e.target)}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-        </label>
-        <span className="muted small">{t("views.filtering.safeSearch.retentionHint")}</span>
+        <ActionError text={f.errorOf("youtube_restriction")} />
+        <p className="muted small" style={{ margin: "6px 0 0" }}>{t("views.filtering.safeSearch.whitelistKeepsSafe")}</p>
       </div>
-      <ActionError text={f.errorOf("retention_days")} />
+
+      <div className="filter-subbox">
+        <h3 style={{ marginTop: 0 }}>{t("views.filtering.safeSearch.whitelistTitle")}</h3>
+        <SettingCheck saving={f} column="whitelist_only" checked={p.whitelist_only}>
+          <Trans k="views.filtering.safeSearch.whitelistOnly" tags={{ b: (c) => <b>{c}</b> }} />
+        </SettingCheck>
+        <p className="muted small" style={{ margin: "2px 0 0" }}>
+          {t("views.filtering.safeSearch.whitelistHint")}
+        </p>
+        {p.whitelist_only && (
+          <div className="note" style={{ marginTop: 8 }}>
+            <Info {...icSm} size={16} />
+            <span>{t("views.filtering.safeSearch.whitelistCompanions")}</span>
+          </div>
+        )}
+
+        <h3 style={{ marginTop: 14 }}>{t("views.filtering.safeSearch.askToBrowseTitle")}</h3>
+        <SettingCheck saving={f} column="ask_to_browse" checked={p.ask_to_browse}>
+          <Trans k="views.filtering.safeSearch.askToBrowse" tags={{ b: (c) => <b>{c}</b> }} />
+        </SettingCheck>
+        <p className="muted small" style={{ margin: "2px 0 0" }}>{t("views.filtering.safeSearch.askToBrowseHint")}</p>
+      </div>
+
+      <div className="filter-subbox">
+        <h3 style={{ marginTop: 0 }}>{t("views.filtering.safeSearch.journalTitle")}</h3>
+        <SettingCheck saving={f} column="log_allowed" checked={p.log_allowed}>
+          <Trans k="views.filtering.safeSearch.logAllowed" tags={{ b: (c) => <b>{c}</b> }} />
+        </SettingCheck>
+        <div className="inline" style={{ marginTop: 8 }}>
+          <label className="fld">{t("views.filtering.safeSearch.retentionLabel")}
+            <input type="number" min={1} max={365} value={retention ?? p.retention_days} aria-busy={f.busy("retention_days")} style={{ width: 90 }}
+              onChange={(e) => setRetention(e.target.value)} onBlur={(e) => saveRetention(e.target)}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+          </label>
+          <span className="muted small">{t("views.filtering.safeSearch.retentionHint")}</span>
+        </div>
+        <ActionError text={f.errorOf("retention_days")} />
+      </div>
     </div>
   );
 }
@@ -419,27 +480,27 @@ function CategoriesCard({ f }: Base) {
       {p.whitelist_only && (
         <p className="muted small" style={{ marginTop: 8 }}>{t("views.filtering.categories.whitelistOnlyNotice")}</p>
       )}
-      <div style={{ marginTop: 8 }}>
+      <div className="filter-cat-grid">
         {FILTER_CATEGORIES.map((c) => {
           const Icon = filterCategoryIcon(c.key);
+          const isBlocked = blocked.has(c.key);
           // Étendue réelle de la liste du téléphone : le parent sait ce que la case couvre.
           const extent = listExtent(FILTER_LIST_SIZES[c.key]);
           return (
-          <Fragment key={c.key}>
-          <label className="row"
-            style={{ gap: 12, padding: "10px 4px", borderBottom: "1px solid var(--c-divider)", flexWrap: "nowrap" }}>
-            <input type="checkbox" checked={blocked.has(c.key)} aria-busy={f.busy(`category-${c.key}`)}
-              onChange={(e) => toggle(c.key, e.target.checked)} />
-            <span className="app-ic sm" style={{ "--ic-color": filterCategoryColor(c.key) } as CSSProperties}>
-              <Icon {...ic} size={18} />
-            </span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600 }}>{c.label}</div>
-              <div className="muted small">{c.hint} {t(`views.filtering.categories.extent.${extent.kind}`, { sites: fmt.number(extent.count) })}</div>
-            </span>
-          </label>
-          <ActionError text={f.errorOf(`category-${c.key}`)} />
-          </Fragment>
+          <div key={c.key} className="filter-cat-cell">
+            <label className={`filter-cat-item${isBlocked ? " is-blocked" : ""}`}>
+              <input type="checkbox" checked={isBlocked} aria-busy={f.busy(`category-${c.key}`)}
+                onChange={(e) => toggle(c.key, e.target.checked)} />
+              <span className="app-ic sm" style={{ "--ic-color": filterCategoryColor(c.key) } as CSSProperties}>
+                <Icon {...ic} size={18} />
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600 }}>{c.label}</div>
+                <div className="muted small">{c.hint} {t(`views.filtering.categories.extent.${extent.kind}`, { sites: fmt.number(extent.count) })}</div>
+              </span>
+            </label>
+            <ActionError text={f.errorOf(`category-${c.key}`)} />
+          </div>
           );
         })}
       </div>
@@ -717,6 +778,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
   const { t } = useI18n();
   const actions = useActions();
   const [view, setView] = useState<JournalView>("sites");
+  const [selecting, setSelecting] = useState(false);
   const { journalSearch, setJournalSearch } = f;
   const [queryInput, setQueryInput] = useState(journalSearch.query);
   const p = effectivePolicy(f.policy);
@@ -774,14 +836,24 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
     : t(child.age_profile === "young_child" ? "views.filtering.journal.partialHintYoung" : "views.filtering.journal.partialHint");
 
   return (
-    <div className="card" style={{ gridColumn: "1 / -1" }}>
-      <h2>{t("views.filtering.journal.title")} <span className="muted small">{t("views.filtering.journal.subtitle")}</span></h2>
-      <p className="muted small" style={{ marginTop: -8 }}>
+    <div className="card">
+      {view === "sites" && (!empty || erased) ? (
+        <EraseBar compact kind="web" familyId={familyId} child={child} sel={webSel}
+          toScope={(keys) => ({ ids: keys.flatMap((k) => groupIds.get(k) ?? []) })}
+          onErased={onErased} filtered={searching}
+          selecting={selecting} onSelectingChange={setSelecting}
+          heading={
+            <h2 style={{ margin: 0 }}>{t("views.filtering.journal.title")} <span className="muted small">{t("views.filtering.journal.subtitle")}</span></h2>
+          } />
+      ) : (
+        <h2>{t("views.filtering.journal.title")} <span className="muted small">{t("views.filtering.journal.subtitle")}</span></h2>
+      )}
+      <p className="muted small" style={{ marginTop: 4 }}>
         <Trans k="views.filtering.journal.intro" tags={{ b: (c) => <b>{c}</b> }}
           params={{ count: p.retention_days }} />
       </p>
 
-      <div className="seg" role="group" aria-label={t("views.filtering.journal.viewsLabel")} style={{ marginBottom: 12 }}>
+      <div className="seg screen-periods" role="group" aria-label={t("views.filtering.journal.viewsLabel")} style={{ marginBottom: 12 }}>
         {views.map((v) => (
           <button key={v} type="button" className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => changeView(v)}>
             {t(`views.filtering.journal.view.${v}`)}
@@ -823,11 +895,6 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
               </>
             )}
           </div>
-          {view === "sites" && (!empty || erased) && (
-            <EraseBar kind="web" familyId={familyId} child={child} sel={webSel}
-              toScope={(keys) => ({ ids: keys.flatMap((k) => groupIds.get(k) ?? []) })}
-              onErased={onErased} filtered={searching} />
-          )}
           {empty ? (
             nothing ? emptyState : (
               <p className="muted small" role="status">
@@ -838,7 +905,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
             days.length === 0 ? (
               <p className="muted small" role="status">{t("views.filtering.journal.noMatch")}</p>
             ) : days.map((d) => (
-              <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} sel={webSel} actions={actions}
+              <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} sel={webSel} selecting={selecting} actions={actions}
                 onAllow={(key, site, blockers) => actions.run(key, () => allowSite(site, blockers), f.reloadSettings)}
                 onBlock={(key, site) => actions.run(key, () => addBlock(site), f.reloadSettings)} />
             ))
@@ -897,8 +964,8 @@ function ReasonBadge({ reason }: { reason: EventReason }) {
   );
 }
 
-function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
-  day: string; sites: SiteGroup[]; rules: FilterRule[]; sel: EraseSelection; actions: Actions;
+function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlock }: {
+  day: string; sites: SiteGroup[]; rules: FilterRule[]; sel: EraseSelection; selecting: boolean; actions: Actions;
   onAllow: (key: string, site: string, blockers: FilterRule[]) => void; onBlock: (key: string, site: string) => void;
 }) {
   const { t } = useI18n();
@@ -907,10 +974,15 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
   const cell = (k: "colReason" | "colCount" | "colWhen") => t("common.cellLabel", { label: t(`views.filtering.journal.${k}`) });
   return (
     <section style={{ marginTop: 14 }}>
-      <h3>{fmt.dayFull(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span></h3>
+      <div className="alerts-day-row">
+        <h3 className="alerts-day-head filter-day-head">
+          {fmt.dayFull(day)} <span className="muted small">{t("views.filtering.journal.daySites", { count: sites.length })}</span>
+        </h3>
+        <span className="alerts-day-rule" aria-hidden="true" />
+      </div>
       <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl compact">
         <thead><tr>
-          <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
+          {selecting && <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>}
           <th>{t("views.filtering.journal.colSite")}</th><th>{t("views.filtering.journal.colReason")}</th>
           <th>{t("views.filtering.journal.colCount")}</th><th>{t("views.filtering.journal.colWhen")}</th>
           <th><span className="visually-hidden">{t("views.filtering.journal.colAction")}</span></th>
@@ -931,7 +1003,9 @@ function JournalDay({ day, sites, rules, sel, actions, onAllow, onBlock }: {
             return (
               <Fragment key={s.site}>
                 <tr>
-                  <td className="col-check"><RowCheck sel={sel} id={key} label={`${s.site} — ${fmt.dayFull(day)}`} /></td>
+                  {selecting && (
+                    <td className="col-check"><RowCheck sel={sel} id={key} label={`${s.site} — ${fmt.dayFull(day)}`} /></td>
+                  )}
                   <td>
                     {/* Un seul bloc : sur mobile, la cellule est une ligne flexible (nom, adresses
                         et conflit s'empileraient côte à côte). Les adresses vont à la ligne. */}

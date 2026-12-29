@@ -14,7 +14,7 @@ import { cancelCommand, lastPauseReport, sendCommand } from "../../lib/rules";
 import type { Command } from "../../lib/types";
 import { useCardNotes } from "./useSettingsWriter";
 
-export type InstantButton = "lock" | "pause" | "ring" | "message";
+export type InstantButton = "lock" | "block" | "pause" | "ring" | "message";
 
 /** Envoi en cours : pas encore accepté par le serveur (`sentAt` null), ou pas encore relu. */
 export interface Flight { id: number; deviceId: string; startedAt: number; sentAt: number | null }

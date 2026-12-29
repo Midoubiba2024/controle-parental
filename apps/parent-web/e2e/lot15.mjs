@@ -353,7 +353,7 @@ try {
   await run("A — lien expiré", async () => {
     const st = makeState();
     const { context, page } = await open(st, { withSession: false, hash: "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired" });
-    await page.getByRole("heading", { name: "Console parent" }).waitFor();
+    await page.getByRole("heading", { name: "Application parent" }).waitFor();
     expect(await page.getByRole("alert").filter({ hasText: "Ce lien a expiré" }).isVisible(), "message « lien expiré » affiché");
     expect(!page.url().includes("error_code"), "fragment d'erreur retiré de l'adresse");
     await context.close();
@@ -407,7 +407,7 @@ try {
   await run("C2 — lien de réinitialisation refusé", async () => {
     const st = makeState();
     const { context, page } = await open(st, { withSession: false, hash: `#access_token=jeton-refuse&expires_in=3600&refresh_token=r&token_type=bearer&type=recovery` });
-    await page.getByRole("heading", { name: "Console parent" }).waitFor({ timeout: 15000 });
+    await page.getByRole("heading", { name: "Application parent" }).waitFor({ timeout: 15000 });
     expect(await page.getByText("expiré", { exact: false }).first().isVisible(), "retour à la connexion avec l'explication du lien");
     expect(!(await page.getByRole("heading", { name: "Nouveau mot de passe" }).count()), "pas d'écran « nouveau mot de passe » sans session");
     const flag = await page.evaluate(() => sessionStorage.getItem("cp.recovery"));
@@ -418,7 +418,7 @@ try {
     await page.getByRole("button", { name: "Se connecter" }).click();
     await page.locator(".shell h1").waitFor({ timeout: 15000 });
     await page.getByRole("button", { name: "Déconnexion" }).click();
-    await page.getByRole("heading", { name: "Console parent" }).waitFor();
+    await page.getByRole("heading", { name: "Application parent" }).waitFor();
     expect(!(await page.getByText("expiré", { exact: false }).count()), "après une connexion, le message « lien expiré » ne réapparaît pas");
     await context.close();
   });
@@ -466,7 +466,7 @@ try {
   await run("F — proposition et inscription guidée", async () => {
     const st = makeState({ user: { user_metadata: {} } });
     const { context, page } = await open(st);
-    await page.getByRole("heading", { name: "Protégez l’accès à votre console" }).waitFor();
+    await page.getByRole("heading", { name: "Protégez l’accès à votre application parent" }).waitFor();
     await shot(page, "F-proposition");
     await page.getByRole("button", { name: "Activer maintenant" }).click();
     await page.getByRole("img", { name: "QR code à scanner avec votre application de codes" }).waitFor();
@@ -514,7 +514,7 @@ try {
     expect(await page.getByText("Pour ce service, la double authentification est obligatoire").isVisible(), "« Annuler » revient à l'obligation, pas à la console");
     await shot(page, "F2-obligatoire");
     await page.getByRole("button", { name: "Se déconnecter" }).click();
-    await page.getByRole("heading", { name: "Console parent" }).waitFor();
+    await page.getByRole("heading", { name: "Application parent" }).waitFor();
     expect(calls(st, "logout").length >= 1, "déconnexion possible");
     await context.close();
 
@@ -530,7 +530,7 @@ try {
     await r3.page.getByLabel("J’ai noté mes codes de secours en lieu sûr").check();
     await r3.page.getByRole("button", { name: "Terminer" }).click();
     await r3.page.locator(".shell h1").waitFor();
-    expect(!(await r3.page.getByRole("heading", { name: "Protégez l’accès à votre console" }).count()), "après « Terminer » : la console, pas une nouvelle proposition");
+    expect(!(await r3.page.getByRole("heading", { name: "Protégez l’accès à votre application parent" }).count()), "après « Terminer » : la console, pas une nouvelle proposition");
     await r3.context.close();
 
     const st2 = makeState({ factors: [{ id: "factor-1", factor_type: "totp", status: "verified" }], aal: "aal2", mfaMode: "required" });
@@ -611,7 +611,7 @@ try {
     await del.getByLabel("Code à 6 chiffres").fill(GOOD_TOTP);
     await shot(page, "G-suppression-compte");
     await confirmBtn.click();
-    await page.getByRole("heading", { name: "Console parent" }).waitFor();
+    await page.getByRole("heading", { name: "Application parent" }).waitFor();
     const d = calls(st, "delete_my_account")[0]?.body?.p_decisions;
     expect(JSON.stringify(d) === JSON.stringify([{ family_id: FAM, action: "transfer", new_owner: P2 }]), `décision envoyée (${JSON.stringify(d)})`);
     const order = st.calls.map((c) => c.name);
@@ -880,7 +880,7 @@ try {
     await page.locator(".shell h1").waitFor();
     await settle(page);
     expect(await page.locator("#child-picker").inputValue() === "child-old", "la page s'ouvre pour Hugo, l'enfant de la note");
-    expect((await page.locator(".shell h1").textContent()).includes("Localisation"), "… sur la page Localisation, où se règle la position");
+    expect((await page.locator(".shell h1").textContent()).includes("Position & trajets"), "… sur la page Position & trajets, où se règle la position");
     await page.getByRole("heading", { name: "Partage de position" }).waitFor();
     await context.close();
   });
@@ -959,7 +959,7 @@ try {
     await page.locator(".shell h1").waitFor();
     await settle(page);
     expect(calls(st, "audit_view").some((c) => c.body?.p_what === "location_map" && c.body?.p_child_id === CHILD), "ouverture de la carte signalée");
-    await page.getByRole("button", { name: "Vue d’ensemble" }).first().click();
+    await page.getByRole("button", { name: "Accueil" }).first().click();
     await settle(page);
     expect(calls(st, "audit_view").length === 1, "aucun signalement pour une page non sensible");
     await context.close();

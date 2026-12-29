@@ -86,7 +86,7 @@ async function avancer(page, serveur, ms, enVie = null) {
 /** Page chargée ou rechargée : ancrage du défilement coupé ; à partir d'ici, plus aucun squelette. */
 async function pageChargee(page, serveur, chargee = true) {
   await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
-  await page.getByRole("button", { name: "Verrouiller", exact: true }).waitFor();
+  await page.getByTestId("regles-instant").waitFor();
   if (chargee) await serveur.calme(page);
   await page.evaluate(() => {
     window.squelettes = 0;
@@ -96,6 +96,16 @@ async function pageChargee(page, serveur, chargee = true) {
       }
     }).observe(document.body, { childList: true, subtree: true });
   });
+}
+/** Ouvre une partie de la page « Règles d'accès » (accordéon Lot A2 : une seule ouverte à la fois). */
+async function ouvrir(page, id) {
+  const det = page.getByTestId(`regles-${id}`);
+  if ((await det.getAttribute("open")) === null) {
+    await det.locator("> summary").click();
+    // Laisse garderEnPlace terminer ses 2 images (horloge simulée par page.clock).
+    await page.clock.runFor(60);
+  }
+  return det;
 }
 /** Le téléphone ferme la page sans prévenir, puis le parent revient : même onglet, page neuve. */
 async function fermerPuisRevenir(page, serveur) {
@@ -147,11 +157,15 @@ async function avecPage(serveur, essai, { largeur = 390, hauteur = 844, echelle 
 }
 
 const carte = (page, titre) => page.locator(".card", { has: page.getByRole("heading", { name: titre, exact: true, level: 2 }) });
-const temps = (page) => carte(page, "Temps d’écran");
-const instant = (page) => carte(page, "Pause & verrouillage");
-const verrous = (page) => carte(page, "Mode vacances & verrous");
-const plannings = (page) => carte(page, "Plannings");
-const historique = (page) => carte(page, "Historique des commandes");
+const temps = (page) => page.getByTestId("regles-time");
+const instant = (page) => page.getByTestId("regles-instant");
+const verrous = (page) => page.getByTestId("regles-guards");
+const plannings = (page) => page.getByTestId("regles-schedules");
+const historique = (page) => page.getByTestId("regles-history");
+const LOCK = "Verrouiller l’écran maintenant";
+const BLOCK = "Bloquer le téléphone";
+const UNBLOCK = "Débloquer le téléphone";
+const PAUSE = "Mettre en pause";
 const QUOTIDIENNE = "Enregistrer la limite quotidienne";
 const PAR_JOUR = "Enregistrer les limites par jour";
 /** Pastille d'une des deux limites : « Appliquée » ou « En réserve ». */
@@ -228,6 +242,7 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.retard = () => 60;
   await avecPage(serveur, async (page) => {
+    await ouvrir(page, "time");
     const politique = () => serveur.ligne("access_policies", { child_id: LEA });
     const [quotidienne, parJour] = [bouton(temps(page), QUOTIDIENNE), bouton(temps(page), PAR_JOUR)];
     assert.deepEqual([await grise(quotidienne), await grise(parJour)], [false, false]);
@@ -332,6 +347,7 @@ essai("Limite quotidienne OU limites par jour : une seule à la fois, deux bouto
 essai("Deux saisies de suite dans le même champ : la dernière reste", async () => {
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   await avecPage(serveur, async (page) => {
+    await ouvrir(page, "categories");
     // Serveur lent : la seconde saisie part avant la relecture qui suit la première.
     let relire;
     const relecture = new Promise((fin) => { relire = fin; });
@@ -360,6 +376,7 @@ essai("Une saisie faite pendant un enregistrement reste au parent", async () => 
     };
     const quotidienne = temps(page).getByPlaceholder("aucune");
     const enregistrer = bouton(temps(page), QUOTIDIENNE);
+    await ouvrir(page, "time");
     retenir("time_limits_save");
     await quotidienne.fill("60");
     await enregistrer.click();
@@ -377,6 +394,7 @@ essai("Une saisie faite pendant un enregistrement reste au parent", async () => 
     ok("limite quotidienne : 90 tapé pendant l'enregistrement de 60 reste dans le champ, puis s'enregistre");
 
     // « Entrée » garde le clavier dans le champ : la saisie suivante, refusée, reste aussi.
+    await ouvrir(page, "categories");
     const video = categorie(page, "Vidéo").locator("input");
     await video.fill("40");
     await video.press("Enter");
@@ -392,6 +410,7 @@ essai("Une saisie faite pendant un enregistrement reste au parent", async () => 
     ok("quota « Vidéo » enregistré avec « Entrée », puis nouvelle valeur refusée : elle reste dans le champ, en erreur");
 
     // Créneau suivant préparé pendant l'envoi du premier.
+    await ouvrir(page, "schedules");
     const planning = plannings(page);
     const jourDuCreneau = (nom) => planning.getByRole("button", { name: nom, exact: true });
     const debut = planning.getByLabel("Début du créneau");
@@ -425,9 +444,11 @@ essai("Page fermée pendant une saisie : le texte revient dans son champ, et se 
     const jours = () => page.locator(".weekday-grid input").evaluateAll((champs) => champs.map((c) => c.value));
     const pasEnregistre = (zone, nom) => zone.getByRole("alert").getByText(`Pas encore enregistré : « ${nom} »`);
 
+    await ouvrir(page, "time");
     await jour(page, "Lun").click();
     await page.keyboard.type("45");
     await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "time");
     await pasEnregistre(temps(page), "Lun").waitFor();
     assert.deepEqual(await jours(), ["45", "", "", "", "", "60", ""]);
     assert.equal(await jour(page, "Lun").getAttribute("aria-invalid"), "true");
@@ -455,9 +476,11 @@ essai("Page fermée pendant une saisie : le texte revient dans son champ, et se 
     ok("déjà enregistré : rien ne revient au chargement suivant");
 
     // Une date, que le parent abandonne ; puis la limite quotidienne, qu'un bouton enregistre.
+    await ouvrir(page, "guards");
     const du = verrous(page).getByLabel("Du", { exact: true });
     await choisirDate(du, "2027-02-06");
     await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "guards");
     await pasEnregistre(verrous(page), "Du").waitFor();
     assert.equal(await du.inputValue(), "2027-02-06");
     const envois = serveur.ecritures.length;
@@ -468,29 +491,17 @@ essai("Page fermée pendant une saisie : le texte revient dans son champ, et se 
     assert.equal(serveur.ecritures.length, envois);
     ok("date retrouvée, puis effacée par le parent : le message s'en va, rien n'est écrit");
 
+    await ouvrir(page, "time");
     const quotidienne = "Limite quotidienne (tous les jours)";
     await temps(page).getByLabel(quotidienne).fill("90");
     await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "time");
     await pasEnregistre(temps(page), quotidienne).getByText("Touchez « Enregistrer ».").waitFor();
     await bouton(temps(page), QUOTIDIENNE).click();
     await serveur.calme(page);
     assert.equal(serveur.ligne("access_policies").daily_limit_minutes, 90);
     assert.equal(await temps(page).getByRole("alert").count(), 0);
     ok("limite quotidienne retrouvée : la page renvoie au bouton « Enregistrer », qui l'enregistre");
-
-    // Un message : pas envoyé, il revient ; envoyé, il ne revient pas (sinon il partirait deux fois).
-    const message = instant(page).getByPlaceholder("Message à afficher");
-    await message.fill("À table !");
-    await fermerPuisRevenir(page, serveur);
-    await page.waitForFunction((el) => el.value === "À table !", await message.elementHandle());
-    await bouton(instant(page), "Envoyer").click();
-    await jusqua(() => serveur.lignes("commands", { type: "message" }).length === 1, "message envoyé");
-    await serveur.calme(page);
-    await fermerPuisRevenir(page, serveur);
-    assert.equal(await brouillons(), null);
-    assert.equal(await message.inputValue(), "");
-    assert.equal(serveur.lignes("commands", { type: "message" }).length, 1);
-    ok("message pas encore envoyé : il revient dans son champ ; envoyé : le champ reste vide");
   });
 });
 
@@ -498,12 +509,14 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.retard = () => 40;
   await avecPage(serveur, async (page) => {
+    await ouvrir(page, "time");
     const politique = () => serveur.ligne("access_policies", { child_id: LEA });
     const dansLaCarte = async (cible, geste, quoi) => {
       await sansBouger(page, serveur, cible, geste, quoi);
       assert.ok(await estLeMemeEtActif(page), `${quoi} : le focus est perdu`);
       ok(`${quoi} : même place, même focus`);
     };
+    await ouvrir(page, "time");
     const enregistrer = bouton(temps(page), QUOTIDIENNE);
     await dansLaCarte(enregistrer, async () => {
       await temps(page).getByPlaceholder("aucune").fill("100");
@@ -514,12 +527,14 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.equal(serveur.ecritures.length, 1);
     ok("une seule écriture, qui ne porte que la limite");
 
-    const reglages = page.getByText("Empêcher la modification de l’heure").locator("..").locator("input");
     const duree = temps(page).getByLabel("Durée (min)");
     await duree.fill("5");
+    await ouvrir(page, "guards");
+    const reglages = page.getByText("Empêcher la modification de l’heure").locator("..").locator("input");
     await dansLaCarte(reglages, () => reglages.click(), "case « réglages système »");
     assert.equal(politique().grace_minutes, 5);
     assert.equal(politique().lock_system_settings, true);
+    await ouvrir(page, "time");
     assert.equal(await duree.inputValue(), "5");
     ok("délai de grâce passé à 5, puis une autre case cochée aussitôt : les deux réglages sont gardés");
 
@@ -532,6 +547,7 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     await dansLaCarte(ensemble, () => ensemble.click(), "limite commune à tous les appareils");
     assert.equal(politique().shared_limit, false);
 
+    await ouvrir(page, "categories");
     const jeux = categorie(page, "Jeux");
     await dansLaCarte(jeux.locator("select"), () => choisir(jeux.locator("select"), "block"), "règle d'une catégorie");
     assert.equal(serveur.ligne("app_rules", { target_value: "game" }).action, "block");
@@ -544,11 +560,13 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     }, "quota d'une catégorie");
     assert.equal(serveur.ligne("app_rules", { target_value: "video" }).daily_limit_minutes, 50);
 
+    await ouvrir(page, "apps");
     await page.getByRole("searchbox", { name: "Rechercher une application" }).fill("duolingo");
     const appli = page.getByRole("combobox", { name: "Duolingo ABC" });
     await dansLaCarte(appli, () => choisir(appli, "limit"), "règle d'une application");
     assert.equal(serveur.ligne("app_rules", { target_value: "com.duolingo" }).daily_limit_minutes, 30);
 
+    await ouvrir(page, "schedules");
     const planning = plannings(page);
     // L'aide sous le nom poussait la liste du type plus bas que le champ (parent, 25/12/2026).
     const [champ, type] = await Promise.all([planning.getByPlaceholder("Nom du planning"), planning.getByLabel("Type de planning")].map((l) => l.boundingBox()));
@@ -593,6 +611,7 @@ essai("Supprimer un planning : confirmation, puis plus rien sur le serveur ni à
     child_schedules: [...TABLES.child_schedules, { ...TABLES.child_schedules[0], id: "cs-autre", child_id: "00000000-0000-4000-8000-0000000000aa" }],
   } });
   await avecPage(serveur, async (page) => {
+    await ouvrir(page, "schedules");
     const planning = plannings(page);
     const question = planning.locator(".confirm-box");
     const texte = async () => (await question.innerText()).replace(/\s+/g, " ");
@@ -631,6 +650,7 @@ essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur 
   // Lundi a sa propre limite (cas d'un parent, 25/12/2026) : elle l'emportait sur le repère choisi.
   const serveur = new ServeurRegles({ tables: { access_policies: politiques, screen_time_limits: [limite(1, 10), limite(6, 60), limite(0, 60)] } });
   await avecPage(serveur, async (page) => {
+    await ouvrir(page, "time");
     // Préréglage : plusieurs écritures, dont des champs que le parent n'a pas touchés.
     const jeune = temps(page).getByRole("button", { name: /Jeune enfant/ });
     assert.equal(await temps(page).getByTestId("time-preset-current").innerText(), "Personnalisé");
@@ -651,6 +671,7 @@ essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur 
 
     serveur.ecritures.length = 0;
     await jour(page, "Sam").click();
+    await ouvrir(page, "categories");
     await categorie(page, "Jeux").locator("input").click();
     await page.keyboard.press("Tab");
     await serveur.calme(page);
@@ -666,6 +687,7 @@ essai("Un réglage n'en annule pas un autre : l'écran montre ce que le serveur 
     assert.equal(await categorie(page, "Jeux").locator("input").inputValue(), "20");
     ok("quota vidé : il revient à la valeur enregistrée, rien n'est écrit");
 
+    await ouvrir(page, "guards");
     await bouton(verrous(page), "Effacer").click();
     await serveur.calme(page);
     await commeLeServeur(page, serveur);
@@ -682,6 +704,7 @@ essai("Dates de vacances : la base refuse une fin avant le début", async () => 
   const politiques = [{ ...TABLES.access_policies[0], vacation_from: "2027-02-06", vacation_until: "2027-02-20" }];
   const serveur = new ServeurRegles({ tables: { access_policies: politiques } });
   await avecPage(serveur, async (page) => {
+    await ouvrir(page, "guards");
     const du = verrous(page).getByLabel("Du", { exact: true });
     const au = verrous(page).getByLabel("Au", { exact: true });
     await centrer(du);
@@ -722,6 +745,7 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   await avecPage(serveur, async (page) => {
     const refuser = (table) => { serveur.refus = (r) => (r.table === table && r.methode !== "GET" ? { code: "42501", message: "permission denied", statut: 403 } : null); };
+    await ouvrir(page, "schedules");
     const planning = plannings(page);
     const nom = planning.getByPlaceholder("Nom du planning");
     const ajouter = bouton(planning, "Ajouter le planning");
@@ -733,6 +757,7 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
     if (captures) await page.screenshot({ path: join(captures, "erreur-dans-la-carte-390.png") });
     ok("échec dans la carte du bas : le message est sous le bouton, visible sans défiler ; le nom tapé reste");
 
+    await ouvrir(page, "time");
     refuser("time_limits_save");
     await centrer(bouton(temps(page), PAR_JOUR));
     await jour(page, "Lun").fill("25");
@@ -756,6 +781,7 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
     ok("nouvel essai avec « Enregistrer » : enregistré, le message disparaît");
 
     // La case revient à la valeur du serveur.
+    await ouvrir(page, "guards");
     refuser("access_policies");
     const installer = page.getByText("jusqu’à validation du parent").locator("..").locator("input");
     await installer.click();
@@ -775,6 +801,7 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
     serveur.refus = null;
 
     // L'autre parent bloque « Vidéo » pendant que celui-ci en change le quota.
+    await ouvrir(page, "categories");
     const video = categorie(page, "Vidéo");
     await video.locator("input").fill("50");
     const regle = serveur.ligne("app_rules", { target_value: "video" });
@@ -794,11 +821,12 @@ essai("Un échec se lit là où le parent vient d'appuyer", async () => {
 essai("« Verrouiller » : envoyé, en attente, puis ce qui s'est passé", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
-    await bouton(zone, "Verrouiller").click();
-    await etat(page, "Verrouiller").getByText("Envoyé, en attente du téléphone…").waitFor();
-    assert.ok(await bouton(zone, "Verrouiller").isDisabled());
-    assert.ok(await bouton(zone, "Pause").isEnabled());
+    const zone = await ouvrir(page, "instant");
+    await bouton(zone, LOCK).click();
+    await etat(page, LOCK).getByText("Envoyé, en attente du téléphone…").waitFor();
+    assert.ok(await bouton(zone, LOCK).isDisabled());
+    assert.ok(await bouton(zone, PAUSE).isEnabled());
+    assert.ok(await bouton(zone, BLOCK).isEnabled());
     assert.ok(await bouton(zone, "Faire sonner").isEnabled());
     if (captures) await zone.screenshot({ path: join(captures, "commande-en-attente-390.png") });
     ok("« Envoyé, en attente du téléphone… » sous le bouton, désactivé ; les autres restent libres");
@@ -811,10 +839,10 @@ essai("« Verrouiller » : envoyé, en attente, puis ce qui s'est passé", async
     serveur.repond(serveur.derniere("lock_now"), "screen_locked", { horloge: 3 * H });
     const heure = new Date(serveur.derniere("lock_now").delivered_at)
       .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU });
-    await etat(page, "Verrouiller").getByText(`Écran verrouillé à ${heure}.`).waitFor();
-    await etat(page, "Verrouiller").getByText("Si l’écran était déjà éteint, rien ne change à l’écran.").waitFor();
-    assert.ok(await bouton(zone, "Verrouiller").isEnabled());
-    assert.ok(await bouton(zone, "Verrouiller").evaluate((el) => document.activeElement === el));
+    await etat(page, LOCK).getByText(`Écran verrouillé à ${heure}.`).waitFor();
+    await etat(page, LOCK).getByText("Si l’écran était déjà éteint, rien ne change à l’écran.").waitFor();
+    assert.ok(await bouton(zone, LOCK).isEnabled());
+    assert.ok(await bouton(zone, LOCK).evaluate((el) => document.activeElement === el));
     ok(`« Écran verrouillé à ${heure} » (heure du serveur, pas celle du téléphone), avec la phrase sur l'écran éteint ; le bouton revient, focus compris`);
   });
 });
@@ -822,6 +850,7 @@ essai("« Verrouiller » : envoyé, en attente, puis ce qui s'est passé", async
 essai("Téléphone très rapide : sa réponse se voit dès la première relecture", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
+    const zone = await ouvrir(page, "instant");
     // Le téléphone répond avant même que la console sache sa commande acceptée, et seule
     // la première relecture de la liste aboutit.
     const envoyer = serveur.commande.bind(serveur);
@@ -831,37 +860,37 @@ essai("Téléphone très rapide : sa réponse se voit dès la première relectur
     const plusTard = new Promise((fin) => { finir = fin; });
     serveur.retard = ({ table, methode, url }) => (table === "commands" && methode === "GET"
       && url.searchParams.get("limit") !== "1" && ++relectures > 1 ? plusTard : 0);
-    await bouton(instant(page), "Pause").click();
+    await bouton(zone, PAUSE).click();
     await etat(page, "Reprendre").getByText(/^Pause posée à \d\d:\d\d\.$/).waitFor();
-    assert.ok(await bouton(instant(page), "Reprendre").isEnabled());
+    assert.ok(await bouton(zone, "Reprendre").isEnabled());
     finir();
     ok("une seule relecture suffit : « Pause posée à … », et « Reprendre » est actif");
   });
 });
 
-essai("Bascule « Pause » / « Reprendre »", async () => {
+essai("Bascule « Mettre en pause » / « Reprendre » et « Bloquer » / « Débloquer »", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     if (captures) await zone.screenshot({ path: join(captures, "pause-verrouillage-repos-390.png") });
     // Sans aucun compte rendu : état inconnu, « Reprendre » reste accessible.
     await zone.getByText("Le téléphone est déjà en pause ?").waitFor();
     assert.equal(await bouton(zone, "Reprendre").count(), 1);
-    ok("état inconnu : « Pause », avec un lien « Reprendre » dessous");
+    ok("état inconnu : « Mettre en pause », avec un lien « Reprendre » dessous");
 
     await zone.getByLabel("Durée de la pause").selectOption("15");
-    await bouton(zone, "Pause").click();
-    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    await bouton(zone, PAUSE).click();
+    await etat(page, PAUSE).getByText("Envoyé, en attente du téléphone…").waitFor();
     assert.deepEqual(serveur.derniere("pause").payload, { duration_minutes: 15 });
     assert.ok(await zone.getByLabel("Durée de la pause").isDisabled());
     assert.equal(await bouton(zone, "Reprendre").count(), 0);
-    ok("tant que le téléphone n'a pas répondu, le bouton reste « Pause » : il ne suit pas l'appui");
+    ok("tant que le téléphone n'a pas répondu, le bouton reste « Mettre en pause » : il ne suit pas l'appui");
 
     serveur.repond(serveur.derniere("pause"), "paused");
     await bouton(zone, "Reprendre").waitFor();
     await etat(page, "Reprendre").getByText(/^Pause posée à \d\d:\d\d\.$/).waitFor();
     await zone.getByText(/^En pause jusqu’à \d\d:\d\d\.$/).waitFor();
-    assert.equal(await bouton(zone, "Pause").count(), 0);
+    assert.equal(await bouton(zone, PAUSE).count(), 0);
     if (captures) await zone.screenshot({ path: join(captures, "pause-active-390.png") });
     ok("pause posée : le bouton devient « Reprendre », la fin de la pause est rappelée à la place de la durée");
 
@@ -870,35 +899,37 @@ essai("Bascule « Pause » / « Reprendre »", async () => {
     await serveur.calme(page);
     assert.equal(await bouton(zone, "Reprendre").count(), 1);
     await avancer(page, serveur, MIN);
-    await bouton(zone, "Pause").waitFor();
-    await etat(page, "Pause").getByText(/^Pause terminée à \d\d:\d\d\.$/).waitFor();
-    ok("pause minutée finie : « Pause » revient tout seul, sans compte rendu ni appui");
+    await bouton(zone, PAUSE).waitFor();
+    await etat(page, PAUSE).getByText(/^Pause terminée à \d\d:\d\d\.$/).waitFor();
+    ok("pause minutée finie : « Mettre en pause » revient tout seul, sans compte rendu ni appui");
 
-    // Pause sans durée : seule une reprise y met fin.
-    await zone.getByLabel("Durée de la pause").selectOption("");
-    await bouton(zone, "Pause").click();
-    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    // Bloquer le téléphone (pause sans durée) : seule une reprise y met fin.
+    await bouton(zone, BLOCK).click();
+    await etat(page, BLOCK).getByText("Envoyé, en attente du téléphone…").waitFor();
+    assert.deepEqual(serveur.derniere("pause").payload, {});
     serveur.repond(serveur.derniere("pause"), "paused");
-    await zone.getByText("En pause jusqu’à « Reprendre ».").waitFor();
+    await bouton(zone, UNBLOCK).waitFor();
+    await zone.getByText(/^Téléphone bloqué depuis \d\d:\d\d/).waitFor();
     await avancer(page, serveur, 3 * H, TEL);
     await serveur.calme(page);
-    assert.equal(await bouton(zone, "Reprendre").count(), 1);
-    ok("pause sans durée : toujours en pause 3 heures après, la date limite de la commande passée");
-    await bouton(zone, "Reprendre").click();
-    await etat(page, "Reprendre").getByText("Envoyé, en attente du téléphone…").waitFor();
+    assert.equal(await bouton(zone, UNBLOCK).count(), 1);
+    ok("blocage sans durée : toujours bloqué 3 heures après, la date limite de la commande passée");
+    await bouton(zone, UNBLOCK).click();
+    await etat(page, UNBLOCK).getByText("Envoyé, en attente du téléphone…").waitFor();
     serveur.repond(serveur.derniere("resume"), "resumed");
-    await etat(page, "Pause").getByText(/^Reprise à \d\d:\d\d\.$/).waitFor();
-    ok("« Reprendre » : « Reprise à … », et le bouton redevient « Pause »");
+    await bouton(zone, BLOCK).waitFor();
+    await etat(page, BLOCK).getByText(/^Téléphone débloqué à \d\d:\d\d\.$/).waitFor();
+    ok("« Débloquer le téléphone » : « Téléphone débloqué à … », et le bouton redevient « Bloquer le téléphone »");
   });
 
-  // La pause date d'avant les 20 dernières commandes : elle est cherchée à part.
+  // Le blocage date d'avant les 20 dernières commandes : il est cherché à part.
   const ancien = new ServeurRegles();
   ancien.commande("pause", { ilYaMs: 26 * H, statut: "acked", resultat: "paused" });
   for (let i = 0; i < 25; i++) ancien.commande("message", { ilYaMs: (25 - i) * H, statut: "acked", resultat: "message_shown", payload: { message: `Bonjour ${i}`, level: "normal" } });
   await avecPage(ancien, async (page) => {
-    await bouton(instant(page), "Reprendre").waitFor();
-    await instant(page).getByText("En pause jusqu’à « Reprendre ».").waitFor();
-    ok("pause posée hier, suivie de 25 messages : le bouton dit bien « Reprendre »");
+    const zone = await ouvrir(page, "instant");
+    await bouton(zone, UNBLOCK).waitFor();
+    ok("blocage posé hier, suivi de 25 messages : le bouton dit bien « Débloquer le téléphone »");
   });
 });
 
@@ -911,7 +942,7 @@ essai("Bascule « Faire sonner » / « Arrêter la sonnerie », et téléphone v
     { ...TABLES.devices[0], id: DEUX, label: "Tablette du salon", model: "SM-E2E01", last_seen_at: vuIlYA(6 * MIN) },
   ] } });
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     const choix = zone.getByLabel("Téléphone concerné");
     assert.equal(await choix.inputValue(), TEL);
     // Les derniers contacts s'inversent : la cible ne bouge pas.
@@ -940,10 +971,12 @@ essai("Bascule « Faire sonner » / « Arrêter la sonnerie », et téléphone v
     assert.equal(serveur.derniere("ring_stop").device_id, TEL);
     serveur.repond(serveur.derniere("ring_stop"), "ring_stopped");
     serveur.derniere("ring").command_receipts = { read_at: null, ring_ended_at: serveur.heure(), ring_end_reason: "parent" };
-    await historique(page).getByText("Sonnerie arrêtée par vous.").first().waitFor();
     await bouton(zone, "Faire sonner").waitFor();
     await choix.selectOption(TEL);
     await etat(page, "Faire sonner").getByText("Sonnerie arrêtée par vous.").waitFor();
+    await ouvrir(page, "history");
+    await historique(page).getByText("Sonnerie arrêtée par vous.").first().waitFor();
+    await ouvrir(page, "instant");
     ok("arrêt envoyé au téléphone qui sonne, pas à celui qui est choisi ; « Sonnerie arrêtée par vous. »");
 
     // Sonnerie finie d'elle-même.
@@ -957,31 +990,26 @@ essai("Bascule « Faire sonner » / « Arrêter la sonnerie », et téléphone v
   });
 });
 
-essai("Message : taille, son, et ce que le téléphone en a fait", async () => {
+essai("Message à l'écran (Messagerie) : taille, son, heure du dernier message et ce que le téléphone en a fait", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
-    const champ = zone.getByPlaceholder("Message à afficher");
-    // Le champ et son bouton « Ajouter un émoji » se partagent toute la largeur du bloc, sans vide.
-    const bords = await champ.evaluate((el) => {
-      const [c, emojis, bloc] = [el, el.nextElementSibling, el.closest(".instant-message")].map((x) => x.getBoundingClientRect());
-      return { gauche: c.left - bloc.left, droite: bloc.right - emojis.right, entre: emojis.left - c.right, bouton: emojis.width };
-    });
-    assert.ok(Math.abs(bords.gauche) <= 1 && Math.abs(bords.droite) <= 1, `champ et bouton des émojis en retrait : ${JSON.stringify(bords)}`);
-    assert.ok(bords.entre >= 0 && bords.entre <= 12 && bords.bouton <= 48, `le champ ne prend pas toute la place laissée par le bouton : ${JSON.stringify(bords)}`);
-    await bouton(zone, "Envoyer").click();
-    await zone.getByRole("alert").getByText("Écrivez d’abord le message.").waitFor();
-    assert.ok(await champ.evaluate((el) => document.activeElement === el));
+    await page.locator(".menu-btn").click();
+    await page.locator(".nav-label").getByText("Messagerie", { exact: true }).click();
+    await page.getByRole("button", { name: "À l’écran, tout de suite" }).click();
+    // Le chargement à la demande de la vue Messagerie a affiché son squelette initial : on remet le compteur à zéro ici.
+    await page.evaluate(() => { window.squelettes = 0; });
+    const zone = page.locator(".unified-composer");
+    const champ = zone.getByLabel("Écrire un message…");
+    const statut = zone.getByTestId("composer-screen-status");
+    assert.ok(await bouton(zone, "Envoyer").isDisabled());
     assert.equal(serveur.lignes("commands").length, 0);
-    ok("champ et bouton des émojis sur toute la largeur ; « Envoyer » sans texte dit d'écrire d'abord et y place le clavier");
+    ok("« Envoyer » désactivé tant que le champ est vide");
 
     await champ.fill("À table !");
-    assert.equal(await zone.getByRole("alert").count(), 0);
     assert.ok(await zone.getByLabel("En grand").isChecked());
     assert.ok(await zone.getByLabel("Avec son").isChecked());
-    if (captures) await zone.locator(".instant-message").screenshot({ path: join(captures, "bloc-message-390.png") });
     await bouton(zone, "Envoyer").click();
-    await etat(page, "Envoyer").getByText("Envoyé, en attente du téléphone…").waitFor();
+    await statut.getByText("Envoyé, en attente du téléphone…").waitFor();
     assert.deepEqual(serveur.derniere("message").payload, { message: "À table !", level: "important", sound: true });
     assert.equal(await champ.inputValue(), "");
     ok("« En grand » et « Avec son » au départ ; le message part avec les deux choix et le champ se vide");
@@ -1002,69 +1030,48 @@ essai("Message : taille, son, et ce que le téléphone en a fait", async () => {
     const [premier, second] = serveur.lignes("commands", { type: "message" });
     serveur.repond(premier, "message_fullscreen_sound_limited").command_receipts = { read_at: serveur.heure(), ring_ended_at: null, ring_end_reason: null };
     serveur.repond(second, "message_shown_sound_off");
-    await etat(page, "Envoyer").getByText("Message affiché dans une notification.").waitFor();
-    await etat(page, "Envoyer").getByText("Sans son, comme demandé.").waitFor();
-    assert.equal(await zone.locator("ul.plain").count(), 0);
-    const liste = historique(page).locator("ul.plain");
-    await liste.getByText("Message affiché en grand sur l’écran du téléphone.").waitFor();
-    await liste.getByText(/Le son n’a pas été joué à l’arrivée du message \(un son toutes les 15 secondes au plus/).waitFor();
-    await liste.getByText(/^Lu à \d\d:\d\d$/).waitFor();
+    await statut.getByText("Message affiché dans une notification.").waitFor();
+    await statut.getByText(/Dernier message \(\d\d:\d\d\) : sans son, comme demandé\./).waitFor();
     assert.ok(!(await zone.innerText()).includes("sound_"));
-    assert.ok(!(await historique(page).innerText()).includes("sound_"));
-    ok("comptes rendus avec suffixe de son : traduits, « Lu à … » affiché, aucun code brut ; la liste n'est plus dans « Pause & verrouillage »");
+    ok("comptes rendus avec suffixe de son : traduits avec l'heure du dernier message (A2e), aucun code brut");
 
     // Une appli enfant plus ancienne ne sait pas couper le son : la console ne promet rien.
     await champ.fill("Range ta chambre");
     await bouton(zone, "Envoyer").click();
     await serveur.calme(page);
     serveur.repond(serveur.derniere("message"), "message_shown");
-    await etat(page, "Envoyer").getByText("Cette version de l’appli enfant ne tient pas encore compte du choix du son.").waitFor();
-    ok("appli enfant trop ancienne pour le choix du son : la console le dit");
-
-    // Écrit avant « Pause », il part juste après ; refusé, il reste dans le champ.
-    await champ.fill("On part dans 5 minutes");
-    serveur.refus = (r) => (r.table === "commands" && r.corps.type === "message" ? { code: "42501", message: "permission denied", statut: 403 } : null);
-    await bouton(zone, "Pause").click();
-    await zone.getByRole("alert").getByText(/Le message n’est pas parti, il reste dans le champ/).waitFor();
-    assert.equal(serveur.lignes("commands", { type: "pause" }).length, 1);
-    assert.equal(await champ.inputValue(), "On part dans 5 minutes");
-    ok("« Pause » acceptée mais message refusé : c'est dit, et le texte reste");
-    serveur.refus = null;
-    await bouton(zone, "Verrouiller").click();
-    await serveur.calme(page);
-    assert.equal(serveur.derniere("message").payload.message, "On part dans 5 minutes");
-    assert.equal(await champ.inputValue(), "");
-    ok("« Verrouiller » ensuite : le message écrit part juste après");
+    await statut.getByText(/Dernier message \(\d\d:\d\d\) : cette version de l’application enfant ne tient pas encore compte du choix du son\./).waitFor();
+    ok("appli enfant trop ancienne pour le choix du son : c'est dit");
   });
 });
 
 essai("Le téléphone ne répond pas : le dire, et pouvoir annuler", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
-    await bouton(zone, "Pause").click();
-    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    const zone = await ouvrir(page, "instant");
+    await bouton(zone, PAUSE).click();
+    await etat(page, PAUSE).getByText("Envoyé, en attente du téléphone…").waitFor();
     serveur.contact(TEL);
     await avancer(page, serveur, 110_000);
     await serveur.calme(page);
-    assert.ok(await bouton(zone, "Pause").isDisabled());
+    assert.ok(await bouton(zone, PAUSE).isDisabled());
     await avancer(page, serveur, 10_000);
-    await etat(page, "Pause").getByText(/^Toujours pas de réponse du téléphone\. La commande reste valable et expire à \d\d:\d\d\.$/).waitFor();
-    assert.ok(await bouton(zone, "Pause").isEnabled());
+    await etat(page, PAUSE).getByText(/^Toujours pas de réponse du téléphone\. La commande reste valable et expire à \d\d:\d\d\.$/).waitFor();
+    assert.ok(await bouton(zone, PAUSE).isEnabled());
     ok("bouton bloqué 2 minutes, pas plus : il redevient libre et dit que la commande reste valable");
     const annuler = zone.getByRole("button", { name: "Annuler : Pause" });
     await annuler.click();
-    await etat(page, "Pause").getByText("Commande annulée : le téléphone ne la recevra pas.").waitFor();
+    await etat(page, PAUSE).getByText("Commande annulée : le téléphone ne la recevra pas.").waitFor();
     assert.equal(serveur.derniere("pause").status, "cancelled");
     ok("« Annuler » : la commande encore en attente est annulée sur le serveur");
   });
 
   const silencieux = new ServeurRegles({ tables: { devices: [{ ...TABLES.devices[0], last_seen_at: new Date(Date.now() - 3 * H).toISOString() }] } });
   await avecPage(silencieux, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     await zone.getByText(/Dernier signal de ce téléphone : .* Depuis, plus rien/).waitFor();
-    await bouton(zone, "Verrouiller").click();
-    await etat(page, "Verrouiller").getByText(/Envoyé, mais ce téléphone ne donne plus signe de vie/).waitFor();
+    await bouton(zone, LOCK).click();
+    await etat(page, LOCK).getByText(/Envoyé, mais ce téléphone ne donne plus signe de vie/).waitFor();
     // Relevée juste avant l'appui sur « Annuler » : trop tard.
     silencieux.derniere("lock_now").status = "delivered";
     await zone.getByRole("button", { name: "Annuler : Verrouillage" }).click();
@@ -1076,28 +1083,28 @@ essai("Le téléphone ne répond pas : le dire, et pouvoir annuler", async () =>
 essai("Rappuyer quand le téléphone ne répond pas : la nouvelle commande remplace l'ancienne", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     await zone.getByLabel("Durée de la pause").selectOption("30");
-    await bouton(zone, "Pause").click();
+    await bouton(zone, PAUSE).click();
     const premiere = await attendreCommande(serveur, "pause");
     await avancer(page, serveur, 25 * MIN, TEL);
-    await etat(page, "Pause").getByText(/^Toujours pas de réponse du téléphone/).waitFor();
-    await bouton(zone, "Pause").click();
-    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    await etat(page, PAUSE).getByText(/^Toujours pas de réponse du téléphone/).waitFor();
+    await bouton(zone, PAUSE).click();
+    await etat(page, PAUSE).getByText("Envoyé, en attente du téléphone…").waitFor();
     assert.equal(await zone.getByRole("alert").count(), 0);
     assert.equal(premiere.status, "cancelled");
     const nouvelle = serveur.derniere("pause");
     assert.equal(nouvelle.status, "pending");
     assert.ok(Date.parse(nouvelle.expires_at) - serveur.maintenant() > 29 * MIN);
-    ok("« Pause » 30 minutes redemandée 25 minutes plus tard : l'ancienne est annulée, la nouvelle dure bien 30 minutes");
+    ok("« Mettre en pause » 30 minutes redemandée 25 minutes plus tard : l'ancienne est annulée, la nouvelle dure bien 30 minutes");
 
     // Le téléphone relève la première au moment du second appui : trop tard pour la remplacer.
-    await bouton(zone, "Verrouiller").click();
+    await bouton(zone, LOCK).click();
     const verrou = await attendreCommande(serveur, "lock_now");
     await avancer(page, serveur, 3 * MIN);
-    await etat(page, "Verrouiller").getByText(/^Toujours pas de réponse du téléphone/).waitFor();
+    await etat(page, LOCK).getByText(/^Toujours pas de réponse du téléphone/).waitFor();
     serveur.releve(verrou);
-    await bouton(zone, "Verrouiller").click();
+    await bouton(zone, LOCK).click();
     await jusqua(() => serveur.lignes("commands", { type: "lock_now" }).length === 2, "second verrouillage");
     await serveur.calme(page);
     assert.equal(verrou.status, "delivered");
@@ -1109,29 +1116,25 @@ essai("Rappuyer quand le téléphone ne répond pas : la nouvelle commande rempl
 essai("Commande envoyée il y a longtemps : son résultat s'affiche quand même", async () => {
   const serveur = new ServeurRegles();
   serveur.contact(TEL);
-  const pause = serveur.commande("pause", { ilYaMs: 40 * MIN });
-  serveur.commande("message", { ilYaMs: 30 * MIN, payload: { message: "À table !", level: "important", sound: true } });
+  const pause = serveur.commande("pause", { ilYaMs: 40 * MIN, payload: { duration_minutes: 60 } });
   // Relevée une minute avant l'ouverture de la page.
   serveur.commande("lock_now", { ilYaMs: 14 * MIN, statut: "acked", resultat: "screen_locked", relevee: Date.now() - MIN });
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
-    await etat(page, "Verrouiller").getByText(/^Écran verrouillé (hier )?à \d\d:\d\d\.$/).waitFor();
+    const zone = await ouvrir(page, "instant");
+    await etat(page, LOCK).getByText(/^Écran verrouillé (hier )?à \d\d:\d\d\.$/).waitFor();
     ok("exécutée juste avant l'ouverture de la page : son résultat est sous le bouton");
-    await etat(page, "Pause").getByText(/^Toujours pas de réponse du téléphone/).waitFor();
+    await etat(page, PAUSE).getByText(/^Toujours pas de réponse du téléphone/).waitFor();
     serveur.repond(pause, "paused");
     await avancer(page, serveur, 10_000);
     await etat(page, "Reprendre").getByText(/^Pause posée à \d\d:\d\d\.$/).waitFor();
     ok("envoyée 40 minutes avant l'ouverture de la page : la réponse du téléphone s'affiche sous le bouton");
-    await zone.getByRole("button", { name: "Annuler : Message" }).click();
-    await etat(page, "Envoyer").getByText("Commande annulée : le téléphone ne la recevra pas.").waitFor();
-    ok("annulée 30 minutes après son envoi : c'est confirmé sous le bouton");
   });
 });
 
 essai("« Faire sonner » par erreur : l'annuler aussitôt, ou l'arrêter dès que le téléphone l'a reçu", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     await bouton(zone, "Faire sonner").click();
     await zone.getByRole("button", { name: "Annuler : Sonnerie" }).click();
     await etat(page, "Faire sonner").getByText("Commande annulée : le téléphone ne la recevra pas.").waitFor();
@@ -1162,19 +1165,19 @@ essai("Ce qui reste toujours visible, et les règles lues avant les appareils", 
   const livres = new Promise((fin) => { livrer = fin; });
   serveur.retard = (r) => (r.table === "devices" ? livres : 0);
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     await zone.getByText("Lecture des téléphones…").waitFor();
-    assert.ok(await bouton(zone, "Verrouiller").isDisabled());
+    assert.ok(await bouton(zone, LOCK).isDisabled());
     assert.equal(await zone.getByText("Aucun appareil appairé").count(), 0);
     livrer();
     await zone.getByText(/La supervision est arrêtée sur ce téléphone/).waitFor();
-    assert.ok(await bouton(zone, "Verrouiller").isEnabled());
-    await bouton(zone, "Verrouiller").click();
+    assert.ok(await bouton(zone, LOCK).isEnabled());
+    await bouton(zone, LOCK).click();
     await serveur.calme(page);
     assert.equal(serveur.derniere("lock_now").device_id, TEL);
     ok("règles lues avant les appareils : « Lecture des téléphones… », puis les boutons marchent sans autre geste");
 
-    assert.equal(await zone.locator("details").getAttribute("open"), null);
+    assert.equal(await zone.locator("details.instant-help").getAttribute("open"), null);
     for (const texte of [/L’appel d’urgence \(112\) n’est jamais bloqué/, /La supervision est arrêtée sur ce téléphone/, /« Verrouiller » ne fera rien pour l’instant/]) {
       assert.ok(await zone.getByText(texte).isVisible(), String(texte));
     }
@@ -1189,11 +1192,13 @@ essai("Effacer des commandes : la sélection survit aux nouvelles", async () => 
   const serveur = new ServeurRegles();
   for (let i = 0; i < 6; i++) serveur.commande("message", { ilYaMs: (7 - i) * H, statut: "acked", resultat: "message_shown", payload: { message: `Bonjour ${i}`, level: "normal" } });
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    await ouvrir(page, "history");
     const cases = historique(page).locator("ul.plain input.row-check");
     await cases.last().check();
-    await bouton(zone, "Verrouiller").click();
+    const zone = await ouvrir(page, "instant");
+    await bouton(zone, LOCK).click();
     await serveur.calme(page);
+    await ouvrir(page, "history");
     assert.equal(await cases.count(), 7);
     assert.ok(await cases.last().isChecked());
     await cases.last().uncheck();
@@ -1211,13 +1216,14 @@ essai("Horloge du parent fausse, ou serveur sans public.server_now()", async () 
     serveur.commande("pause", { ilYaMs: 10 * MIN, payload: { duration_minutes: 15 }, statut: "acked", resultat: "paused" });
     serveur.commande("ring", { ilYaMs: 20_000, statut: "acked", resultat: "ringing" });
     await avecPage(serveur, async (page) => {
-      const zone = instant(page);
+      const zone = await ouvrir(page, "instant");
       await bouton(zone, "Reprendre").waitFor();
       await bouton(zone, "Arrêter la sonnerie").waitFor();
-      await bouton(zone, "Verrouiller").click();
-      await etat(page, "Verrouiller").getByText("Envoyé, en attente du téléphone…").waitFor();
+      await bouton(zone, LOCK).click();
+      await etat(page, LOCK).getByText("Envoyé, en attente du téléphone…").waitFor();
       await serveur.calme(page);
-      assert.ok(await bouton(zone, "Verrouiller").isDisabled());
+      assert.ok(await bouton(zone, LOCK).isDisabled());
+      await ouvrir(page, "history");
       assert.equal(await historique(page).locator("ul.plain").getByText("Expirée").count(), 0);
       ok(`horloge du parent qui ${quoi} : pause, sonnerie et attente restent justes`);
     });
@@ -1226,10 +1232,10 @@ essai("Horloge du parent fausse, ou serveur sans public.server_now()", async () 
     const serveur = new ServeurRegles({ rpc: reponse ? {} : { server_now: () => null } });
     if (reponse) serveur.refus = (r) => (r.table === "server_now" ? reponse : null);
     await avecPage(serveur, async (page) => {
-      const zone = instant(page);
-      await bouton(zone, "Verrouiller").click();
+      const zone = await ouvrir(page, "instant");
+      await bouton(zone, LOCK).click();
       serveur.repond(await attendreCommande(serveur, "lock_now"), "screen_locked");
-      await etat(page, "Verrouiller").getByText(/^Écran verrouillé à/).waitFor();
+      await etat(page, LOCK).getByText(/^Écran verrouillé à/).waitFor();
       assert.deepEqual(await alerte(page).allInnerTexts(), []);
       ok(`heure du serveur indisponible (${quoi}) : rien d'affiché, la carte marche comme avant`);
     });
@@ -1246,96 +1252,103 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
   };
   for (const [largeur, hauteur, sens] of [[320, 640, "ltr"], [195, 422, "ltr"], [640, 400, "ltr"], [390, 844, "rtl"], [1280, 800, "ltr"]]) {
     const serveur = new ServeurRegles({ tables });
-    serveur.commande("pause", { ilYaMs: 3 * MIN });
+    serveur.commande("pause", { ilYaMs: 3 * MIN, payload: { duration_minutes: 30 } });
     serveur.commande("ring", { ilYaMs: 5_000, statut: "acked", resultat: "ringing" });
-    serveur.commande("message", { ilYaMs: 2 * MIN, statut: "acked", resultat: "message_priority_notification_sound_limited", payload: { message: "À table !", level: "important", sound: true } });
     serveur.refus = (r) => (["time_limits_save", "app_rules", "child_schedules"].includes(r.table) && r.methode !== "GET"
       ? { code: "42501", message: "permission denied", statut: 403 } : null);
     await avecPage(serveur, async (page) => {
-      await page.evaluate((dir) => {
-        document.documentElement.dir = dir;
-        document.querySelectorAll(".rules-cols details").forEach((d) => { d.open = true; });
-      }, sens);
+      await page.evaluate((dir) => { document.documentElement.dir = dir; }, sens);
+      const verifierCartes = async (quoi) => {
+        const deborde = await page.evaluate(() => [...document.querySelectorAll(".rules-cols .card")].flatMap((carte) => {
+          const cadre = carte.getBoundingClientRect();
+          const vue = document.documentElement.clientWidth;
+          return [carte, ...carte.querySelectorAll("*")].filter((el) => {
+            const b = el.getBoundingClientRect();
+            return b.width > 1 && (b.left < Math.max(cadre.left, 0) - 1 || b.right > Math.min(cadre.right, vue) + 1);
+          }).map((el) => `${el.tagName.toLowerCase()} « ${(el.textContent ?? "").trim().slice(0, 40)} »`);
+        }));
+        assert.deepEqual(deborde, [], `${largeur} px ${sens} (${quoi}) : contenu hors de sa carte`);
+      };
+      // Page repliée : toutes les 8 parties tiennent sans déborder.
+      await verifierCartes("repliée");
+      // Pause & verrouillage : durée de pause bien entière, boutons >= 40px.
+      const zone = await ouvrir(page, "instant");
+      await zone.locator("details.instant-help").evaluate((d) => { d.open = true; });
+      await verifierCartes("instant");
+      const petits = await zone.locator("button:visible, select:visible, summary:visible").evaluateAll((els) =>
+        els.filter((el) => el.getBoundingClientRect().height < 40 && !el.closest(".instant-resume") && !el.closest(".regles-partie > summary")).map((el) => el.textContent));
+      assert.deepEqual(petits, [], "touches trop petites");
       // Un message d'erreur dans chaque carte : il doit tenir, lui aussi.
+      await ouvrir(page, "time");
       await jour(page, "Lun").fill("90");
       await bouton(temps(page), PAR_JOUR).click();
+      await verifierCartes("time");
+      await ouvrir(page, "categories");
       await categorie(page, "Jeux").locator("input").fill("25");
+      await verifierCartes("categories");
+      await ouvrir(page, "apps");
       await page.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
       await choisir(page.getByRole("combobox", { name: "YouTube Kids" }), "block");
       await serveur.calme(page);
+      await verifierCartes("apps");
+      await ouvrir(page, "schedules");
       await plannings(page).getByRole("checkbox").first().click();
       await serveur.calme(page);
-      assert.equal(await alerte(page).count(), 4);
-      // Chaque élément tient dans sa carte (donc dans l'écran), sans barre de défilement.
-      const deborde = await page.evaluate(() => [...document.querySelectorAll(".rules-cols .card")].flatMap((carte) => {
-        const cadre = carte.getBoundingClientRect();
-        const vue = document.documentElement.clientWidth;
-        return [carte, ...carte.querySelectorAll("*")].filter((el) => {
-          const b = el.getBoundingClientRect();
-          return b.width > 1 && (b.left < Math.max(cadre.left, 0) - 1 || b.right > Math.min(cadre.right, vue) + 1);
-        }).map((el) => `${el.tagName.toLowerCase()} « ${(el.textContent ?? "").trim().slice(0, 40)} »`);
-      }));
-      assert.deepEqual(deborde, [], `${largeur} px ${sens} : contenu hors de sa carte`);
+      await verifierCartes("schedules");
       const coupes = await page.locator(".rules-cols .tbl-wrap").evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
       assert.ok(coupes.every((n) => n <= 0), `${largeur} px : tableau coupé de ${coupes} px`);
-      const petits = await instant(page).locator("button:visible, select:visible, summary:visible").evaluateAll((els) =>
-        els.filter((el) => el.getBoundingClientRect().height < 40 && !el.closest(".instant-resume")).map((el) => el.textContent));
-      assert.deepEqual(petits, [], "touches trop petites");
       if (captures && largeur <= 390) await page.screenshot({ path: join(captures, `affichage-${largeur}-${sens}.png`), fullPage: true });
       ok(`${largeur} × ${hauteur}${sens === "rtl" ? " de droite à gauche" : ""} : rien ne dépasse, explications et messages d'erreur compris`);
     }, { largeur, hauteur });
   }
 });
 
-/* ------------------------------------------------------- 6. Demandes du parent du 27/12/2026 */
-essai("Page rangée : des parties repliées, chacune avec son état", async () => {
+/* ------------------------------------------------------- 6. Demandes du parent (Lot A2) */
+essai("Page rangée : 8 parties repliées à l'arrivée, une seule ouverte à la fois, chacune avec son état", async () => {
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.commande("lock_now", { ilYaMs: 3 * H, statut: "acked", resultat: "screen_locked" });
   await avecPage(serveur, async (page) => {
     const parties = page.locator(".rules-cols details.regles-partie");
     const ouvertes = () => page.locator(".rules-cols details.regles-partie[open]").evaluateAll((els) => els.map((el) => el.dataset.testid));
-    assert.deepEqual(await parties.locator("summary h2").allInnerTexts(), ["Temps d’écran", "Règles par catégorie",
-      "Règles par application", "Mode vacances & verrous", "Plannings", "Sauvegarde des réglages", "Historique des commandes"]);
+    assert.deepEqual(await parties.locator("summary h2").allInnerTexts(), [
+      "Pause & verrouillage", "Temps d’écran", "Plannings", "Règles par application",
+      "Règles par catégorie", "Mode vacances & verrous", "Sauvegarde des réglages", "Dernières commandes",
+    ]);
     assert.deepEqual(await ouvertes(), []);
-    assert.ok(await bouton(instant(page), "Verrouiller").isVisible());
     assert.equal(await temps(page).getByPlaceholder("aucune").isVisible(), false);
     const etats = await parties.locator("summary .regles-resume").allInnerTexts();
     assert.ok(etats.every((texte) => texte.trim().length > 0), `une partie sans état : ${JSON.stringify(etats)}`);
-    assert.match(etats[0], /^Aujourd’hui : /);
-    assert.match(etats[1], /^2 règles$/);
-    assert.match(etats[4], /^1 planning appliqué$/);
-    assert.match(etats[6], /^La dernière commande envoyée au téléphone$/);
+    assert.match(etats[0], /^Rien en cours$/);
+    assert.match(etats[1], /^Aujourd’hui : /);
+    assert.match(etats[2], /^1 planning appliqué$/);
+    assert.match(etats[4], /^2 règles$/);
+    assert.match(etats[7], /^La dernière commande envoyée au téléphone$/);
     const hauteur = await page.evaluate(() => document.querySelector(".rules-cols").getBoundingClientRect().height);
     if (captures) await page.screenshot({ path: join(captures, "page-rangee-390.png"), fullPage: true });
-    ok("« Pause & verrouillage » toujours ouverte ; 7 parties repliées, chacune avec son état en une ligne");
+    ok("8 parties repliées à l'arrivée dans l'ordre du parent, chacune avec son état en une ligne");
 
     await temps(page).locator("summary").click();
     assert.deepEqual(await ouvertes(), ["regles-time"]);
     await temps(page).getByPlaceholder("aucune").fill("75");
-    await temps(page).locator("summary").click();
-    assert.deepEqual(await ouvertes(), []);
-    await temps(page).locator("summary").click();
-    assert.equal(await temps(page).getByPlaceholder("aucune").inputValue(), "75");
     await verrous(page).locator("summary").click();
-    assert.deepEqual(await ouvertes(), ["regles-time", "regles-guards"]);
-    ok("une partie s'ouvre d'un appui ; refermée puis rouverte, la saisie en cours y est toujours ; plusieurs peuvent rester ouvertes");
-
-    await fermerPuisRevenir(page, serveur);
-    assert.deepEqual(await ouvertes(), ["regles-time", "regles-guards"]);
-    assert.ok(hauteur < 2000, `page repliée de ${Math.round(hauteur)} px sur un téléphone`);
-    ok("page rechargée : les mêmes parties sont ouvertes");
+    assert.deepEqual(await ouvertes(), ["regles-guards"]);
+    await temps(page).locator("summary").click();
+    assert.deepEqual(await ouvertes(), ["regles-time"]);
+    assert.equal(await temps(page).getByPlaceholder("aucune").inputValue(), "75");
+    assert.ok(hauteur < 1200, `page repliée de ${Math.round(hauteur)} px sur un téléphone`);
+    ok("accordéon : une seule partie ouverte à la fois, et la saisie non enregistrée est gardée au retour");
   }, { repliee: true });
 });
 
 essai("Pause : une durée tapée par le parent", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const zone = instant(page);
+    const zone = await ouvrir(page, "instant");
     await zone.getByLabel("Durée de la pause").selectOption({ label: "Autre durée…" });
     const minutes = zone.getByLabel("Durée en minutes");
     for (const refusee of ["", "0", "1441", "12.5"]) {
       await minutes.fill(refusee);
-      await bouton(zone, "Pause").click();
+      await bouton(zone, PAUSE).click();
       await zone.getByRole("alert").getByText("Tapez une durée entre 1 et 1440 minutes. Rien n’a été envoyé.").waitFor();
     }
     await serveur.calme(page);
@@ -1345,8 +1358,8 @@ essai("Pause : une durée tapée par le parent", async () => {
     await minutes.fill("90");
     assert.equal(await zone.getByRole("alert").count(), 0);
     await zone.getByText("soit 1 h 30", { exact: true }).waitFor();
-    await bouton(zone, "Pause").click();
-    await etat(page, "Pause").getByText("Envoyé, en attente du téléphone…").waitFor();
+    await bouton(zone, PAUSE).click();
+    await etat(page, PAUSE).getByText("Envoyé, en attente du téléphone…").waitFor();
     assert.deepEqual(serveur.derniere("pause").payload, { duration_minutes: 90 });
     serveur.repond(serveur.derniere("pause"), "paused");
     await zone.getByText(/^En pause jusqu’à \d\d:\d\d\.$/).waitFor();
@@ -1358,7 +1371,7 @@ essai("Pause : une durée tapée par le parent", async () => {
 essai("« Nouvelles apps » coché d'office, et plus rien de grisé pendant un enregistrement", async () => {
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
-    const applis = carte(page, "Règles par application");
+    const applis = await ouvrir(page, "apps");
     const nouvelles = applis.getByRole("checkbox", { name: /Nouvelles apps/ });
     const listes = () => applis.getByRole("combobox").count();
     assert.ok(await nouvelles.isChecked());
@@ -1380,9 +1393,11 @@ essai("« Nouvelles apps » coché d'office, et plus rien de grisé pendant un e
       arrivee();
       return passage;
     };
+    await ouvrir(page, "guards");
     const coucher = verrous(page).getByText("Garder l’heure du coucher pendant les vacances").locator("..").locator("input");
     await coucher.click();
     await recue;
+    await ouvrir(page, "categories");
     // L'écriture est retenue : tout ce qui se grisait avant se verrait maintenant.
     const grises = await page.locator(".rules-cols details.regles-partie").locator("select, input[type=checkbox], input.saved-field").evaluateAll((els) =>
       els.filter((el) => el.disabled).map((el) => el.getAttribute("aria-label") ?? el.name ?? el.closest("tr, label")?.textContent ?? ""));
@@ -1402,7 +1417,7 @@ essai("Aucune nouvelle application : la page le dit, et propose de tout voir", a
   const anciennes = TABLES.app_inventory.map((a) => ({ ...a, first_seen_at: new Date(Date.now() - 40 * 24 * H).toISOString() }));
   const serveur = new ServeurRegles({ tables: { app_inventory: anciennes } });
   await avecPage(serveur, async (page) => {
-    const applis = carte(page, "Règles par application");
+    const applis = await ouvrir(page, "apps");
     await applis.getByText("Aucune nouvelle application depuis 3 jours.").waitFor();
     assert.equal(await applis.getByRole("combobox").count(), 0);
     await bouton(applis, "Voir toutes les applications").click();
@@ -1419,7 +1434,7 @@ essai("Application en attente de validation depuis plus de 3 jours : elle reste 
   const inventaire = TABLES.app_inventory.map((a) => ({ ...a, first_seen_at: new Date(Date.now() - (a === cible ? 20 : 40) * 24 * H).toISOString() }));
   const serveur = new ServeurRegles({ tables: { app_inventory: inventaire, app_rules: [], requests: [] } });
   await avecPage(serveur, async (page) => {
-    const applis = carte(page, "Règles par application");
+    const applis = await ouvrir(page, "apps");
     const valider = applis.getByRole("button", { name: `Valider la nouvelle application ${cible.app_label}` });
     await valider.waitFor();
     assert.ok(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked());

@@ -340,7 +340,7 @@ try {
     let list = await waitNotifications(1);
     assert.equal(list.length, 1);
     assert.equal(list[0].title, "SOS de Léa");
-    assert.equal(list[0].body, "Ouvrez la console tout de suite.");
+    assert.equal(list[0].body, "Ouvrez l’application parent tout de suite.");
     assert.equal(list[0].requireInteraction, true);
     assert.doesNotMatch(JSON.stringify(list[0]), /latitude|longitude|48\.|École/);
     ok("push réel « sos » → notification « SOS de Léa », sobre, qui reste à l'écran");
@@ -388,7 +388,7 @@ try {
       const n = (await self.registration.getNotifications()).find((x) => x.tag === "cp-alert-a-sos");
       self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n }));
     });
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Sécurité & SOS", null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Urgence SOS", null, { timeout: 5000 });
     assert.equal((await notifications()).some((n) => n.tag === "cp-alert-a-sos"), false);
     ok("clic sur la notification → la console affiche « Sécurité & SOS » et la notification se ferme");
     assert.deepEqual(errors, []);
@@ -534,7 +534,7 @@ try {
   {
     const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
     const { context, page } = await openConsole(serverState(), { contextOptions: { userAgent: IOS_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
-    await page.getByText("Sur iPhone ou iPad, installez d’abord la console").waitFor();
+    await page.getByText("Sur iPhone ou iPad, installez d’abord l’application parent").waitFor();
     assert.equal(await page.getByText("Choisissez « Sur l’écran d’accueil »", { exact: false }).count(), 1);
     assert.equal(await page.getByRole("button", ENABLE).count(), 0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -548,7 +548,7 @@ try {
     await page.addInitScript(() => {});
     await page.evaluate(() => { Notification.requestPermission = async () => "denied"; });
     await page.getByRole("button", ENABLE).click();
-    await page.getByText("Les notifications sont bloquées pour la console dans ce navigateur.", { exact: false }).waitFor();
+    await page.getByText("Les notifications sont bloquées pour l’application parent dans ce navigateur.", { exact: false }).waitFor();
     ok("notifications refusées dans le navigateur → explication, aucun abonnement");
     await context.close();
   }
@@ -746,7 +746,7 @@ try {
     });
     assert.deepEqual(tete, { focus: true, visible: true });
     assert.equal(await hint.count(), 0);
-    await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
+    await page.locator(".nav-item", { hasText: "Accueil" }).first().click();
     await page.waitForTimeout(300);
     assert.equal(await hint.count(), 0);
     ok("notifications autorisées sans abonnement de ce compte → rappel discret vers Réglages, sans abonnement automatique");
@@ -780,8 +780,8 @@ try {
     await page.waitForTimeout(500);
     await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
-    await page.locator(".nav-item", { hasText: "Vue d’ensemble" }).first().click();
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Vue d’ensemble");
+    await page.locator(".nav-item", { hasText: "Accueil" }).first().click();
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Accueil");
     await page.waitForTimeout(600);
     assert.equal(await page.locator(".push-hint").count(), 0);
     ok("abonnement fait dans Réglages puis retour à la vue d'ensemble → pas de rappel faux");
@@ -827,7 +827,7 @@ try {
     await items.first().waitFor();          // vue chargée à la demande
     assert.equal(await items.count(), 5);
     await page.waitForFunction(() => document.querySelectorAll(".alert-item.unread").length === 4, null, { timeout: 5000 });
-    const text = await page.locator(".alert-list").innerText();
+    const text = (await page.locator(".alert-list").allInnerTexts()).join("\n");
     assert.match(text, /Léa a appuyé sur le bouton SOS\./);
     assert.match(text, /Léa est dans la zone « École »\./);
     assert.match(text, /Signal « Harcèlement » pour Léa \(gravité : Élevée\)/);
@@ -839,7 +839,7 @@ try {
     ok("page « Alertes » : texte clair par type, état d'envoi de la notification visible");
 
     const count = (n) => page.waitForFunction((k) => document.querySelectorAll(".alert-item").length === k, n, { timeout: 5000 });
-    await page.getByLabel("Afficher").selectOption("unread");
+    await page.getByRole("button", { name: "Non lues", exact: true }).click();
     await count(4);
     await page.getByLabel("Type").selectOption("zone_enter");
     await count(1);
@@ -850,14 +850,15 @@ try {
 
     await items.first().getByRole("button", { name: "Marquer comme lue" }).click();
     await page.waitForFunction(() => document.querySelector(".bell-btn .menu-count")?.textContent === "3");
-    await page.getByRole("button", { name: "Tout marquer comme lu" }).click();
+    await page.getByTestId("alerts-more-menu").locator("summary").click();
+    await page.getByRole("menuitem", { name: "Tout marquer comme lu" }).click();
     await page.waitForFunction(() => !document.querySelector(".bell-btn .menu-count"));
     assert.equal(await bell.getAttribute("aria-label"), "Alertes");
     ok("« Marquer comme lue » puis « Tout marquer comme lu » → compteur à zéro");
 
-    await page.getByLabel("Afficher").selectOption("all");
+    await page.getByRole("button", { name: "Toutes", exact: true }).click();
     await page.locator(".alert-item", { hasText: "École" }).getByRole("button", { name: "Ouvrir la page" }).click();
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Localisation");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Position & trajets");
     ok("« Ouvrir la page » → page concernée (zone → Localisation)");
     assert.deepEqual(errors, []);
     await context.close();
@@ -870,7 +871,7 @@ try {
     ] });
     const { context, page } = await openConsole(state, { view: "alerts" });
     await page.waitForFunction(() => document.querySelectorAll(".alert-item").length === 2, null, { timeout: 5000 });
-    const text = await page.locator(".alert-list").innerText();
+    const text = (await page.locator(".alert-list").allInnerTexts()).join("\n");
     assert.match(text, /Pas de notification : les parents abonnés ont coupé ce type d’alerte/);
     assert.match(text, /SOS très rapprochés : notification différée/);
     assert.doesNotMatch(text, /dans la minute/);
@@ -968,7 +969,7 @@ try {
     }
     ok("le bandeau reste sur toutes les pages");
     await banner.getByRole("button", { name: "Voir le SOS" }).click();
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Sécurité & SOS");
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Urgence SOS");
     await page.getByText("Notification envoyée aux parents à", { exact: false }).waitFor();
     ok("« Voir le SOS » → page Sécurité, avec l'heure réelle d'envoi de la notification");
     // SOS clos → le bandeau disparaît et le titre revient.

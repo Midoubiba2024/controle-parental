@@ -285,6 +285,7 @@ jobs:
       - run: npm run check:devices
       # LOT 10/11 : identités visuelles cohérentes (fonds, mêmes jetons partout, blocs sombres, contrastes WCAG).
       - run: npm run check:theme
+      - run: npm run check:help
       - run: npm run build
       # LOT 11 : polices Clarté/Jardin hors du chargement initial (chargées à la demande).
       - run: npm run check:fonts

@@ -498,7 +498,8 @@ try {
 
       for (const jours of [7, 30]) {
         const a = attendu(USAGE, jours);
-        await page.getByRole("button", { name: texte(S.periodDays, { count: jours }), exact: true }).click();
+        const btnName = jours === 30 ? S.periods.sinceMonth : texte(S.periodDays, { count: jours });
+        await page.getByRole("button", { name: btnName, exact: true }).click();
         const chiffre = (await laTuile.locator(".tile-value").innerText()).trim();
         assert.equal(chiffre, nombre(a.total));
         await laTuile.scrollIntoViewIfNeeded();
@@ -576,7 +577,10 @@ try {
   const effacer = (page) => boite(page).getByRole("button", { name: new RegExp(DEFINITIF) });
   const bouton = (page, nom) => boite(page).getByRole("button", { name: nom, exact: true });
   const definitif = (count) => texte(fr.erase.confirm.button, { count });
-  const toutEffacer = (page) => page.getByRole("button", { name: fr.erase.clear.all }).click();
+  const toutEffacer = async (page) => {
+    await page.getByTestId("alerts-more-menu").locator("summary").click();
+    await page.getByRole("menuitem", { name: fr.erase.clear.all }).click();
+  };
   const dansLaBoite = (page) => page.evaluate(() => document.activeElement.closest(".confirm-box") !== null);
   async function sansZero(page) {
     const t = await boite(page).innerText();
@@ -588,7 +592,7 @@ try {
     partie(`3. Effacement — aperçu en échec (${taille(format)})`, async () => {
       const state = etat({ tables: alertes });
       const { page, fermer } = await openConsole(state, "alerts", format);
-      await page.locator(".alert-list").waitFor();
+      await page.locator(".alert-list").first().waitFor();
 
       // Serveur pas encore à jour : la fonction n'existe pas (404 AVEC le corps de PostgREST).
       state.effacer = ({ json }) => json({ code: "PGRST202", message: "Could not find the function public.history_erase in the schema cache", details: null, hint: null }, 404);
@@ -634,7 +638,7 @@ try {
   partie("3 bis. Effacement — calcul en cours, refus, rien à effacer, échec de l'effacement", async () => {
     const state = etat({ tables: alertes });
     const { page, fermer } = await openConsole(state, "alerts", BUREAU);
-    await page.locator(".alert-list").waitFor();
+    await page.locator(".alert-list").first().waitFor();
     /** Réponse retenue jusqu'à ce que l'essai la libère. */
     const retenir = () => { let rendre; const p = new Promise((r) => { rendre = r; }); state.effacer = async ({ json }) => { const corps = await p; return json(corps); }; return rendre; };
 
@@ -728,7 +732,7 @@ try {
     const children = [TABLES.children[0], { ...TABLES.children[0], id: HUGO, display_name: "Hugo" }];
     const state = etat({ tables: { ...alertes, children } });
     const { page, fermer } = await openConsole(state, "alerts", BUREAU);
-    await page.locator(".alert-list").waitFor();
+    await page.locator(".alert-list").first().waitFor();
     state.effacer = ({ args, json }) => json(apercu(args.p_child_id ? 2 : 3, args.p_dry_run ? {} : { dry_run: false, deleted: args.p_child_id ? 2 : 3 }));
     const filtre = page.getByRole("combobox", { name: new RegExp(`^${fr.views.alerts.filterChild}`) });
     await filtre.selectOption({ label: "Léa" });
@@ -752,7 +756,7 @@ try {
     partie(`3 quater. Effacement — cocher ne déplace pas la liste (${taille(format)})`, async () => {
       // Le compteur prenait une ligne de plus : la liste descendait sous le doigt, et l'appui suivant cochait une autre ligne.
       const positions = Array.from({ length: 12 }, (_, i) => ({ ...TABLES.location_fixes[0], id: `pos-${i}`, captured_at: iso(i * 24 * H) }));
-      for (const [vue, sorte] of [["alerts", "alerts"], ["location", "locations"]]) {
+      for (const [vue, sorte] of [["calls", "calls"], ["location", "locations"]]) {
         const { page, fermer } = await openConsole(etat({ tables: { ...alertes, location_fixes: positions } }), vue, format);
         const barre = page.locator(`.erase-bar[data-erase="${sorte}"]`);
         const lignes = barre.locator("xpath=..").locator("input.row-check:enabled");
@@ -776,6 +780,18 @@ try {
         assert.equal(await places(), avant, `${vue} : tout coché`);
         const n = await lignes.count();
         assert.ok(lisse(await barre.innerText()).includes(texte(sorte === "locations" ? fr.erase.selectedDays : fr.erase.selected, { count: n })));
+        await fermer();
+      }
+      // Mode compact (Alertes, Lot A4) : la barre de sélection est en bas, cocher ne fait pas sauter la liste.
+      {
+        const { page, fermer } = await openConsole(etat({ tables: alertes }), "alerts", format);
+        await page.getByTestId("alerts-more-menu").locator("> summary").click();
+        await page.getByRole("menuitem", { name: fr.erase.selectMode }).click();
+        const lignes = page.locator(".alerts-card input.row-check:enabled");
+        await lignes.nth(1).waitFor();
+        const topAvant = await lignes.first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+        await lignes.nth(0).check();
+        assert.equal(await lignes.first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY)), topAvant, "alerts : la liste a bougé");
         await fermer();
       }
       ok("une, deux, toutes les lignes cochées : ni les boutons ni la liste ne bougent, et le compte est affiché");

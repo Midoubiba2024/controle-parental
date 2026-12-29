@@ -141,12 +141,12 @@ async function reseauSimule(context, etat) {
 /* --- Navigation -------------------------------------------------------------------- */
 // clé : [libellé dans le menu, titre de la page]
 const PAGES = {
-  overview: ["Vue d’ensemble", "Vue d’ensemble"], alerts: ["Alertes", "Alertes"], screen: ["Temps d’écran", "Temps d’écran"],
-  apps: ["Applications", "Applications"], calls: ["Appels", "Appels"], rules: ["Règles d’accès", "Règles d’accès"],
-  filter: ["Filtrage", "Filtrage web & contenu"], location: ["Localisation", "Localisation"],
-  security: ["Sécurité / SOS", "Sécurité & SOS"], wellbeing: ["Sécurité ado", "Sécurité ado — bien-être"],
-  requests: ["Demandes", "Demandes"], messages: ["Messages", "Messages"], family: ["Famille", "Famille & appareils"],
-  privacy: ["Confidentialité", "Confidentialité & RGPD"], settings: ["Réglages", "Réglages"],
+  overview: ["Accueil", "Accueil"], alerts: ["Alertes", "Alertes"], screen: ["Temps d’écran", "Temps d’écran"],
+  apps: ["Applications", "Applications"], calls: ["Appels", "Appels"], rules: ["Règles & pauses", "Règles & pauses"],
+  filter: ["Internet & sites", "Internet & sites"], location: ["Position & trajets", "Position & trajets"],
+  security: ["Urgence SOS", "Urgence SOS"], wellbeing: ["Bien-être", "Bien-être ado"],
+  requests: ["Demandes", "Demandes"], messages: ["Messagerie", "Messagerie"], family: ["Famille", "Famille & appareils"],
+  privacy: ["Vie privée", "Vie privée & RGPD"], settings: ["Réglages", "Réglages"],
 };
 const SANS_ENFANT = new Set(["family", "requests", "settings", "alerts"]);
 const nomTaille = ({ width, height }) => `${width}x${height}`;
@@ -264,7 +264,7 @@ function lireEntete() {
   const bandeau = document.querySelector("main > .topbar");
   const html = document.documentElement;
   const nomDuBouton = (b) => (b.matches(".menu-btn") ? "menu" : b.matches(".refresh-btn") ? "actualiser" : b.matches(".bell-btn") ? "notifications"
-    : b.dataset.testid === "signout-header" ? "déconnexion" : "lumière");
+    : b.dataset.testid === "help-mode-btn" ? "aide" : b.dataset.testid === "signout-header" ? "déconnexion" : "lumière");
   return {
     largeur: html.clientWidth, defilement: window.scrollY,
     deborde: html.scrollWidth - html.clientWidth,
@@ -382,7 +382,7 @@ async function controlerTaille(taille) {
   const nom = nomTaille(taille);
   const mobile = taille.width <= 900 || taille.height <= 500;
   const complete = barreComplete(taille);
-  const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "notifications", "déconnexion"];
+  const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "aide", "notifications", "déconnexion"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
   const defauts = { fixe: [], haut: [], titre: [], place: [], actualiser: [], version: [], cotes: [] };
   let titreRef = null; let hauteurRef = null; let familleRef = null; let enfantRef = null; let boutonsRef = null; let defilees = 0;
@@ -671,7 +671,7 @@ async function controlerNomEnCouleur(taille) {
   });
   verifier(m != null && erreurs.length === 0, `${nom} : le nom de la page est dans sa pastille`, erreurs.join(" ; "));
   if (m) {
-    verifier(m.couleur !== m.encre && m.texte === "Règles d’accès", `${nom} : le nom de la page est en couleur, plus en noir`, `${m.texte} : ${m.couleur}, texte courant ${m.encre}`);
+    verifier(m.couleur !== m.encre && m.texte === "Règles & pauses", `${nom} : le nom de la page est en couleur, plus en noir`, `${m.texte} : ${m.couleur}, texte courant ${m.encre}`);
     const large = taille.width < 660 || taille.width > 1240;
     if (large) verifier(m.icone && m.fond !== "rgba(0, 0, 0, 0)", `${nom} : le nom de la page porte l'icône de la page, sur une pastille`, `icône ${m.icone}, fond ${m.fond}`);
     if (taille.width < 660) verifier(proche(m.milieu, m.largeur / 2, 2), `${nom} : le nom de la page est au milieu de sa ligne`, `milieu à ${Math.round(m.milieu)} px sur ${m.largeur}`);
@@ -777,6 +777,10 @@ async function controlerSos(taille) {
   const etat = nouvelEtat();
   etat.tables.sos_events = [unSos(1), ...TABLES.sos_events];
   const { context, page, erreurs } = await ouvrir(taille, { etat, vue: "rules" });
+  // Lot A2 : les parties de Règles d'accès sont repliées à l'arrivée — on déplie Pause & verrouillage
+  // pour disposer d'une page longue et de champs visibles à tester sous l'alerte SOS.
+  await page.getByTestId("regles-instant").locator("> summary").click();
+  await posee(page, etat);
   const alerte = async (libelle) => { const a = await page.evaluate(lireAlerte); sansDefaut(a.defauts, `${nom} : ${libelle}`); return a; };
   await page.locator(".sos-alarm").waitFor();
   await posee(page, etat);
@@ -834,7 +838,7 @@ async function controlerSos(taille) {
     if (autre !== taille) await allerA(page, etat, "rules");
     await defiler(page);
     await page.getByRole("button", { name: "Voir le SOS" }).click();
-    await titrePage(page, "Sécurité & SOS").waitFor();
+    await titrePage(page, "Urgence SOS").waitFor();
     await page.locator(".sos-banner").first().waitFor();
     await posee(page, etat);
     const fiche = await page.evaluate(lireFiche);
@@ -1094,8 +1098,8 @@ async function controlerLiens(taille) {
   };
   await suivre("lien « Toutes les applications »", "Applications", () => page.getByRole("button", { name: "Toutes les applications" }).click());
   await suivre("cloche", "Alertes", () => page.locator(".bell-btn").click());
-  await suivre("alerte ouverte depuis la liste", "Sécurité & SOS", () => page.locator(".alert-item", { hasText: "SOS" }).last().getByRole("button", { name: "Ouvrir la page" }).click());
-  await suivre("menu", "Règles d’accès", () => allerA(page, etat, "rules"));
+  await suivre("alerte ouverte depuis la liste", "Urgence SOS", () => page.locator(".alert-item", { hasText: "SOS" }).last().getByRole("button", { name: "Ouvrir la page" }).click());
+  await suivre("menu", "Règles & pauses", () => allerA(page, etat, "rules"));
   sansDefaut(defauts, `${nom} : un lien, la cloche, une alerte et le menu ouvrent la page suivante en haut`);
   sansDefaut(erreurs, `${nom} : aucune erreur dans la page en suivant les liens`);
   await context.close();

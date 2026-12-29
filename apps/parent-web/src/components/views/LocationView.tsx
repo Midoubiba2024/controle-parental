@@ -286,18 +286,32 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     <div className="stack" style={{ gap: 20 }}>
       {loc.error && <p className="msg error">{loc.error}</p>}
 
-      <div className="banner info">
-        <span className="banner-ic"><ShieldCheck {...ic} /></span>
-        <div>
-        <strong>{t("views.location.transparency.title")}</strong>{" "}
-        <span className="muted"><Trans k="views.location.transparency.body"
-          tags={{ b: (c) => <b>{c}</b> }}
-          params={{
-            mode: loc.settings ? LOCATION_MODE_LABEL[loc.settings.mode] : t("views.location.transparency.defaultMode"),
-            count: loc.settings?.retention_days ?? 30,
-          }} /></span>
+      {/* Lot A3 : « Demander la position » tout en haut, visible sans défiler (pas de doublon sur l'accueil ni dans la carte). */}
+      <section className="card" data-testid="location-locate-card" aria-labelledby="loc-ask-title">
+        <div className="row between" style={{ gap: 10 }}>
+          <div>
+            <h2 id="loc-ask-title" style={{ margin: 0 }}>{t("views.location.locateCardTitle", { name: child.display_name })}</h2>
+            <p className="card-sub" style={{ margin: "2px 0 0" }}>{t("views.location.locateCardHint", { name: child.display_name })}</p>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            {loc.live && <span className="muted small"><span className="dot-live" />{t("views.location.map.realtime")}</span>}
+            {/* Jamais « disabled » pendant sa propre demande : il garde sa place et le focus. */}
+            <button type="button" disabled={!device || availability !== "ok"} aria-busy={locate.busy}
+              onClick={() => void locate.request()}
+              aria-describedby={availability !== "ok" ? "locate-off-hint" : undefined}
+              title={!device ? t("views.location.map.noDevice") : ""}>
+              <MapPin {...ic} size={18} />{t("views.location.map.requestCheckIn")}
+            </button>
+          </div>
         </div>
-      </div>
+        {availability !== "ok" && (
+          <p id="locate-off-hint" className="card-sub" style={{ marginTop: 8 }}>
+            {t("views.location.locateSharingOff", { name: child.display_name })}
+          </p>
+        )}
+        <LocateStatus locate={locate} answer={answer} />
+        {coarse && locateStatus === "acked" && <p className="card-sub" style={{ marginTop: 6 }}>{t("views.location.answer.coarse")}</p>}
+      </section>
 
       {sos && (
         <div className="card sos-banner" role="alert">
@@ -341,24 +355,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       <div className="card" ref={positions.kept}>
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
-          <div className="row" style={{ gap: 8 }}>
-            {loc.live && <span className="muted small"><span className="dot-live" />{t("views.location.map.realtime")}</span>}
-            {/* Jamais « disabled » pendant sa propre demande : il garde sa place et le focus. */}
-            <button type="button" disabled={!device || availability !== "ok"} aria-busy={locate.busy}
-              onClick={() => void locate.request()}
-              aria-describedby={availability !== "ok" ? "locate-off-hint" : undefined}
-              title={!device ? t("views.location.map.noDevice") : ""}>
-              <MapPin {...ic} size={18} />{t("views.location.map.requestCheckIn")}
-            </button>
-          </div>
         </div>
-        {availability !== "ok" && (
-          <p id="locate-off-hint" className="card-sub" style={{ marginTop: 0 }}>
-            {t("views.location.locateSharingOff", { name: child.display_name })}
-          </p>
-        )}
-        <LocateStatus locate={locate} answer={answer} />
-        {coarse && locateStatus === "acked" && <p className="card-sub" style={{ marginTop: 0 }}>{t("views.location.answer.coarse")}</p>}
 
         {loc.fixes.length === 0 && circles.length === 0 && !period ? (
           <EmptyState icon={MapIcon} title={t("views.location.map.emptyTitle")}
@@ -451,6 +448,19 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       </div>
 
       <PositionSharingCard child={child} loc={loc} />
+
+      <div className="banner info">
+        <span className="banner-ic"><ShieldCheck {...ic} /></span>
+        <div>
+          <strong>{t("views.location.transparency.title")}</strong>{" "}
+          <span className="muted"><Trans k="views.location.transparency.body"
+            tags={{ b: (c) => <b>{c}</b> }}
+            params={{
+              mode: loc.settings ? LOCATION_MODE_LABEL[loc.settings.mode] : t("views.location.transparency.defaultMode"),
+              count: loc.settings?.retention_days ?? 30,
+            }} /></span>
+        </div>
+      </div>
 
       {(listed.length > 0 || positions.erased) && (
         <div className="card" id="positions-history" {...positions.page}>

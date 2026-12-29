@@ -74,7 +74,7 @@ export function LocateCard({ child, devices, viewerId, onOpenMap }: {
 
   return (
     <section className="card stack-card" aria-labelledby="ov-locate">
-      <CardHead id="ov-locate" title={t("views.overview.locate.title", { name: child.display_name })}
+      <CardHead id="ov-locate" icon={MapPin} tone="sage" title={t("views.overview.locate.title", { name: child.display_name })}
         sub={t("views.overview.locate.hint", { name: child.display_name })} />
       {known && !allowed ? (
         <p className="card-sub" style={{ marginTop: 0 }}>{t("views.overview.locate.sharingOff", { name: child.display_name })}</p>

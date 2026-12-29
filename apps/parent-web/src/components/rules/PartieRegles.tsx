@@ -1,24 +1,34 @@
-// Une partie repliable de « Règles d'accès » (demande du parent du 27/12/2026 : page trop dense).
-// Le titre et une ligne d'état restent visibles, partie ouverte ou fermée. Plusieurs peuvent être
-// ouvertes ; le choix est gardé pour l'onglet du navigateur (la page est remontée quand l'enfant
-// choisi change, et rechargée à chaque nouvelle version). Le contenu reste toujours monté : une
-// saisie en cours ne se perd pas en repliant ; une pastille dit alors qu'il reste quelque chose à y lire.
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+// Une partie repliable de « Règles d'accès » (Lot A2).
+// Tout est replié à l'arrivée ; une seule partie ouverte à la fois.
+// Sur PC : tuiles en grille (3 ou 4 par ligne) avec groupe, icône, titre et état ;
+// un clic ouvre la partie en pleine largeur dessous.
+// Sur téléphone : en-têtes compacts sur une ligne ; les 8 parties repliées tiennent
+// sur un écran d'iPhone ; l'en-tête de la partie ouverte reste visible.
+// Le contenu reste toujours monté : aucune saisie non enregistrée n'est jamais perdue.
+import { createContext, useContext, useState, type ReactNode, type RefObject } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { ic } from "../icons";
 import { Depliant } from "../settings/PartieReglages";
 import type { Tone } from "../Ui";
 
-const CLE = "cp.rules.open";
-export type IdRegle = "time" | "categories" | "apps" | "guards" | "schedules" | "file" | "history";
+export type IdRegle = "instant" | "time" | "schedules" | "apps" | "categories" | "guards" | "file" | "history";
 
-function lire(): string[] {
-  try { return (sessionStorage.getItem(CLE) ?? "").split(" ").filter(Boolean); } catch { return []; }
+interface RulesAccordionCtx {
+  openId: IdRegle | null;
+  setOpenId: (id: IdRegle | null) => void;
 }
 
-export function PartieRegles({ id, titre, icone: Icone, tone, resume, aVerifier = false, refTitre, children }: {
-  id: IdRegle; titre: string; icone: LucideIcon; tone: Tone;
+const AccordionCtx = createContext<RulesAccordionCtx | null>(null);
+
+/** État partagé de la page « Règles d'accès » : tout replié à l'arrivée, une seule partie ouverte à la fois. */
+export function RulesAccordionProvider({ children }: { children: ReactNode }) {
+  const [openId, setOpenId] = useState<IdRegle | null>(null);
+  return <AccordionCtx.Provider value={{ openId, setOpenId }}>{children}</AccordionCtx.Provider>;
+}
+
+export function PartieRegles({ id, titre, groupe, icone: Icone, tone, resume, aVerifier = false, refTitre, children }: {
+  id: IdRegle; titre: string; groupe?: string; icone: LucideIcon; tone: Tone;
   /** Où en est cette partie, en une ligne. */
   resume: ReactNode;
   /** Un refus ou une saisie non enregistrée attend dans cette partie : dit dans l'en-tête, même repliée. */
@@ -27,18 +37,22 @@ export function PartieRegles({ id, titre, icone: Icone, tone, resume, aVerifier 
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const [ouverte, setOuverte] = useState(() => lire().includes(id));
-  useEffect(() => {
-    try {
-      const autres = lire().filter((x) => x !== id);
-      sessionStorage.setItem(CLE, (ouverte ? [...autres, id] : autres).join(" "));
-    } catch { /* vaut pour cette visite */ }
-  }, [id, ouverte]);
+  const ctx = useContext(AccordionCtx);
+  const [localOpen, setLocalOpen] = useState(false);
+  const ouverte = ctx ? ctx.openId === id : localOpen;
+  const setOuverte = (next: boolean) => {
+    if (ctx) ctx.setOpenId(next ? id : null);
+    else setLocalOpen(next);
+  };
+
   return (
     <Depliant className="card reglages-partie regles-partie" data-testid={`regles-${id}`} ouvert={ouverte} onOuvert={setOuverte}
       tete={<>
         <span className={`tile-ic tone-${tone}`}><Icone {...ic} /></span>
-        <h2 ref={refTitre} tabIndex={refTitre ? -1 : undefined}>{titre}</h2>
+        <span className="regles-tete-txt">
+          {groupe && <span className="regles-groupe">{groupe}</span>}
+          <h2 ref={refTitre} tabIndex={refTitre ? -1 : undefined}>{titre}</h2>
+        </span>
         <span className="regles-resume">
           {aVerifier && <><span className="badge warn" data-testid={`regles-${id}-a-verifier`}>{t("views.rules.toCheck")}</span>{" "}</>}
           {resume}

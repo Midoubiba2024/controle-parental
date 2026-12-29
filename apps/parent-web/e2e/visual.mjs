@@ -6,7 +6,7 @@
    Paramètres (variables d'environnement, listes séparées par des virgules) :
      E2E_PALETTES  : identités à capturer (défaut : cocon,clarte,jardin) ;
      E2E_VIEWS     : vues (défaut : toutes, + settings) ;
-     E2E_VIEWPORTS : desktop, iphone, iphone-se, iphone-landscape (défaut : tous) ;
+     E2E_VIEWPORTS : desktop, tablet, iphone, iphone-se, iphone-landscape (défaut : tous) ;
      E2E_THEMES    : light, dark (défaut : les deux).
    Captures rangées par palette : $SHOTS_DIR/<palette>/<vue>-<écran>-<mode>.png.
 
@@ -56,6 +56,7 @@ const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebK
 const CONTEXT = { locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce", serviceWorkers: "block" };
 const VIEWPORTS = {
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
+  tablet: { viewport: { width: 820, height: 1180 }, deviceScaleFactor: 1, hasTouch: true },
   iphone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: IOS_UA },
   // iPhone SE : plus petit écran courant (contrôle anti-débordement à 375 px).
   "iphone-se": { viewport: { width: 375, height: 667 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: IOS_UA },
@@ -207,6 +208,9 @@ const shots = [];
 async function shot(page, name) {
   const file = join(OUT, `${name}.png`);
   mkdirSync(dirname(file), { recursive: true });
+  // L'ouverture des Réglages ou du ticket d'appairage peut avoir fait défiler
+  // la page. Sans ce retour, le bandeau fixe recouvre la carte en pleine capture.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await page.screenshot({ path: file, fullPage: true, animations: "disabled" });
   shots.push(file);
   console.log(`  ✓ ${name}`);
@@ -242,7 +246,7 @@ async function checkLeafletTheme(page, name) {
 /** Contrôle : aucun défilement horizontal de la page. */
 async function checkOverflow(page, name) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  if (over > 0) console.warn(`  ⚠ ${name} : défilement horizontal de ${over}px`);
+  if (over > 0) failures.push(`${name} : défilement horizontal de ${over}px`);
 }
 
 /**

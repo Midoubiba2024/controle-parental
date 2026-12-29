@@ -57,10 +57,10 @@ export function shiftDay(day: string, delta: number): string {
 // autre catégorie ne partage sa teinte (cf. skill dataviz : pas deux entités de
 // même couleur dans un donut/une légende).
 const CATEGORY_SERIES: Record<string, number> = {
-  social: 1, game: 2, video: 3, audio: 4, productivity: 5, maps: 6, news: 7, image: 8,
+  social: 1, game: 2, video: 3, audio: 4, productivity: 5, maps: 6, news: 7, image: 8, messaging: 6,
 };
 
-type AppCategory = "social" | "game" | "video" | "audio" | "productivity" | "maps" | "news" | "image" | "other";
+type AppCategory = "social" | "game" | "video" | "audio" | "productivity" | "maps" | "news" | "image" | "messaging" | "other";
 
 export function categoryLabel(cat: string | null): string {
   const key = (cat && Object.prototype.hasOwnProperty.call(CATEGORY_SERIES, cat) ? cat : "other") as AppCategory;
@@ -73,6 +73,7 @@ export function categorySeries(cat: string | null): number {
 }
 
 export function categoryColor(cat: string | null): string {
+  if (cat === "messaging") return "var(--c-plum)";
   const s = categorySeries(cat);
   return s === 0 ? "var(--muted)" : `var(--series-${s})`;
 }

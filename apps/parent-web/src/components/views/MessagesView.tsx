@@ -1,23 +1,39 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
 import { clearSent, useErased } from "../../lib/pageActions";
 import { latestMessages, latestReads } from "../../lib/pageLogic";
-import { fmtDateTime } from "../../lib/format";
-import { MessageCircle, Send } from "lucide-react";
-import { EmptyState } from "../Ui";
+import { appLabelOf, dayKey, fmtDateTime, fmtDuration, localDayKey, shiftDay } from "../../lib/format";
+import { MessageCircle, Send, Smartphone } from "lucide-react";
+import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { EmojiField } from "../EmojiField";
-import { firstGraphemes } from "../../lib/emoji";
+import { cutText, firstGraphemes } from "../../lib/emoji";
 import { ic } from "../icons";
-import type { Child, Message } from "../../lib/types";
+import type { Child, Command, Message } from "../../lib/types";
+import type { ObservationData } from "../../lib/observation";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
+import {
+  DEFAULT_MESSAGE_LEVEL, DEFAULT_MESSAGE_SOUND, MESSAGE_LEVELS, MESSAGE_MAX,
+  isOpenCommand, lastCommandOf, messagePayload, pickTarget, samePendingMessage, type MessageLevel,
+} from "../../lib/commands";
+import { activeDevicesNewestFirst } from "../../lib/devices";
+import { useRules } from "../../lib/rules";
+import { useServerClockOffset } from "../../lib/serverClock";
+import { useInstantCommands } from "../rules/useInstantCommands";
+import { readText, resultText, soundText, statusText } from "../rules/commandText";
+import { SettingNotes } from "../rules/SettingNotes";
+import { messagingDays, type MessagingDay } from "../../lib/socialVideoApps";
 
 /* =============================================================================
-   LOT 5 — Messagerie INTERNE parent ↔ enfant (H2/H4). Messagerie propriétaire
-   uniquement : jamais d'interception d'apps tierces. Visible des deux côtés.
-   Le téléphone relève ses messages toutes les ~15 s (aucun réveil par push).
+   LOT 5 & Lot A6 — Onglet « Messagerie » :
+     1. Conversation interne parent ↔ enfant + composeur UNIQUE :
+        - « Dans la conversation » (l'enfant lit et peut répondre) ;
+        - « À l'écran, tout de suite » (En grand / En petit, Avec son / Sans son),
+          déplacé depuis « Règles d'accès › Pause & verrouillage ».
+     2. « Applications de messagerie » (SMS, WhatsApp, Telegram, Signal, Messenger…),
+        par jour : durée, ouvertures et dernière utilisation — jamais le contenu.
    ============================================================================= */
 
 /** Le fil montre les messages les plus RÉCENTS, dans cette limite. */
@@ -25,29 +41,72 @@ const MESSAGES_MAX = 300;
 /** Longueur maximale d'un message. DOIT rester égale à celle de messages.body (0011). */
 const MESSAGE_BODY_MAX = 2000;
 
+type SendMode = "conversation" | "screen";
+type MsgHistoryPeriod = "all" | "today" | "yesterday" | "days7" | "month" | "sinceMonth";
+const MSG_HISTORY_PERIODS: readonly MsgHistoryPeriod[] = ["all", "today", "yesterday", "days7", "month", "sinceMonth"];
+type AppsPeriod = "today" | "yesterday" | "days7" | "days15" | "month" | "sinceMonth";
+const APPS_PERIODS: readonly AppsPeriod[] = ["today", "yesterday", "days7", "days15", "month", "sinceMonth"];
+
 /** Message reçu en direct : ajouté, ou mis à jour s'il est affiché. */
 function withRow(list: Message[], { row, added }: { row: Message; added: boolean }): Message[] {
   const rest = list.filter((m) => m.id !== row.id);
   return added || rest.length < list.length ? latestMessages([...rest, row]) : list;
 }
 
-export function MessagesView({ familyId, child }: { familyId: string; child: Child }) {
+export function MessagesView({ familyId, child, obs }: { familyId: string; child: Child; obs?: ObservationData }) {
   const { t } = useI18n();
   const childId = child.id;
   const [messages, setMessages] = useState<Message[]>([]);
   const [body, setBody] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);           // lecture
-  const [sendErr, setSendErr] = useState<string | null>(null);   // envoi : gardé jusqu'au prochain
+  const [err, setErr] = useState<string | null>(null);
+  const [sendErr, setSendErr] = useState<string | null>(null);
   const [reads] = useState(latestReads);
-  const received = useRef<{ row: Message; added: boolean }[]>([]);   // en direct, depuis le début de la lecture
+  const received = useRef<{ row: Message; added: boolean }[]>([]);
   const childRef = useRef<string>(childId);
   const [announce, setAnnounce] = useState("");
   const loadedRef = useRef(false);
-  const sel = useEraseSelection(messages.map((m) => m.id));
+  const [selecting, setSelecting] = useState(false);
+  const [historyPeriod, setHistoryPeriod] = useState<MsgHistoryPeriod>("all");
+  const today = dayKey(0);
+  const visibleMessages = useMemo(() => {
+    if (historyPeriod === "all") return messages;
+    const yesterday = shiftDay(today, -1);
+    const from = historyPeriod === "today" ? today
+      : historyPeriod === "yesterday" ? yesterday
+        : historyPeriod === "days7" ? shiftDay(today, -6)
+          : historyPeriod === "month" ? `${today.slice(0, 8)}01`
+            : shiftDay(today, -29);
+    const to = historyPeriod === "yesterday" ? yesterday : today;
+    return messages.filter((m) => {
+      const d = localDayKey(m.created_at);
+      return d >= from && d <= to;
+    });
+  }, [messages, historyPeriod, today]);
+  const sentCount = useMemo(() => visibleMessages.filter((m) => m.sender === "parent").length, [visibleMessages]);
+  const receivedCount = visibleMessages.length - sentCount;
+  const sel = useEraseSelection(useMemo(() => visibleMessages.map((m) => m.id), [visibleMessages]));
 
-  // Fusionne une ligne (INSERT/UPDATE) dans le fil, dédupliquée par id, triée.
+  // Lot A6 — Composeur unique : « Dans la conversation » ou « À l'écran, tout de suite ».
+  const [mode, setMode] = useState<SendMode>("conversation");
+  const [level, setLevel] = useState<MessageLevel>(DEFAULT_MESSAGE_LEVEL);
+  const [sound, setSound] = useState(DEFAULT_MESSAGE_SOUND);
+  const offset = useServerClockOffset();
+  const r = useRules(familyId, childId);
+  const cmd = useInstantCommands({
+    familyId, childId, commands: r.commands, commandsFetchedAt: r.commandsFetchedAt,
+    refreshCommands: r.refreshCommands, offset, onAnswered: () => { void obs?.reload(); },
+  });
+  const activeDevices = activeDevicesNewestFirst(obs?.devices ?? []);
+  const target = pickTarget(activeDevices.map((d) => d.id), null);
+  const now = Date.now() + offset;
+  const readAt = (r.commandsFetchedAt ?? Date.now()) + offset;
+  const lastScreenMsg = target == null ? null : lastCommandOf(r.commands, target, ["message"], now, readAt);
+  const screenFlight = cmd.flightOf("message", target);
+  const screenPayload = messagePayload(cutText(body.trim(), MESSAGE_MAX), level, sound);
+  const sameWaits = target != null && samePendingMessage(r.commands, target, screenPayload, now, readAt) != null;
+
   const mergeRow = useCallback((row: Message, added: boolean) => {
     received.current.push({ row, added });
     setMessages((cur) => {
@@ -61,7 +120,6 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
   const load = useCallback(() => {
     received.current = [];
     return reads.run(async () => supabase.from("messages").select("*")
-      // Décroissant : en ordre croissant, la limite gardait les plus ANCIENS.
       .eq("child_id", childId).order("created_at", { ascending: false }).limit(MESSAGES_MAX),
     ({ data, error }) => {
       setErr(error ? errorMessage(error) : null);
@@ -69,8 +127,6 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
       const list = received.current.reduce(withRow, latestMessages((data ?? []) as Message[]));
       setMessages(list);
       loadedRef.current = true;
-      // Accusé de lecture des messages DE L'ENFANT encore non lus (sens de l'accusé :
-      // le parent n'acquitte que les messages reçus ; seul read_at est modifiable).
       const unread = list.filter((m) => m.sender === "child" && !m.read_at).map((m) => m.id);
       if (unread.length > 0) {
         void supabase.from("messages").update({ read_at: new Date().toISOString() }).in("id", unread).then();
@@ -84,14 +140,11 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
     childRef.current = childId; loadedRef.current = false; setAnnounce("");
     void load();
   }, [load, childId]);
-  // Nouveau dernier message : le FIL seul défile jusqu'à lui, jamais la page.
   const lastId = messages[messages.length - 1]?.id;
   useLayoutEffect(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [lastId, thread]);
 
-  // Realtime (#6) : voit en direct les réponses de l'enfant et les accusés de
-  // lecture, sans recharger. La RLS SELECT s'applique au flux.
   useEffect(() => {
     const channel = supabase
       .channel(`msg:${childId}`)
@@ -107,60 +160,292 @@ export function MessagesView({ familyId, child }: { familyId: string; child: Chi
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || screenFlight) return;
     const text = body.trim();
     if (!text) return;
+
+    if (mode === "screen") {
+      if (!target || !screenPayload || sameWaits) return;
+      const accepted = await cmd.send("message", target, "message", {
+        payload: screenPayload,
+        refusal: (error) => t("views.rules.instantControl.messageNotSent", { error }),
+      });
+      if (!accepted) return;
+      clearSent(field.current, () => setBody((cur) => (cur === body ? "" : cur)));
+      return;
+    }
+
     setBusy(true); setSendErr(null);
     const { data, error } = await supabase.from("messages").insert({
       family_id: familyId, child_id: childId, sender: "parent", body: text,
     }).select();
     setBusy(false);
     if (error) { setSendErr(errorMessage(error)); return; }
-    // Une suite a pu être tapée pendant l'envoi : elle reste dans le champ.
     clearSent(field.current, () => setBody((cur) => (cur === body ? "" : cur)));
-    (data as Message[] | null)?.forEach((row) => mergeRow(row, true));   // visible même si la relecture échoue
+    (data as Message[] | null)?.forEach((row) => mergeRow(row, true));
     void load();
   }
 
+  const screenStatus = (c: Command | null) => {
+    if (screenFlight) return t(`views.rules.instantControl.state.${screenFlight.sentAt == null ? "sending" : "waiting"}`);
+    if (!c || !lastScreenMsg) return null;
+    if (lastScreenMsg.view.status === "pending") return t("views.rules.instantControl.state.waiting");
+    if (isOpenCommand(lastScreenMsg.view.status)) return statusText(lastScreenMsg.view.status);
+    return resultText(c, lastScreenMsg.view.reason) ?? statusText(lastScreenMsg.view.status);
+  };
+  const lastScreenStatus = screenStatus(lastScreenMsg?.command ?? null);
+  const lastScreenSound = lastScreenMsg?.command && !isOpenCommand(lastScreenMsg.view.status) ? soundText(lastScreenMsg.command) : null;
+  const lastScreenRead = lastScreenMsg?.command && !isOpenCommand(lastScreenMsg.view.status) ? readText(lastScreenMsg.command) : null;
+
   return (
-    <div className="card" {...page} style={{ display: "flex", flexDirection: "column", maxWidth: 760 }}>
-      <h2>{t("views.messages.title", { name: child.display_name })}</h2>
-      <p className="muted small" style={{ marginTop: -8 }}>
-        {t("views.messages.intro")}
-      </p>
+    <div className="stack" style={{ gap: 20 }}>
+      <div className="card stack-card conversation" {...page}>
+        {(messages.length > 0 || erased) ? (
+          <EraseBar compact kind="messages" familyId={familyId} child={child} sel={sel} onErased={onErased}
+            filtered={historyPeriod !== "all"} selecting={selecting} onSelectingChange={setSelecting}
+            heading={
+              <CardHead icon={MessageCircle} tone="plum"
+                title={t("views.messages.title", { name: child.display_name })} sub={t("views.messages.intro")} />
+            } />
+        ) : (
+          <CardHead icon={MessageCircle} tone="plum"
+            title={t("views.messages.title", { name: child.display_name })} sub={t("views.messages.intro")} />
+        )}
 
-      {(messages.length > 0 || erased) && (
-        <EraseBar kind="messages" familyId={familyId} child={child} sel={sel} onErased={onErased} />
-      )}
-
-      {/* Seuls les NOUVEAUX messages de l'enfant sont annoncés (pas tout l'historique). */}
-      <p className="visually-hidden" aria-live="polite">{announce}</p>
-      <div className="scroll thread" ref={thread}>
-        {messages.length === 0 && !err && <EmptyState icon={MessageCircle} title={t("views.messages.emptyTitle")}
-          hint={t("views.messages.emptyHint")} />}
-        {messages.map((m) => {
-          const mine = m.sender === "parent";
-          return (
-            <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}`}>
-              <div className="bubble">{m.body}</div>
-              <div className="bubble-meta">
-                <RowCheck sel={sel} id={m.id} label={`${firstGraphemes(m.body, 40)} — ${fmtDateTime(m.created_at)}`} />{" "}
-                {mine && m.read_at
-                  ? t("views.messages.sentAtRead", { date: fmtDateTime(m.created_at) })
-                  : fmtDateTime(m.created_at)}
-              </div>
+        {(messages.length > 0 || erased) && (
+          <div className="msg-history-bar">
+            <div className="seg screen-periods" role="group" aria-label={t("views.messages.historyPeriodLabel")}>
+              {MSG_HISTORY_PERIODS.map((p) => (
+                <button key={p} type="button" className={historyPeriod === p ? "on" : ""} aria-pressed={historyPeriod === p}
+                  onClick={() => setHistoryPeriod(p)}>{t(`views.calls.periods.${p}`)}</button>
+              ))}
             </div>
-          );
-        })}
+            <span className="muted small">
+              {t("views.messages.historyStats", { total: visibleMessages.length, sent: sentCount, received: receivedCount })}
+            </span>
+          </div>
+        )}
+
+        <p className="visually-hidden" aria-live="polite">{announce}</p>
+        <div className="scroll thread" ref={thread}>
+          {messages.length === 0 && !err && <EmptyState icon={MessageCircle} title={t("views.messages.emptyTitle")}
+            hint={t("views.messages.emptyHint")} />}
+          {messages.length > 0 && visibleMessages.length === 0 && !err && (
+            <EmptyState icon={MessageCircle} title={t("views.messages.emptyPeriod")} />
+          )}
+          {visibleMessages.map((m) => {
+            const mine = m.sender === "parent";
+            return (
+              <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}`}>
+                <div className="bubble">{m.body}</div>
+                <div className="bubble-meta">
+                  {selecting && (
+                    <RowCheck sel={sel} id={m.id} label={`${firstGraphemes(m.body, 40)} — ${fmtDateTime(m.created_at)}`} />
+                  )}
+                  {mine && m.read_at
+                    ? t("views.messages.sentAtRead", { date: fmtDateTime(m.created_at) })
+                    : fmtDateTime(m.created_at)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {err && <p className="msg error">{err}</p>}
+        <ActionError text={sendErr} />
+
+        {/* Lot A6 : composeur unique — choisir où afficher le message (conversation ou écran immédiat). */}
+        <form onSubmit={send} className="unified-composer">
+          <div className="composer-mode" role="group" aria-label={t("views.messages.displayModeLabel")}>
+            <span className="small muted">{t("views.messages.displayModeLabel")}</span>
+            <div className="seg">
+              <button type="button" className={mode === "conversation" ? "on" : ""} aria-pressed={mode === "conversation"}
+                onClick={() => setMode("conversation")}>{t("views.messages.modeConversation")}</button>
+              <button type="button" className={mode === "screen" ? "on" : ""} aria-pressed={mode === "screen"}
+                onClick={() => setMode("screen")}>{t("views.messages.modeScreen")}</button>
+            </div>
+          </div>
+
+          {mode === "screen" && (
+            <div className="composer-screen-opts" data-testid="composer-screen-options">
+              {target == null ? (
+                <p className="muted small" style={{ margin: 0 }}>{t("views.rules.instantControl.noDeviceTitle")}</p>
+              ) : (
+                <div className="instant-choices">
+                  <fieldset>
+                    <legend className="small">{t("views.rules.instantControl.messageLevel")}</legend>
+                    {MESSAGE_LEVELS.map((value) => (
+                      <label key={value} className="check">
+                        <input type="radio" name={`msg-level-${childId}`} value={value} checked={level === value}
+                          onChange={() => setLevel(value)} />
+                        <span>{t(`views.rules.instantControl.messageLevels.${value}`)}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <fieldset>
+                    <legend className="small">{t("views.rules.instantControl.messageSound")}</legend>
+                    {([true, false] as const).map((value) => (
+                      <label key={String(value)} className="check">
+                        <input type="radio" name={`msg-sound-${childId}`} value={value ? "on" : "off"} checked={sound === value}
+                          onChange={() => setSound(value)} />
+                        <span>{t(`views.rules.instantControl.messageSounds.${value ? "on" : "off"}`)}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </div>
+              )}
+              {sameWaits && !screenFlight && (
+                <p className="card-sub" style={{ margin: 0 }}>{t("views.rules.instantControl.sameMessagePending")}</p>
+              )}
+              {lastScreenStatus && (
+                <div className="instant-state" role="status" data-testid="composer-screen-status">
+                  <p>{lastScreenStatus}</p>
+                  {lastScreenSound && <p className="muted">{lastScreenSound}</p>}
+                  {lastScreenRead && <p className="muted">{lastScreenRead}</p>}
+                </div>
+              )}
+              <SettingNotes w={cmd.notes} spot="instant:message" />
+            </div>
+          )}
+
+          <EmojiField ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")}
+            value={body} max={mode === "screen" ? MESSAGE_MAX : MESSAGE_BODY_MAX} onText={setBody}>
+            <button type="submit" className="composer-send-btn"
+              disabled={!body.trim() || (mode === "screen" && (target == null || sameWaits))}
+              aria-busy={busy || screenFlight != null}>
+              <Send {...ic} size={18} className="flip-rtl" />
+              <span className="send-label">{busy || screenFlight ? t("common.busy") : t("views.messages.send")}</span>
+            </button>
+          </EmojiField>
+        </form>
       </div>
 
-      {err && <p className="msg error">{err}</p>}
-      <ActionError text={sendErr} />
-      <form onSubmit={send} style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--c-divider)" }}>
-        <EmojiField ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")}
-          value={body} max={MESSAGE_BODY_MAX} onText={setBody}>
-          <button type="submit" disabled={busy || !body.trim()}><Send {...ic} size={18} className="flip-rtl" />{busy ? t("common.busy") : t("views.messages.send")}</button>
-        </EmojiField>
-      </form>
+      {/* Lot A6 : Applications de messagerie utilisées (durée, ouvertures, dernière utilisation — jamais le contenu). */}
+      {obs && <MessagingAppsCard obs={obs} />}
     </div>
+  );
+}
+
+function fmtAppDur(ms: number, t: ReturnType<typeof useI18n>["t"]): string {
+  if (ms <= 0) return t("common.none");
+  if (ms < 60_000) return t("views.applications.socialVideo.lessThanMinute");
+  return fmtDuration(ms);
+}
+
+function MessagingAppsCard({ obs }: { obs: ObservationData }) {
+  const { t, fmt } = useI18n();
+  const [period, setPeriod] = useState<AppsPeriod>("days7");
+  const { from, to } = useMemo(() => {
+    const a = obs.anchorDay;
+    switch (period) {
+      case "today": return { from: a, to: a };
+      case "yesterday": { const y = shiftDay(a, -1); return { from: y, to: y }; }
+      case "days7": return { from: shiftDay(a, -6), to: a };
+      case "days15": return { from: shiftDay(a, -14), to: a };
+      case "month": return { from: `${a.slice(0, 8)}01`, to: a };
+      case "sinceMonth": return { from: shiftDay(a, -29), to: a };
+    }
+  }, [obs.anchorDay, period]);
+  const days = useMemo(() => messagingDays(obs.usage, from, to), [obs.usage, from, to]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const activeDay: MessagingDay | null = (picked && days.find((d) => d.day === picked)) || days[0] || null;
+  const more = useShowMore(days, 7);
+
+  const periodTotalMs = useMemo(() => days.reduce((s, d) => s + d.ms, 0), [days]);
+  const periodLaunches = useMemo(() => days.reduce((s, d) => s + d.launches, 0), [days]);
+  const periodAppNames = useMemo(() => {
+    const seen = new Set<string>();
+    for (const d of days) for (const a of d.apps) seen.add(appLabelOf(a.label, a.packageName));
+    return [...seen];
+  }, [days]);
+  const activeDayMax = Math.max(1, ...(activeDay?.apps.map((a) => a.ms) ?? [1]));
+
+  const periodLabel = (p: AppsPeriod) => p === "days15"
+    ? t("views.screenTime.periodDays", { count: 15 })
+    : t(`views.calls.periods.${p}`);
+
+  return (
+    <section className="card stack-card" data-testid="messaging-apps-card" aria-labelledby="messaging-apps-title">
+      <CardHead id="messaging-apps-title" icon={Smartphone} tone="sand"
+        title={t("views.messages.appsCard.title")}
+        sub={t("views.messages.appsCard.sub")} />
+
+      <div className="seg screen-periods" role="group" aria-label={t("views.messages.appsCard.periodLabel")}>
+        {APPS_PERIODS.map((p) => (
+          <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
+            onClick={() => setPeriod(p)}>{periodLabel(p)}</button>
+        ))}
+      </div>
+
+      {days.length === 0 ? (
+        <EmptyState icon={Smartphone} title={t("views.messages.appsCard.empty")} />
+      ) : (
+        <>
+          <div className="msg-apps-summary">
+            <div className="msg-apps-kpi">
+              <span className="muted small">{t("views.messages.appsCard.totalOnPeriod")}</span>
+              <strong>{fmtAppDur(periodTotalMs, t)}</strong>
+            </div>
+            <div className="msg-apps-kpi">
+              <span className="muted small">{t("views.messages.appsCard.launchesOnPeriod")}</span>
+              <strong>{fmt.number(periodLaunches)}</strong>
+            </div>
+            <div className="msg-apps-kpi">
+              <span className="muted small">{t("views.messages.appsCard.appsUsed")}</span>
+              <strong>{periodAppNames.slice(0, 3).join(", ") || t("common.none")}</strong>
+            </div>
+          </div>
+
+          <p className="muted small" style={{ margin: 0 }}>{t("views.messages.appsCard.dayDetailHint")}</p>
+          <div className="msg-day-list" role="group" aria-label={t("views.messages.appsCard.title")}>
+            {more.visible.map((d) => {
+              const on = activeDay?.day === d.day;
+              return (
+                <button key={d.day} type="button" className={`msg-day-btn${on ? " on" : ""}`}
+                  aria-pressed={on} onClick={() => setPicked(d.day)}>
+                  <span className="msg-day-name">{fmt.dayFull(d.day)}</span>
+                  <span className="msg-day-dur">{fmtAppDur(d.ms, t)}</span>
+                </button>
+              );
+            })}
+          </div>
+          {more.button}
+
+          {activeDay && (
+            <div className="sv-detail msg-day-detail">
+              <div className="alerts-day-row" style={{ marginBottom: 10 }}>
+                <h3 className="alerts-day-head">{fmt.dayFull(activeDay.day)}</h3>
+                <span className="alerts-day-count">{fmtAppDur(activeDay.ms, t)}</span>
+                <span className="alerts-day-rule" aria-hidden="true" />
+              </div>
+              <ul className="sv-app-list">
+                {activeDay.apps.map((a) => (
+                  <li key={a.packageName} className="sv-app-row msg-app-detail-row">
+                    <div className="msg-app-detail-top">
+                      <span className="sv-app-main">
+                        <span className="sw" style={{ background: "var(--c-plum)" }} aria-hidden="true" />
+                        <span className="sv-app-name">{appLabelOf(a.label, a.packageName)}</span>
+                      </span>
+                      <strong className="sv-app-dur">{fmtAppDur(a.ms, t)}</strong>
+                    </div>
+                    <div className="msg-app-bar" aria-hidden="true">
+                      <span style={{ width: `${Math.max(4, Math.round((a.ms / activeDayMax) * 100))}%` }} />
+                    </div>
+                    <div className="msg-app-detail-meta">
+                      {a.launches > 0 && (
+                        <span className="muted small">{t("views.applications.socialVideo.launches", { count: a.launches })}</span>
+                      )}
+                      {a.lastUsedAt && (
+                        <span className="muted small">{t("views.applications.socialVideo.lastUsedShort", { when: fmt.time(a.lastUsedAt) })}</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }

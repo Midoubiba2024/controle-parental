@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { Blocks, Search } from "lucide-react";
 import { byApp, dailyTotals, totalInRange, type ObservationData } from "../../lib/observation";
+import { uniqueActiveApps } from "../../lib/newApps";
 import { holdPage } from "../../lib/pageActions";
 import { steadyOrder } from "../../lib/pageLogic";
 import { KNOWN_SERVICES_REVISED } from "../../lib/knownServices";
-import { socialVideoDays, type SocialVideoDay } from "../../lib/socialVideoApps";
+import { socialVideoDays, socialVideoSummary, type SocialVideoDay } from "../../lib/socialVideoApps";
 import {
   appInitials, appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtDateTime, 
-  fmtDuration, shiftDay,
+  fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
 import { Trans, useI18n } from "../../i18n";
 import { Bars, type Slice } from "../charts/ChartKit";
@@ -21,7 +22,7 @@ const PERIODS: Period[] = [7, 30];
 
 export function ApplicationsView({ obs }: { obs: ObservationData }) {
   const { t } = useI18n();
-  const { inventory, usage, anchorDay } = obs;
+  const { inventory, devices, usage, anchorDay } = obs;
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
@@ -46,25 +47,26 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
   }, [usage, from, to]);
 
   // Relue à chaque relevé pendant que le parent la lit : l'ordre ne change que par son geste (recherche,
-  // période), ou une fois si les durées arrivent après la liste.
+  // période), ou une fois si les durées arrivent après la liste. Dédoublonnée par paquet (un enfant
+  // avec plusieurs appareils ou un appareil ré-appairé ne voit chaque application qu'une seule fois).
+  const activeApps = useMemo(() => uniqueActiveApps(inventory, devices), [inventory, devices]);
   const [steady] = useState(steadyOrder);
   const apps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const sorted = [...inventory]
-      .filter((a) => !a.removed_at)
+    const sorted = [...activeApps]
       .filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q)
         || a.package_name.toLowerCase().includes(q))
       .sort((a, b) => (usageByPkg.get(b.package_name) ?? 0) - (usageByPkg.get(a.package_name) ?? 0)
         || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
     return steady(`${period} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
-  }, [inventory, query, usageByPkg, period, steady]);
+  }, [activeApps, query, usageByPkg, period, steady]);
 
   const { visible, button, truncated } = useShowMore(apps);
   // La fiche suit une application, jamais un rang : la première à l'ouverture, puis celle que le parent choisit.
   if (selected === null && apps.length > 0) setSelected(apps[0].package_name);
   const current = apps.find((a) => a.package_name === selected) ?? apps[0] ?? null;
 
-  if (inventory.length === 0) {
+  if (activeApps.length === 0) {
     return <div className="card"><EmptyState icon={Blocks}
       title={t("views.applications.emptyTitle")}
       hint={t("views.applications.emptyHint")} /></div>;
@@ -125,34 +127,154 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
         </div>
       </div>
 
-      <SocialVideoCard usage={usage} from={from} to={to} period={period} />
+      <SocialVideoCard usage={usage} from={from} to={to} period={period} anchorDay={anchorDay} />
     </div>
   );
 }
 
-/* ------------------- Réseaux sociaux et vidéo, jour par jour (observation n° 14) ------------------- */
-/** Jours montrés d'emblée : une semaine ; le reste de la période se déplie. */
+/* ------------------- Réseaux sociaux et vidéo, jour par jour (Lot A5) ------------------- */
+/** Jours montrés d'emblée dans la liste des jours actifs : une semaine ; le reste se déplie. */
 const SOCIAL_VIDEO_DAYS_SHOWN = 7;
 
+/** Durée lisible pour A5 : « moins d'une minute » entre 1 ms et 59 s (au lieu de « 24 s »). */
+function fmtSocialDuration(ms: number, t: ReturnType<typeof useI18n>["t"], zero = ""): string {
+  if (ms <= 0) return zero || t("common.none");
+  if (ms < 60_000) return t("views.applications.socialVideo.lessThanMinute");
+  return fmtDuration(ms);
+}
+
 /**
- * Applications de réseaux sociaux et de vidéo, jour par jour, sur la période choisie en haut de la
- * page : durée, ouvertures, dernière utilisation. Uniquement le temps d'écran déjà relevé, rangé
- * autrement — jamais ce qui a été regardé (dit dans l'encadré, avec les outils officiels).
+ * Lot A5 — Applications de réseaux sociaux et de vidéo, jour par jour :
+ *  - phrase de bilan en tête (totaux réseaux sociaux / vidéo + jour le plus chargé) ;
+ *  - graphique 2 couleurs (7 jours ou période choisie) + même information en texte ;
+ *  - toucher un jour ouvre son détail : UNE seule ligne par application ;
+ *  - jours vides non listés dans les détails ; « moins d'une minute » sous 60 s ;
+ *  - encadré « Jamais ce qui a été regardé » et guides officiels conservés.
  */
-function SocialVideoCard({ usage, from, to, period }: { usage: ObservationData["usage"]; from: string; to: string; period: Period }) {
+function SocialVideoCard({ usage, from, to, period, anchorDay }: {
+  usage: ObservationData["usage"]; from: string; to: string; period: Period; anchorDay: string;
+}) {
   const { t, fmt } = useI18n();
   const days = useMemo(() => socialVideoDays(usage, from, to), [usage, from, to]);
-  const { visible, button, truncated } = useShowMore(days, SOCIAL_VIDEO_DAYS_SHOWN);
+  const byDay = useMemo(() => new Map(days.map((d) => [d.day, d])), [days]);
+  const summary = useMemo(() => socialVideoSummary(days), [days]);
+  // Les 7 derniers jours (du plus ancien au plus récent) pour le graphique 2 couleurs.
+  const chartDays = useMemo(() => Array.from({ length: 7 }, (_, i) => {
+    const day = shiftDay(anchorDay, -(6 - i));
+    const d = byDay.get(day);
+    return { day, socialMs: d?.socialMs ?? 0, videoMs: d?.videoMs ?? 0, ms: d?.ms ?? 0, hasData: !!d };
+  }), [anchorDay, byDay]);
+  const chartMax = Math.max(1, ...chartDays.map((d) => d.ms));
+
+  const [picked, setPicked] = useState<string | null>(null);
+  const activeDay = (picked && byDay.get(picked)) ? byDay.get(picked)! : (days[0] ?? null);
+  const { visible, button } = useShowMore(days, SOCIAL_VIDEO_DAYS_SHOWN);
+
+  const zero = t("views.applications.socialVideo.zeroMinutes");
+  const summaryHead = period === 7
+    ? t("views.applications.socialVideo.summaryWeek", {
+        social: fmtSocialDuration(summary.socialMs, t, zero),
+        video: fmtSocialDuration(summary.videoMs, t, zero),
+      })
+    : t("views.applications.socialVideo.summaryPeriod", {
+        count: period,
+        social: fmtSocialDuration(summary.socialMs, t, zero),
+        video: fmtSocialDuration(summary.videoMs, t, zero),
+      });
+  const busiestWeekday = summary.busiestDay
+    ? fmt.date(new Date(`${summary.busiestDay.day}T12:00:00`), period === 7 ? { weekday: "long" } : { weekday: "long", day: "numeric", month: "long" })
+    : null;
+
   return (
     <div className="card" data-testid="social-video-apps">
       <h2 style={{ marginBottom: 2 }}>{t("views.applications.socialVideo.title")}</h2>
-      <p className="card-sub" style={{ margin: "0 0 4px" }}>{t("views.applications.socialVideo.sub", { count: period })}</p>
+      <p className="card-sub" style={{ margin: "0 0 12px" }}>{t("views.applications.socialVideo.sub", { count: period })}</p>
+
       {days.length === 0 ? <EmptyState icon={Blocks} title={t("views.applications.socialVideo.empty")} /> : (
         <>
-          <div className={truncated ? "truncated" : undefined}>
-            {visible.map((d) => <SocialVideoDayTable key={d.day} day={d} />)}
+          <p className="sv-summary" data-testid="social-video-summary">
+            <strong>{summaryHead}</strong>
+            {summary.busiestDay && busiestWeekday && (
+              <>{" "}<span>{t("views.applications.socialVideo.summaryBusiest", {
+                day: busiestWeekday, duration: fmtSocialDuration(summary.busiestDay.ms, t, zero),
+              })}</span></>
+            )}
+          </p>
+
+          <div className="sv-chart-wrap" data-testid="social-video-chart">
+            <div className="legend" style={{ marginTop: 0 }}>
+              <span className="it"><span className="sw" style={{ background: categoryColor("social") }} />{categoryLabel("social")}</span>
+              <span className="it"><span className="sw" style={{ background: categoryColor("video") }} />{categoryLabel("video")}</span>
+            </div>
+            <div className="sv-bars" role="group" aria-label={t("views.applications.socialVideo.chartAria")}>
+              {chartDays.map((c, i) => {
+                const isSelected = activeDay?.day === c.day;
+                const totalPct = c.ms > 0 ? Math.max(8, Math.round((c.ms / chartMax) * 100)) : 0;
+                const socialPct = c.ms > 0 ? Math.round((c.socialMs / c.ms) * 100) : 0;
+                const videoPct = c.ms > 0 ? 100 - socialPct : 0;
+                const aria = c.hasData
+                  ? t("views.applications.socialVideo.chartDayAria", {
+                      day: fmt.dayFull(c.day),
+                      social: fmtSocialDuration(c.socialMs, t, zero),
+                      video: fmtSocialDuration(c.videoMs, t, zero),
+                      total: fmtSocialDuration(c.ms, t, zero),
+                    })
+                  : t("views.applications.socialVideo.chartEmptyDayAria", { day: fmt.dayFull(c.day) });
+                return (
+                  <button key={c.day} type="button" className={`sv-bar-btn${isSelected ? " active" : ""}`}
+                    disabled={!c.hasData} aria-pressed={isSelected} aria-label={aria}
+                    onClick={() => c.hasData && setPicked(c.day)}>
+                    <span className="sv-bar-val" aria-hidden="true">{c.ms > 0 ? fmtDurationShort(c.ms) : ""}</span>
+                    <span className="sv-bar-track" aria-hidden="true">
+                      {totalPct > 0 && (
+                        <span className="sv-bar-stack" style={{ height: `${totalPct}%` }}>
+                          {videoPct > 0 && <span className="sv-seg" style={{ height: `${videoPct}%`, background: categoryColor("video") }} />}
+                          {socialPct > 0 && <span className="sv-seg" style={{ height: `${socialPct}%`, background: categoryColor("social") }} />}
+                        </span>
+                      )}
+                    </span>
+                    <span className="sv-bar-x" aria-hidden="true">
+                      <span className="tk">{dayTick(c.day, 7, i)}</span>
+                      <span className="tk-min">{dayTickMin(c.day, 7, i)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <details className="sv-text-fallback">
+              <summary>{t("views.applications.socialVideo.textSummaryToggle")}</summary>
+              <ul>
+                {chartDays.filter((c) => c.hasData).map((c) => (
+                  <li key={c.day}>
+                    {t("views.applications.socialVideo.chartDayAria", {
+                      day: fmt.dayFull(c.day),
+                      social: fmtSocialDuration(c.socialMs, t, zero),
+                      video: fmtSocialDuration(c.videoMs, t, zero),
+                      total: fmtSocialDuration(c.ms, t, zero),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+
+          <p className="muted small" style={{ margin: "12px 0 6px" }}>{t("views.applications.socialVideo.pickDayHint")}</p>
+          <div className="sv-days" role="group" aria-label={t("views.applications.socialVideo.title")}>
+            {visible.map((d) => {
+              const on = activeDay?.day === d.day;
+              return (
+                <button key={d.day} type="button" className={`sv-day-chip${on ? " on" : ""}`}
+                  data-testid={`social-video-day-${d.day}`} aria-pressed={on}
+                  onClick={() => setPicked(d.day)}>
+                  <span className="sv-day-name">{fmt.dayFull(d.day)}</span>
+                  <span className="sv-day-dur">{fmtSocialDuration(d.ms, t)}</span>
+                </button>
+              );
+            })}
           </div>
           {button}
+
+          {activeDay && <SocialVideoDayDetail day={activeDay} />}
         </>
       )}
       <p className="muted small" style={{ marginTop: 12 }}>
@@ -165,39 +287,34 @@ function SocialVideoCard({ usage, from, to, period }: { usage: ObservationData["
   );
 }
 
-function SocialVideoDayTable({ day }: { day: SocialVideoDay }) {
+function SocialVideoDayDetail({ day }: { day: SocialVideoDay }) {
   const { t, fmt } = useI18n();
-  const cell = (k: "colTime" | "colLaunches" | "colLastUsed") => t("common.cellLabel", { label: t(`views.applications.socialVideo.${k}`) });
   return (
-    <section style={{ marginTop: 14 }} data-testid={`social-video-day-${day.day}`}>
-      <h3>{fmt.dayFull(day.day)} <span className="muted small">{t("views.applications.socialVideo.dayTotal", { duration: fmtDuration(day.ms) })}</span></h3>
-      {/* Colonnes de même largeur d'un jour à l'autre tant que la place suffit (valeurs courtes jamais
-          coupées : styles.css) ; sur téléphone, chaque valeur garde son libellé. */}
-      <div className="tbl-wrap"><table className="tbl cols-fixes valeurs-courtes">
-        <colgroup>
-          <col style={{ width: "26%" }} /><col style={{ width: "20%" }} /><col style={{ width: "12%" }} /><col style={{ width: "14%" }} /><col style={{ width: "28%" }} />
-        </colgroup>
-        <thead><tr>
-          <th>{t("views.applications.socialVideo.colApp")}</th><th>{t("views.applications.socialVideo.colKind")}</th>
-          <th>{t("views.applications.socialVideo.colTime")}</th><th>{t("views.applications.socialVideo.colLaunches")}</th>
-          <th>{t("views.applications.socialVideo.colLastUsed")}</th>
-        </tr></thead>
-        <tbody>
-          {day.apps.map((a) => (
-            <tr key={a.packageName}>
-              {/* isolate : un nom d'application fourni par le téléphone ne peut pas retourner le texte voisin. */}
-              <td><span style={{ minWidth: 0, overflowWrap: "anywhere", unicodeBidi: "isolate" }}>{appLabelOf(a.label, a.packageName)}</span></td>
-              {/* Le type se lit seul : sans libellé devant, la pastille tient sur un écran étroit au texte agrandi. */}
-              <td>
-                <span className="badge"><span className="sw" style={{ background: categoryColor(a.kind) }} />{categoryLabel(a.kind)}</span>
-              </td>
-              <td data-label={cell("colTime")}>{fmtDuration(a.ms)}</td>
-              <td data-label={cell("colLaunches")}>{a.launches ? fmt.number(a.launches) : t("common.none")}</td>
-              <td className="muted small" data-label={cell("colLastUsed")}>{a.lastUsedAt ? fmt.dateTimeFull(a.lastUsedAt) : t("common.none")}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
+    <section className="sv-detail" data-testid="social-video-detail">
+      <h3>
+        {fmt.dayFull(day.day)}{" "}
+        <span className="muted small">{t("views.applications.socialVideo.dayTotal", { duration: fmtSocialDuration(day.ms, t) })}</span>
+      </h3>
+      <ul className="sv-app-list">
+        {day.apps.map((a) => (
+          <li key={a.packageName} className="sv-app-row" data-testid={`social-video-app-${a.packageName}`}>
+            <span className="sv-app-main">
+              <span className="sw" style={{ background: categoryColor(a.kind) }} aria-hidden="true" />
+              <span className="sv-app-name">{appLabelOf(a.label, a.packageName)}</span>
+              <span className="badge sv-app-kind">{categoryLabel(a.kind)}</span>
+            </span>
+            <span className="sv-app-meta">
+              <strong className="sv-app-dur">{fmtSocialDuration(a.ms, t)}</strong>
+              {a.launches > 0 && (
+                <span className="muted small">{t("views.applications.socialVideo.launches", { count: a.launches })}</span>
+              )}
+              {a.lastUsedAt && (
+                <span className="muted small">{t("views.applications.socialVideo.lastUsedShort", { when: fmt.time(a.lastUsedAt) })}</span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

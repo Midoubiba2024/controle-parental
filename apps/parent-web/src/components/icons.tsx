@@ -32,7 +32,7 @@ export function Logo({ size = 22 }: { size?: number }) {
 /* --- Catégories d'applications (usage) ------------------------------------ */
 const APP_CATEGORY_ICON: Record<string, LucideIcon> = {
   social: Users, game: Gamepad2, video: Clapperboard, audio: Music,
-  productivity: Briefcase, maps: Map, news: Newspaper, image: Image,
+  productivity: Briefcase, maps: Map, news: Newspaper, image: Image, messaging: MessageCircle,
 };
 export function appCategoryIcon(cat: string | null): LucideIcon {
   // Texte libre envoyé par le téléphone : « constructor » désignerait une fonction d'Object et casserait la page.

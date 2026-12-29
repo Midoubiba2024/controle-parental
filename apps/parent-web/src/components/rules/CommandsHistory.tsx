@@ -34,13 +34,13 @@ export function CommandsHistory({ familyId, child, commands, fetchedAt, onErased
   const sel = useEraseSelection(shownCommands(commands, checked.current).filter(isClosed).map((c) => c.id));
   useEffect(() => { checked.current = sel.selected; });
 
-  if (commands.length === 0) return null;
   // La ligne d'état compte ce qui est montré (les dernières), pas ce qui a été lu.
   const shown = shownCommands(commands, sel.selected);
   return (
-    <PartieRegles id="history" titre={t("views.rules.history.title")} icone={History} tone="neutral"
-      resume={t("views.rules.history.resume", { count: shown.length })}>
-      <EraseBar kind="commands" familyId={familyId} child={child} sel={sel} onErased={onErased} />
+    <PartieRegles id="history" groupe={t("views.rules.groups.tools")} titre={t("views.rules.history.title")} icone={History} tone="neutral"
+      resume={shown.length === 0 ? t("views.rules.history.empty") : t("views.rules.history.resume", { count: shown.length })}>
+      {shown.length > 0 && <EraseBar kind="commands" familyId={familyId} child={child} sel={sel} onErased={onErased} />}
+      {shown.length === 0 && <p className="muted small" style={{ margin: 0 }}>{t("views.rules.history.empty")}</p>}
       <ul className="plain">
         {shown.map((c) => {
           // Statut AFFICHÉ, calculé à l'heure de LECTURE de la liste : « expirée » seulement si

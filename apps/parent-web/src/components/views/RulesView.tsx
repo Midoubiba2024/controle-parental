@@ -3,10 +3,10 @@ import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, effectiveDailyLimit, hhmmToMinutes,
-  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
+  isNotCountedToday, isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, revokeTodayBonus, saveCategoryLimits, savePolicy, saveQuota,
   saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
-import { inventoryBaselines, installedAfterBaseline } from "../../lib/newApps";
+import { inventoryBaselines, installedAfterBaseline, uniqueActiveApps } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
 import { appInitials, appLabelOf, categoryColor, categoryLabel, dayKey, fmtDuration, shiftDay } from "../../lib/format";
 import { SCHOOL_ZONES, keepZone, nextHolidays, readZone } from "../../lib/schoolHolidays";
@@ -16,7 +16,7 @@ import { Meter, EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { SettingsFileCard } from "../rules/SettingsFileCard";
 import { InstantControlCard } from "../rules/InstantControlCard";
 import { CommandsHistory } from "../rules/CommandsHistory";
-import { PartieRegles } from "../rules/PartieRegles";
+import { PartieRegles, RulesAccordionProvider } from "../rules/PartieRegles";
 import { SavedField, useEmptiedField } from "../rules/SavedField";
 import { SettingNotes } from "../rules/SettingNotes";
 import { usePendingValue, useSettingsWriter, type SettingsWriter, type WriteResult } from "../rules/useSettingsWriter";
@@ -27,7 +27,7 @@ import { errorMessage, Trans, useI18n } from "../../i18n";
 import type { AgeProfile, AppRule, Child, RuleAction, Schedule, ScheduleKind } from "../../lib/types";
 import { steadyOrder } from "../../lib/pageLogic";
 
-const CATEGORIES = ["social", "game", "video", "audio", "productivity", "maps", "news", "image"];
+const CATEGORIES = ["social", "messaging", "game", "video", "audio", "productivity", "maps", "news", "image"];
 
 // Champ vidé : la limite d'un jour (ou une date) s'efface ; un quota ou un délai de grâce
 // revient à la valeur enregistrée (vide, il valait 0 minute : tout était bloqué).
@@ -44,9 +44,10 @@ function toResult(error: unknown): WriteResult {
   return { error: error ? errorMessage(error) : null };
 }
 
-export function RulesView({ familyId, child, obs }: {
+export function RulesView({ familyId, child, children = [], obs }: {
   familyId: string;
   child: Child;
+  children?: readonly Child[];
   obs: ObservationData;
 }) {
   const { t } = useI18n();
@@ -80,27 +81,29 @@ export function RulesView({ familyId, child, obs }: {
 
   const card = { r, w, familyId, childId };
   return (
-    <div className="stack rules-cols">
+    <RulesAccordionProvider>
       {/* Premier chargement en échec : les cartes montrent des valeurs par défaut, il faut le dire. */}
       {r.error && (
-        <div className="row">
+        <div className="row" style={{ marginBottom: 12 }}>
           <p className="msg error" role="alert">{r.error}</p>
           <button type="button" className="link" onClick={() => void r.reload()}>{t("common.retry")}</button>
         </div>
       )}
 
-      {/* L'action immédiate, toujours ouverte ; puis une partie repliable par sujet, avec son état. */}
-      <InstantControlCard child={child} obs={obs} familyId={familyId}
-        commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
-      <TimeLimitsCard {...card} advised={child.age_profile} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
-      <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
-      <AppRulesCard {...card} inventory={obs.inventory} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
-      <GuardsCard {...card} />
-      <SchedulesCard {...card} childName={child.display_name} />
-      <SettingsFileCard child={child} reload={r.reload} />
-      <CommandsHistory familyId={familyId} child={child} commands={r.commands} fetchedAt={r.commandsFetchedAt}
-        onErased={() => void r.refreshCommands()} />
-    </div>
+      {/* Lot A2 : 8 parties repliées à l'arrivée, une seule ouverte à la fois, dans l'ordre retenu. */}
+      <div className="rules-cols">
+        <InstantControlCard child={child} children={children} obs={obs} familyId={familyId}
+          commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
+        <TimeLimitsCard {...card} advised={child.age_profile} usageTodayTotal={usageTodayTotal} usageTodayExempt={usageTodayExempt} />
+        <SchedulesCard {...card} childName={child.display_name} />
+        <AppRulesCard {...card} inventory={obs.inventory} devices={obs.devices} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
+        <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
+        <GuardsCard {...card} />
+        <SettingsFileCard child={child} reload={r.reload} />
+        <CommandsHistory familyId={familyId} child={child} commands={r.commands} fetchedAt={r.commandsFetchedAt}
+          onErased={() => void r.refreshCommands()} />
+      </div>
+    </RulesAccordionProvider>
   );
 }
 
@@ -173,8 +176,9 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
   }
 
   const effLimit = effectiveDailyLimit(policy, r.limits, r.grantsToday);
-  const bonusToday = r.grantsToday.filter((g) => g.scope_package == null)
-    .reduce((s, g) => s + g.bonus_minutes, 0);
+  const globalGrantsToday = r.grantsToday.filter((g) => g.scope_package == null);
+  const bonusToday = globalGrantsToday.reduce((s, g) => s + g.bonus_minutes, 0);
+  const baseLimit = effLimit != null ? Math.max(0, effLimit - bonusToday) : null;
 
   const [grace, setGrace] = usePendingValue(policy?.grace_enabled ?? true, w.reads, (on: boolean) =>
     w.save({ spot: "time:grace", control: "delai-de-grace" }, () => savePolicy(familyId, childId, { grace_enabled: on })));
@@ -207,7 +211,7 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
   );
 
   return (
-    <PartieRegles id="time" titre={t("views.rules.timeLimits.title")} icone={Clock} tone="accent"
+    <PartieRegles id="time" groupe={t("views.rules.groups.time")} titre={t("views.rules.timeLimits.title")} icone={Clock} tone="accent"
       aVerifier={w.notedIn("time") || (texts.daily ?? savedDaily) !== savedDaily || DOW_ORDER.some((d) => (texts[d] ?? savedDay(d)) !== savedDay(d))}
       resume={t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage })}>
 
@@ -217,7 +221,24 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
       </div>
       <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
         color={effLimit != null && usageTodayTotal / 60000 > effLimit ? "var(--c-danger)" : "var(--c-accent)"} />
-      {bonusToday > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.bonusToday", { minutes: bonusToday })}</p>}
+      {bonusToday > 0 && (
+        <div className="bonus-today-bar" data-testid="time-bonus-today">
+          <span className="small">
+            {baseLimit != null
+              ? t("views.rules.timeLimits.bonusTodayDetail", { base: fmtDuration(baseLimit * 60_000), minutes: bonusToday })
+              : t("views.rules.timeLimits.bonusToday", { minutes: bonusToday })}
+          </span>
+          <button type="button" className="ghost bonus-revoke-btn" aria-busy={w.saving("time:bonus")}
+            aria-label={t("views.rules.timeLimits.revokeBonusAria", { minutes: bonusToday })}
+            onClick={() => {
+              if (w.saving("time:bonus")) return;
+              void w.save({ spot: "time:bonus", control: "time:bonus" }, () => revokeTodayBonus(globalGrantsToday.map((g) => g.id)));
+            }}>
+            {t("views.rules.timeLimits.revokeBonus")}
+          </button>
+        </div>
+      )}
+      <SettingNotes w={w} spot="time:bonus" />
       {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>
@@ -378,7 +399,7 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
 
   const locks = [policy?.block_new_apps, policy?.lock_system_settings].filter(Boolean).length;
   return (
-    <PartieRegles id="guards" titre={t("views.rules.guards.title")} icone={Palmtree} tone="sand" aVerifier={w.notedIn("guards")}
+    <PartieRegles id="guards" groupe={t("views.rules.groups.exceptions")} titre={t("views.rules.guards.title")} icone={Palmtree} tone="sand" aVerifier={w.notedIn("guards")}
       resume={<>{t(vac ? "views.rules.guards.vacationActive" : "views.rules.guards.resumeNoVacation")}{" · "}
         {t("views.rules.guards.resumeLocks", { count: locks })}</>}>
 
@@ -497,8 +518,9 @@ function CategoryRulesCard({ r, w, familyId, childId, usageByCat }: CardBase & {
   const { t } = useI18n();
   const count = r.appRules.filter((x) => x.target_type === "category" && CATEGORIES.includes(x.target_value)).length;
   return (
-    <PartieRegles id="categories" titre={t("views.rules.categoryRules.title")} icone={LayoutGrid} tone="plum" aVerifier={w.notedIn("category")}
+    <PartieRegles id="categories" groupe={t("views.rules.groups.apps")} titre={t("views.rules.categoryRules.title")} icone={LayoutGrid} tone="plum" aVerifier={w.notedIn("category")}
       resume={t("views.rules.resumeRules", { count })}>
+      <p className="muted small" style={{ marginTop: 0 }}>{t("views.rules.categoryRules.messagingNote")}</p>
       <div className="tbl-wrap"><table className="tbl rules-cat">
         <thead><tr>
           <th>{t("views.rules.categoryRules.colCategory")}</th><th>{t("views.rules.categoryRules.colToday")}</th>
@@ -531,8 +553,8 @@ function CategoryRulesCard({ r, w, familyId, childId, usageByCat }: CardBase & {
 }
 
 /* ------------------------- Règles par application ------------------------ */
-function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDay }: CardBase & {
-  inventory: ObservationData["inventory"]; usageByPkg: Map<string, number>; anchorDay: string;
+function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg, anchorDay }: CardBase & {
+  inventory: ObservationData["inventory"]; devices: ObservationData["devices"]; usageByPkg: Map<string, number>; anchorDay: string;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -540,20 +562,29 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
   const recentCut = shiftDay(anchorDay, -2); // apps vues pour la 1re fois dans les 3 derniers jours
 
   const ruleFor = (pkg: string) => r.appRules.find((x) => x.target_type === "package" && x.target_value === pkg) ?? null;
+  // Ignore les appareils révoqués, garde la base propre à chaque appareil actif, puis regroupe
+  // l'affichage par nom de paquet (une seule ligne par application même sur plusieurs appareils).
+  const nonRevoked = useMemo(() => {
+    const revoked = new Set(devices.filter((d) => d.revoked_at).map((d) => d.id));
+    return inventory.filter((a) => !revoked.has(a.device_id));
+  }, [inventory, devices]);
+  const activeRaw = useMemo(() => nonRevoked.filter((a) => !a.removed_at), [nonRevoked]);
+  const uniqueApps = useMemo(() => uniqueActiveApps(inventory, devices), [inventory, devices]);
   // Base de chaque appareil (≈ sa première synchro), comme celle que le téléphone
   // fige pour repérer les nouvelles applications (K10).
-  const baselines = useMemo(() => inventoryBaselines(inventory), [inventory]);
+  const baselines = useMemo(() => inventoryBaselines(nonRevoked), [nonRevoked]);
   const blockNewApps = r.policy?.block_new_apps ?? false;
   // Nouvelle application que le TÉLÉPHONE met en attente (B2, K10) : blocage des nouvelles applis
-  // actif, application non système, sans règle, vue après la base de son appareil.
+  // actif, application non système, sans règle, vue après la base d'au moins un appareil actif.
   const awaits = (a: ObservationData["inventory"][number]) =>
-    blockNewApps && ruleFor(a.package_name) == null && installedAfterBaseline(a, baselines);
+    blockNewApps && ruleFor(a.package_name) == null
+    && activeRaw.some((x) => x.package_name === a.package_name && installedAfterBaseline(x, baselines));
   // « Nouvelles apps » : vues depuis 3 jours, ET celles qui attendent encore « Valider », même plus
   // anciennes (sinon la case, cochée d'office, cacherait une application bloquée sur le téléphone).
   // Une application validée pendant cette visite reste à sa place, avec « Validée ».
   const [justValidated, setJustValidated] = useState<ReadonlySet<string>>(new Set());
   const isNew = (a: ObservationData["inventory"][number]) =>
-    Boolean(a.first_seen_at && a.first_seen_at.slice(0, 10) >= recentCut)
+    activeRaw.some((x) => x.package_name === a.package_name && Boolean(x.first_seen_at && x.first_seen_at.slice(0, 10) >= recentCut))
     || (awaits(a) && (!r.validatedApps.has(a.package_name) || justValidated.has(a.package_name)));
 
   // Relue à chaque relevé : la ligne visée ne doit pas bouger sous le doigt, sinon la règle part sur une
@@ -561,8 +592,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
   const [steady] = useState(steadyOrder);
   const apps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const sorted = [...inventory]
-      .filter((a) => !a.removed_at)
+    const sorted = [...uniqueApps]
       // Une recherche porte toujours sur TOUTES les applications.
       .filter((a) => q || !onlyRecent || isNew(a))
       .filter((a) => !q || appLabelOf(a.app_label, a.package_name).toLowerCase().includes(q) || a.package_name.toLowerCase().includes(q))
@@ -571,14 +601,14 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
         || appLabelOf(a.app_label, a.package_name).localeCompare(appLabelOf(b.app_label, b.package_name)));
     return steady(`${onlyRecent} ${usageByPkg.size > 0} ${q}`, sorted, (a) => a.package_name);
     // isNew lit r.appRules, r.validatedApps, baselines et blockNewApps : la liste les suit.
-  }, [inventory, query, onlyRecent, recentCut, usageByPkg, steady, r.appRules, r.validatedApps, baselines, blockNewApps, justValidated]);
+  }, [uniqueApps, activeRaw, query, onlyRecent, recentCut, usageByPkg, steady, r.appRules, r.validatedApps, baselines, blockNewApps, justValidated]);
 
-  const newCount = inventory.filter((a) => !a.removed_at && isNew(a)).length;
+  const newCount = uniqueApps.filter((a) => isNew(a)).length;
   const { visible, button, truncated } = useShowMore(apps);
 
   const count = r.appRules.filter((x) => x.target_type === "package").length;
   return (
-    <PartieRegles id="apps" titre={t("views.rules.appRules.title")} icone={Smartphone} tone="sage" aVerifier={w.notedIn("app")}
+    <PartieRegles id="apps" groupe={t("views.rules.groups.apps")} titre={t("views.rules.appRules.title")} icone={Smartphone} tone="sage" aVerifier={w.notedIn("app")}
       resume={<>{t("views.rules.resumeRules", { count })}{newCount > 0 && <>{" · "}{t("views.rules.appRules.resumeNew", { count: newCount })}</>}</>}>
       <div className="inline" style={{ marginBottom: 10 }}>
         <input type="search" aria-label={t("views.rules.appRules.searchPlaceholder")} placeholder={t("views.rules.appRules.searchPlaceholder")} value={query}
@@ -598,7 +628,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
       ) : apps.length === 0 ? <EmptyState icon={Smartphone} title={t("views.rules.appRules.emptyTitle")}
         hint={t("views.rules.appRules.emptyHint")} /> : (
         <>
-        <div className={truncated ? "truncated" : undefined}>
+        <div className={`app-rule-list${truncated ? " truncated" : ""}`}>
           {visible.map((a) => {
             const rule = ruleFor(a.package_name);
             const ms = usageByPkg.get(a.package_name) ?? 0;
@@ -608,20 +638,28 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
             const canValidate = awaitsValidation && !isValidated;
             const label = appLabelOf(a.app_label, a.package_name);
             const spot = `app:${a.package_name}`;
+            const stateClass = rule?.action === "block" ? " is-block"
+              : rule?.action === "limit" ? " is-limit"
+                : rule?.action === "always_allow" ? " is-allow" : "";
             return (
-              <div key={a.id} className="row" style={{ gap: 10, padding: "10px 4px", borderBottom: "1px solid var(--c-divider)" }}>
-                <span className="app-ic sm" aria-hidden="true" style={{ "--ic-color": categoryColor(a.category) } as CSSProperties}>
-                  {appInitials(a.app_label, a.package_name)}
-                </span>
-                <span style={{ minWidth: 0, flex: "1 1 160px" }}>
-                  <div className="nm" style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {label}
+              <div key={a.id} className={`app-rule-row${stateClass}`}>
+                <div className="app-rule-main">
+                  <span className="app-ic sm" aria-hidden="true" style={{ "--ic-color": categoryColor(a.category) } as CSSProperties}>
+                    {appInitials(a.app_label, a.package_name)}
+                  </span>
+                  <div className="app-rule-info">
+                    <div className="app-rule-title-row">
+                      <span className="nm">{label}</span>
+                      {awaitsValidation && isValidated && (
+                        <span className="badge sage">{t("views.rules.appRules.validated")}</span>
+                      )}
+                    </div>
+                    <div className="muted small">{ms >= 1000
+                      ? t("views.rules.appRules.categoryWithUsage", { category: categoryLabel(a.category), duration: fmtDuration(ms) })
+                      : categoryLabel(a.category)}</div>
                   </div>
-                  <div className="muted small">{ms > 0
-                    ? t("views.rules.appRules.categoryWithUsage", { category: categoryLabel(a.category), duration: fmtDuration(ms) })
-                    : categoryLabel(a.category)}</div>
-                </span>
-                <span className="rule-cell">
+                </div>
+                <span className="rule-cell app-rule-ctrl">
                   {canValidate && (
                     <button type="button" className="soft" aria-busy={w.saving(`valider-${a.package_name}`)}
                       aria-label={t("views.rules.appRules.validateAria", { app: label })}
@@ -633,9 +671,6 @@ function AppRulesCard({ r, w, familyId, childId, inventory, usageByPkg, anchorDa
                       }}>
                       <Check {...ic} size={16} />{t("views.rules.appRules.validate")}
                     </button>
-                  )}
-                  {awaitsValidation && isValidated && (
-                    <span className="badge">{t("views.rules.appRules.validated")}</span>
                   )}
                   <RuleControls w={w} spot={spot} scope={{ familyId, childId, type: "package", value: a.package_name }}
                     rule={rule} label={label} options={APP_ACTIONS} />
@@ -692,7 +727,7 @@ function SchedulesCard({ r, w, familyId, childId, childName }: CardBase & { chil
   }
 
   return (
-    <PartieRegles id="schedules" titre={t("views.rules.schedules.title")} icone={CalendarDays} tone="neutral" refTitre={title} aVerifier={w.notedIn("schedules")}
+    <PartieRegles id="schedules" groupe={t("views.rules.groups.time")} titre={t("views.rules.schedules.title")} icone={CalendarDays} tone="neutral" refTitre={title} aVerifier={w.notedIn("schedules")}
       resume={t("views.rules.schedules.resume", { count: r.schedules.filter((s) => assignedIds.has(s.id)).length })}>
       <p className="muted small" style={{ marginTop: 0 }}>
         {t("views.rules.schedules.intro")}

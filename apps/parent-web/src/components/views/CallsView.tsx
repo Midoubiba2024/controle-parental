@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { labelMap, t, Trans, useI18n } from "../../i18n";
 import type { ObservationData } from "../../lib/observation";
 import { describeCallers, type CallerShown } from "../../lib/callNumbers";
-import { fmtCallDuration, fmtDatedTime, fmtDuration } from "../../lib/format";
+import { dayKey, fmtCallDuration, fmtDatedTime, fmtDuration, localDayKey, shiftDay } from "../../lib/format";
 import { Info, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Timer } from "lucide-react";
 import { Tile, EmptyState } from "../Ui";
 import { CallConsentCard } from "../calls/CallConsentCard";
@@ -10,8 +10,12 @@ import { useCallConsent } from "../calls/useCallConsent";
 import { ic } from "../icons";
 import type { Child, CommDirection, CommEvent } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
+import { Repli } from "../settings/PartieReglages";
 import { useEraseSelection } from "../../lib/historyErase";
 import { useErased } from "../../lib/pageActions";
+
+type CallsPeriod = "all" | "today" | "yesterday" | "days7" | "month" | "sinceMonth";
+const CALLS_PERIODS: readonly CallsPeriod[] = ["all", "today", "yesterday", "days7", "month", "sinceMonth"];
 
 const DIR_LABEL: Readonly<Record<CommDirection, string>> = labelMap(
   ["incoming", "outgoing", "missed", "rejected", "blocked"] as const,
@@ -21,15 +25,35 @@ const DIR_LABEL: Readonly<Record<CommDirection, string>> = labelMap(
 export function CallsView({ obs, familyId, child }: { obs: ObservationData; familyId: string; child: Child }) {
   const { t } = useI18n();
   const { comms } = obs;
+  const [period, setPeriod] = useState<CallsPeriod>("all");
+  const [selecting, setSelecting] = useState(false);
   const consent = useCallConsent(child, obs.fetchedAt);
-  const sel = useEraseSelection(comms.map((c) => c.id));
   const { erased, onErased, page } = useErased(obs.reload);
-  const caller = useMemo(() => describeCallers(comms), [comms]);
-  const mark = comms.map((c) => caller(c).mark).find(Boolean);
+
+  // Filtrage par période locale (ce jour, hier, 7 jours, ce mois, depuis 1 mois, ou tout).
+  const today = dayKey(0);
+  const filtered = useMemo(() => {
+    if (period === "all") return comms;
+    const yesterday = shiftDay(today, -1);
+    const from = period === "today" ? today
+      : period === "yesterday" ? yesterday
+        : period === "days7" ? shiftDay(today, -6)
+          : period === "month" ? `${today.slice(0, 8)}01`
+            : shiftDay(today, -29);
+    const to = period === "yesterday" ? yesterday : today;
+    return comms.filter((c) => {
+      const d = localDayKey(c.occurred_at);
+      return d >= from && d <= to;
+    });
+  }, [comms, period, today]);
+
+  const sel = useEraseSelection(useMemo(() => filtered.map((c) => c.id), [filtered]));
+  const caller = useMemo(() => describeCallers(filtered), [filtered]);
+  const mark = filtered.map((c) => caller(c).mark).find(Boolean);
 
   // « non aboutis » = manqués + rejetés + bloqués (aucune durée). On les regroupe
   // explicitement et on affiche la tuile (plutôt que de les diluer en silence).
-  const counts = comms.reduce((acc, c) => {
+  const counts = filtered.reduce((acc, c) => {
     acc.total++;
     if (c.direction === "incoming") acc.in++;
     else if (c.direction === "outgoing") acc.out++;
@@ -46,23 +70,51 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
     : <EmptyState icon={Phone} title={t("views.calls.emptyTitle")} hint={t("views.calls.emptyHint")} />;
   const connected = (c: CommEvent) => c.direction === "incoming" || c.direction === "outgoing";
 
+  const noticeBlock = (
+    <Repli data-testid="calls-notice-details" titre={<span className="row" style={{ gap: 8 }}><Info {...ic} size={18} />{t("views.calls.noticeTitle")}</span>}>
+      <p style={{ margin: 0 }}>
+        <Trans k="views.calls.notice" tags={{
+          b: (c) => <strong>{c}</strong>,
+          muted: (c) => <span className="muted">{c}</span>,
+        }} />
+      </p>
+    </Repli>
+  );
+
+  // Lot A8 : l'historique et les compteurs d'abord ; la carte « Accord » et l'explication repliée en bas.
+  // Exception : sans accord de l'enfant et quand un historique ancien existe au-dessus, une ligne courte
+  // reste tout en haut pour mener à la carte « Accord ».
+  const hasHistory = comms.length > 0 || erased;
+
   return (
     <div className="stack" style={{ gap: 20 }}>
-      <CallConsentCard child={child} consent={consent} />
-      <div className="banner info">
-        <span className="banner-ic"><Info {...ic} /></span>
-        <div style={{ paddingTop: 8 }}>
-          <Trans k="views.calls.notice" tags={{
-            b: (c) => <strong>{c}</strong>,
-            muted: (c) => <span className="muted">{c}</span>,
-          }} />
+      {hasHistory && !sharing && !consent.absent && (
+        <div className="account-reminder" role="note" data-testid="calls-consent-shortcut">
+          <Phone {...ic} size={18} />
+          <div className="row between">
+            <span>{t("views.calls.shortcutOff", { name: child.display_name })}</span>
+            <button type="button" className="link" onClick={() => {
+              const el = document.getElementById("calls-consent-section");
+              el?.scrollIntoView({ behavior: "smooth", block: "start" });
+              el?.querySelector<HTMLElement>("button")?.focus();
+            }}>
+              {t("views.calls.shortcutAction")}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
-      {comms.length === 0 && !erased ? (
+      {!hasHistory ? (
         !explained && <div className="card">{emptyState}</div>
       ) : (
         <>
+          <div className="seg screen-periods" role="group" aria-label={t("views.calls.periodLabel")}>
+            {CALLS_PERIODS.map((p) => (
+              <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
+                onClick={() => setPeriod(p)}>{t(`views.calls.periods.${p}`)}</button>
+            ))}
+          </div>
+
           <div className="grid cols-4">
             <Tile label={t("views.calls.tiles.incoming")} value={counts.in} icon={PhoneIncoming} tone="sage" />
             <Tile label={t("views.calls.tiles.outgoing")} value={counts.out} icon={PhoneOutgoing} tone="plum" />
@@ -71,13 +123,18 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
           </div>
 
           <div className="card" {...page}>
-            <h2><Trans k="views.calls.logTitle" params={{ total: counts.total }}
-              tags={{ muted: (c) => <span className="muted small">{c}</span> }} /></h2>
-            <EraseBar kind="calls" familyId={familyId} child={child} sel={sel} onErased={onErased} />
-            {comms.length === 0 ? emptyState : <div className="tbl-wrap"><table className="tbl compact calls">
+            <EraseBar compact kind="calls" familyId={familyId} child={child} sel={sel} onErased={onErased}
+              filtered={period !== "all"} selecting={selecting} onSelectingChange={setSelecting}
+              heading={
+                <h2 style={{ margin: 0 }}><Trans k="views.calls.logTitle" params={{ total: counts.total }}
+                  tags={{ muted: (c) => <span className="muted small">{c}</span> }} /></h2>
+              } />
+            {comms.length === 0 ? emptyState
+              : filtered.length === 0 ? <EmptyState icon={Phone} title={t("views.calls.emptyPeriod")} />
+              : <div className="tbl-wrap"><table className="tbl compact calls">
               <thead>
                 <tr>
-                  <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
+                  {selecting && <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>}
                   <th>{t("views.calls.columns.counterparty")}</th>
                   <th>{t("views.calls.columns.direction")}</th>
                   <th>{t("views.calls.columns.duration")}</th>
@@ -85,9 +142,11 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
                 </tr>
               </thead>
               <tbody>
-                {comms.map((c) => (
+                {filtered.map((c) => (
                   <tr key={c.id}>
-                    <td className="col-check"><RowCheck sel={sel} id={c.id} label={`${callerText(caller(c), "spoken")} — ${fmtDatedTime(c.occurred_at)}`} /></td>
+                    {selecting && (
+                      <td className="col-check"><RowCheck sel={sel} id={c.id} label={`${callerText(caller(c), "spoken")} — ${fmtDatedTime(c.occurred_at)}`} /></td>
+                    )}
                     <td className="who"><CallerName shown={caller(c)} /></td>
                     <td className="t-badge" data-label={t("common.cellLabel", { label: t("views.calls.columns.direction") })}>
                       <span className={`pill ${c.direction}`}>{DIR_LABEL[c.direction]}</span></td>
@@ -104,6 +163,11 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
           </div>
         </>
       )}
+
+      <div id="calls-consent-section" className="scroll-anchor">
+        <CallConsentCard child={child} consent={consent} />
+      </div>
+      {noticeBlock}
     </div>
   );
 }

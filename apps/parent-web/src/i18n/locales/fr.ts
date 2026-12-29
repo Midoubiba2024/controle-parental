@@ -1,5 +1,5 @@
 /* =============================================================================
-   Catalogue SOURCE (français) de la console parent.
+   Catalogue SOURCE (français) de l’application parent.
 
    - Toute chaîne visible de l'interface vit ici (jamais en dur dans le JSX).
    - Paramètres : `{nom}` ; pluriels : `{ one: "…", other: "…" }` + `count`.
@@ -10,7 +10,7 @@
 
 const fr = {
   app: {
-    documentTitle: "Console parent — Contrôle parental",
+    documentTitle: "Application parent — Contrôle parental",
     loading: "Chargement…",
   },
 
@@ -32,26 +32,26 @@ const fr = {
   },
 
   nav: {
-    overview: "Vue d’ensemble",
+    overview: "Accueil",
     screen: "Temps d’écran",
     apps: "Applications",
     calls: "Appels",
-    rules: "Règles d’accès",
-    filter: "Filtrage",
-    location: "Localisation",
-    security: "Sécurité / SOS",
-    wellbeing: "Sécurité ado",
+    rules: "Règles & pauses",
+    filter: "Internet & sites",
+    location: "Position & trajets",
+    security: "Urgence SOS",
+    wellbeing: "Bien-être",
     alerts: "Alertes",
     requests: "Demandes",
-    messages: "Messages",
+    messages: "Messagerie",
     family: "Famille",
-    privacy: "Confidentialité",
+    privacy: "Vie privée",
     settings: "Réglages",
   },
 
   dashboard: {
     brand: "Supervision",
-    brandSub: "Console parent",
+    brandSub: "Application parent",
     // Bouton qui ferme le message affiché en haut de la console.
     flashClose: "Fermer le message",
     footerTagline: "Contrôle parental transparent.",
@@ -65,22 +65,22 @@ const fr = {
     consoleVersion: "Version {build}",
     consoleReleased: "sortie le {date}",
     consoleVersionDated: "Version {build}, sortie le {date} à {time}",
-    consoleVersionDev: "Console : version de développement",
+    consoleVersionDev: "Application parent : version de développement",
     viewTitle: {
-      overview: "Vue d’ensemble",
+      overview: "Accueil",
       screen: "Temps d’écran",
       apps: "Applications",
       calls: "Appels",
-      rules: "Règles d’accès",
-      filter: "Filtrage web & contenu",
-      location: "Localisation",
-      security: "Sécurité & SOS",
-      wellbeing: "Sécurité ado — bien-être",
+      rules: "Règles & pauses",
+      filter: "Internet & sites",
+      location: "Position & trajets",
+      security: "Urgence SOS",
+      wellbeing: "Bien-être ado",
       alerts: "Alertes",
       requests: "Demandes",
-      messages: "Messages",
+      messages: "Messagerie",
       family: "Famille & appareils",
-      privacy: "Confidentialité & RGPD",
+      privacy: "Vie privée & RGPD",
       settings: "Réglages",
     },
     loadFailed: "Chargement impossible",
@@ -134,10 +134,10 @@ const fr = {
     familyLabel: "Famille",
     navLabel: "Navigation principale",
     navSections: {
-      follow: "Suivi",
-      protect: "Protection",
-      exchange: "Échanges",
-      account: "Compte",
+      follow: "Activité",
+      protect: "Protection & limites",
+      exchange: "En famille",
+      account: "Mon compte",
     },
     openMenu: "Ouvrir le menu",
     // Bouton menu (mobile) quand des demandes attendent une réponse.
@@ -216,7 +216,7 @@ const fr = {
   },
 
   login: {
-    title: "Console parent",
+    title: "Application parent",
     tagline: "Contrôle parental transparent",
     email: "E-mail",
     password: "Mot de passe",
@@ -232,7 +232,7 @@ const fr = {
       visible: "Toujours visible sur l’appareil de l’enfant, jamais caché.",
       metadata: "Jamais le contenu de ses messages, appels ou pages web.",
       // Vrai depuis le LOT 15 : réglages, commandes et ouverture des pages sensibles.
-      audit: "Vos règles, vos commandes et l’ouverture des pages sensibles depuis cette console sont inscrites dans un journal.",
+      audit: "Vos règles, vos commandes et l’ouverture des pages sensibles depuis cette application sont inscrites dans un journal.",
     },
     // Variante courte des points (petits écrans, < 480 px) : une ligne chacun.
     pointsShort: {
@@ -284,7 +284,7 @@ const fr = {
     codeLabel: "Code à 6 chiffres",
     challenge: {
       title: "Vérification en deux étapes",
-      intro: "Ouvrez votre application de codes sur votre téléphone et saisissez le code à 6 chiffres affiché pour cette console.",
+      intro: "Ouvrez votre application de codes sur votre téléphone et saisissez le code à 6 chiffres affiché pour cette application.",
       submit: "Vérifier",
       lostPhone: "Je n’ai plus accès à mon application de codes",
     },
@@ -298,7 +298,7 @@ const fr = {
       submit: "Utiliser ce code",
       back: "Revenir au code à 6 chiffres",
       noCodesTitle: "Vous n’avez plus vos codes de secours ?",
-      noCodesBody: "Seule la personne qui administre le service (celle qui a installé cette console pour votre famille) peut alors retirer la double authentification de votre compte. Vos données ne sont pas perdues. Un autre propriétaire de la famille garde son propre accès.",
+      noCodesBody: "Seule la personne qui administre le service (celle qui a installé cette application pour votre famille) peut alors retirer la double authentification de votre compte. Vos données ne sont pas perdues. Un autre propriétaire de la famille garde son propre accès.",
       done: "Code accepté. La double authentification a été retirée de votre compte.",
       retryIn: { one: "Trop d’essais. Réessayez dans {count} minute.", other: "Trop d’essais. Réessayez dans {count} minutes." },
     },
@@ -312,7 +312,7 @@ const fr = {
       cancel: "Annuler et se déconnecter",
     },
     offer: {
-      title: "Protégez l’accès à votre console",
+      title: "Protégez l’accès à votre application parent",
       intro: "Votre compte donne accès aux informations de votre enfant, et à sa position si vous choisissez de l’activer. Avec la double authentification, un mot de passe volé ne suffit plus : il faut aussi un code affiché par votre téléphone.",
       point1: "Deux minutes suffisent, avec une application gratuite.",
       point2: "Des codes de secours vous évitent de rester bloqué si vous perdez votre téléphone.",
@@ -320,7 +320,7 @@ const fr = {
       start: "Activer maintenant",
       later: "Plus tard",
       laterHint: "Vous pourrez l’activer à tout moment dans Réglages. Un rappel restera affiché.",
-      requiredIntro: "Pour ce service, la double authentification est obligatoire : activez-la pour ouvrir la console. Elle protège l’accès aux informations de votre enfant : un mot de passe volé ne suffit plus.",
+      requiredIntro: "Pour ce service, la double authentification est obligatoire : activez-la pour ouvrir l’application parent. Elle protège l’accès aux informations de votre enfant : un mot de passe volé ne suffit plus.",
     },
     setup: {
       title: "Activer la double authentification",
@@ -344,7 +344,7 @@ const fr = {
       copied: "Copié",
       download: "Télécharger",
       // Contenu du fichier texte téléchargé.
-      fileTitle: "Codes de secours — console parent (double authentification)",
+      fileTitle: "Codes de secours — application parent (double authentification)",
       fileNote: "Chaque code ne sert qu’une fois. Conservez ce document à l’abri.",
       // {date} = date du jour (AAAA-MM-JJ).
       fileName: "codes-de-secours-{date}.txt",
@@ -447,6 +447,7 @@ const fr = {
   // Réponse à une demande de l'enfant (Demandes et Filtrage).
   familyPause: {
     title: "À table !",
+    titleAllFamily: "À table ! (tous les appareils de la famille)",
     hint: "Met en pause tous les appareils de tous vos enfants, avec votre message en grand. Le SOS et le 112 restent accessibles.",
     defaultMessage: "À table !",
     duration: "Durée", minutes: "{minutes} min", message: "Message",
@@ -665,6 +666,7 @@ const fr = {
     // Catégories d'applications (temps d'écran).
     appCategory: {
       social: "Réseaux sociaux",
+      messaging: "Messagerie",
       game: "Jeux",
       video: "Vidéo",
       audio: "Audio / musique",
@@ -766,8 +768,16 @@ const fr = {
         update_app: "Mise à jour de l’application",
         ring_stop: "Arrêt de la sonnerie",
       },
+      groups: {
+        now: "Maintenant",
+        time: "Temps",
+        apps: "Applications",
+        exceptions: "Exceptions",
+        tools: "Outils",
+      },
       history: {
-        title: "Historique des commandes",
+        title: "Dernières commandes",
+        empty: "Aucune commande envoyée récemment.",
         resume: { one: "La dernière commande envoyée au téléphone", other: "Les {count} dernières commandes envoyées au téléphone" },
       },
       // Pastille d'une partie (même repliée) où un refus ou une saisie non enregistrée attend
@@ -788,6 +798,9 @@ const fr = {
         // {used} et {limit} = durées formatées (« 2 h 05 / 2 h 30 »).
         usageOfLimit: "{used} / {limit}",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
+        bonusTodayDetail: "Limite de base : {base} + {minutes} min de bonus accordé aujourd’hui",
+        revokeBonus: "Retirer le bonus",
+        revokeBonusAria: "Retirer les {minutes} minutes de bonus accordées aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère règle la limite de chaque jour (semaine et week-end) et celles des catégories conseillées.",
         // {usage} = « 45 min / 1 h 30 », ou la durée seule.
@@ -833,9 +846,20 @@ const fr = {
         intro: "Action <b>visible</b> par l’enfant, réversible. L’appel d’urgence (112) n’est jamais bloqué.",
         noDeviceTitle: "Aucun appareil appairé",
         noDeviceHint: "Appairez un appareil dans l’onglet Famille.",
+        resumeIdle: "Rien en cours",
+        resumeBlocked: "Téléphone bloqué",
+        resumePausedUntil: "En pause jusqu’à {time}",
+        resumeRinging: "Sonnerie en cours",
         pause: "Pause",
+        startPause: "Mettre en pause",
         resume: "Reprendre",
         lock: "Verrouiller",
+        lockNow: "Verrouiller l’écran maintenant",
+        blockPhone: "Bloquer le téléphone",
+        unblockPhone: "Débloquer le téléphone",
+        blockHint: "« Bloquer le téléphone » : met l’appareil en blocage visible jusqu’à ce que vous touchiez « Débloquer le téléphone ». Le 112 et le bouton SOS restent toujours accessibles.",
+        blockedSince: "Téléphone bloqué depuis {time}.",
+        pausedSince: "En pause depuis {time}.",
         ring: "Faire sonner",
         // LOT 29 — choix du téléphone (plusieurs appareils), et lecture de leur liste.
         deviceChoice: "Téléphone concerné",
@@ -851,6 +875,8 @@ const fr = {
           received: "Reçu par le téléphone, résultat attendu…",
           noReport: "Reçu par le téléphone, mais toujours pas de résultat.",
           locked: "Écran verrouillé {when}.",
+          blocked: "Téléphone bloqué {when}.",
+          unblocked: "Téléphone débloqué {when}.",
           paused: "Pause posée {when}.",
           pauseEnded: "Pause terminée {when}.",
           resumed: "Reprise {when}.",
@@ -888,12 +914,12 @@ const fr = {
           normal: "« En petit » : dans une notification, comme les autres applications, sans bouton « J’ai lu ».",
         },
         messageSoundHint: "« Avec son » : un son court quand le message arrive, au plus un toutes les 15 secondes, et jamais si le téléphone est occupé. « En grand », il s’entend même en mode silencieux ; « En petit », seulement si le téléphone n’est pas en silencieux. « Sans son » : le message s’affiche sans bruit ; « En petit », en haut de l’écran.",
-        // Ce que le téléphone a décidé en recevant le message : jamais « son joué ».
+        // Ce que le téléphone a décidé en recevant le dernier message : précise l'heure (Lot A2e).
         soundResult: {
-          on: "Avec son : accepté par le téléphone.",
-          off: "Sans son, comme demandé.",
-          limited: "Le son n’a pas été joué à l’arrivée du message (un son toutes les 15 secondes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
-          unsupported: "Cette version de l’appli enfant ne tient pas encore compte du choix du son.",
+          on: "Dernier message ({when}) : avec son, accepté par le téléphone.",
+          off: "Dernier message ({when}) : sans son, comme demandé.",
+          limited: "Dernier message ({when}) : le son n’a pas été joué à l’arrivée (un son toutes les 15 secondes au plus, téléphone occupé ou silencieux, ou message pas encore affiché).",
+          unsupported: "Dernier message ({when}) : cette version de l’application enfant ne tient pas encore compte du choix du son.",
         },
         readAt: "Lu à {time}",
         notReadYet: "Pas encore lu",
@@ -938,7 +964,7 @@ const fr = {
           // Date limite passée DEPUIS la dernière lecture : compte rendu pas encore relu.
           awaiting_report: "En attente de confirmation du téléphone",
         },
-        awaitingReportHint: "La date limite est passée depuis la dernière lecture : la console relit le compte rendu du téléphone.",
+        awaitingReportHint: "La date limite est passée depuis la dernière lecture : l’application parent relit le compte rendu du téléphone.",
         // Ce qui s'est réellement passé sur le téléphone (commands.result_code).
         result: {
           paused: "Écran de pause affiché.",
@@ -1014,6 +1040,7 @@ const fr = {
 
       categoryRules: {
         title: "Règles par catégorie",
+        messagingNote: "Une limite sur « Réseaux sociaux » est distincte de « Messagerie » dans l’application parent. Tant que l’application enfant n’a pas encore la mise à jour suivante, certaines messageries peuvent encore suivre le type déclaré sur Android.",
         colCategory: "Catégorie",
         colToday: "Aujourd’hui",
         colRule: "Règle",
@@ -1125,6 +1152,15 @@ const fr = {
     },
     filtering: {
       loading: "Chargement du filtrage…",
+      jumpLabel: "Aller à une partie",
+      jump: {
+        status: "État",
+        lists: "Bloquer / autoriser",
+        categories: "Catégories",
+        safeSearch: "Recherche & YouTube",
+        requests: "Demandes ({count})",
+        journal: "Journal des sites",
+      },
 
       // Carte « Filtrage du web » : interrupteur général, état VPN, préréglages
       status: {
@@ -1666,6 +1702,9 @@ const fr = {
         expired: "Aucune position : la demande a expiré.",
         cancelled: "Demande annulée.",
       },
+      // Lot A3 — « Demander la position » tout en haut de Localisation (retiré de Vue d'ensemble).
+      locateCardTitle: "Où est {name} ?",
+      locateCardHint: "Le téléphone de {name} envoie sa position quand vous la demandez. Une notification le lui dit à chaque fois.",
       // Bouton désactivé : le téléphone répondrait « partage désactivé ».
       locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage plus bas sur cette page (« Partage de position »).",
       // Résultat d'une demande de position, en clair. {when} = « à 14:32 », « hier à 18:12 » ;
@@ -1808,6 +1847,10 @@ const fr = {
       title: "Alertes de la famille",
       sub: "Tout ce qui mérite votre attention, du plus récent au plus ancien. Conservées 90 jours (un an pour un SOS).",
       live: "Mise à jour en direct",
+      dayToday: "Aujourd’hui",
+      dayYesterday: "Hier",
+      pinnedSosTitle: "SOS en cours",
+      moreInfoTitle: "En savoir plus",
       filterStatus: "Afficher",
       filterAll: "Toutes",
       filterUnread: "Non lues",
@@ -1889,7 +1932,7 @@ const fr = {
       etat: {
         push_active: "Notifications : actives sur cet appareil",
         push_inactive: "Notifications : inactives sur cet appareil",
-        push_ios: "Notifications : possibles après l’installation de la console",
+        push_ios: "Notifications : possibles après l’installation de l’application parent",
         push_lockdown: "Notifications : coupées par un réglage de l’iPhone",
         push_unsupported: "Notifications : impossibles dans ce navigateur",
         push_server: "Notifications : en attente du serveur",
@@ -1946,16 +1989,16 @@ const fr = {
         enabling: "Activation…",
         disable: "Ne plus recevoir les alertes sur cet appareil",
         enabledHere: "Cet appareil reçoit les alertes.",
-        explain: "Une notification s’affiche même quand la console est fermée. Elle ne contient ni position ni détail : par exemple « SOS de Léa ». Le détail se lit dans la console.",
-        serverNotReady: "Les notifications ne sont pas encore activées sur le serveur. En attendant, les alertes s’affichent dans la console ouverte.",
+        explain: "Une notification s’affiche même quand l’application parent est fermée. Elle ne contient ni position ni détail : par exemple « SOS de Léa ». Le détail se lit dans l’application parent.",
+        serverNotReady: "Les notifications ne sont pas encore activées sur le serveur. En attendant, les alertes s’affichent dans l’application parent ouverte.",
         capsUnread: "L’état des notifications n’a pas pu être lu. Vérifiez la connexion, puis rouvrez cette page.",
-        unsupported: "Ce navigateur ne sait pas recevoir de notifications. Les alertes s’affichent dans la console ouverte.",
+        unsupported: "Ce navigateur ne sait pas recevoir de notifications. Les alertes s’affichent dans l’application parent ouverte.",
         // LOT 25 — Mode Isolement de l'iPhone / iPad : service workers coupés par Safari.
-        lockdownTitle: "Le Mode Isolement de l’iPhone bloque les notifications de la console",
-        lockdown: "Pour les recevoir : Réglages de l’iPhone → Confidentialité et sécurité → Mode Isolement → Configurer la navigation web, puis désactivez-le pour la console (ou, dans Safari : bouton aA → Réglages du site web → Mode Isolement désactivé).\nExcluez seulement les sites de confiance. En attendant, les alertes s’affichent dans la console ouverte.",
-        iosInstallTitle: "Sur iPhone ou iPad, installez d’abord la console",
-        iosInstall: "1. Dans Safari, touchez Partager.\n2. Choisissez « Sur l’écran d’accueil ».\n3. Ouvrez la console depuis sa nouvelle icône.\n4. Revenez dans Réglages et activez les alertes.",
-        denied: "Les notifications sont bloquées pour la console dans ce navigateur. Autorisez-les dans les réglages du navigateur (ou du téléphone), puis revenez ici.",
+        lockdownTitle: "Le Mode Isolement de l’iPhone bloque les notifications de l’application parent",
+        lockdown: "Pour les recevoir : Réglages de l’iPhone → Confidentialité et sécurité → Mode Isolement → Configurer la navigation web, puis désactivez-le pour l’application parent (ou, dans Safari : bouton aA → Réglages du site web → Mode Isolement désactivé).\nExcluez seulement les sites de confiance. En attendant, les alertes s’affichent dans l’application parent ouverte.",
+        iosInstallTitle: "Sur iPhone ou iPad, installez d’abord l’application parent",
+        iosInstall: "1. Dans Safari, touchez Partager.\n2. Choisissez « Sur l’écran d’accueil ».\n3. Ouvrez l’application parent depuis sa nouvelle icône.\n4. Revenez dans Réglages et activez les alertes.",
+        denied: "Les notifications sont bloquées pour l’application parent dans ce navigateur. Autorisez-les dans les réglages du navigateur (ou du téléphone), puis revenez ici.",
         dismissed: "Vous n’avez pas autorisé les notifications. Appuyez de nouveau sur le bouton et choisissez « Autoriser ».",
         subscribeFailed: "L’abonnement n’a pas pu être créé. Vérifiez la connexion et réessayez.",
         in_use: "Ce navigateur reçoit déjà les alertes d’un autre compte. Retirez-le d’abord depuis ce compte, ou utilisez un autre navigateur.",
@@ -2044,7 +2087,7 @@ const fr = {
         forFamily: "Famille : {name}.",
         forbidden: "Réglage réservé aux adultes de la famille.",
         cancel: "Annuler",
-        content: "Le message Telegram ne contient que le prénom, l’heure et un lien vers la console : jamais le texte de l’enfant, sa position ni ses photos. Telegram est un service situé hors de l’Union européenne.",
+        content: "Le message Telegram ne contient que le prénom, l’heure et un lien vers l’application parent : jamais le texte de l’enfant, sa position ni ses photos. Telegram est un service situé hors de l’Union européenne.",
         unavailable: "La fonction de relais du serveur ne connaît pas encore Telegram (à redéployer) : rien ne part pour l’instant.",
         termsRequired: "Acceptez d’abord les textes mis à jour (page Famille, pour chaque enfant) : ils nomment Telegram. Rien d’autre n’est bloqué en attendant : SOS, notification, SMS et bouton « Appeler » continuent de fonctionner.",
         bot: {
@@ -2139,7 +2182,7 @@ const fr = {
         sub: "Tous les moyens à la fois, chacun réglable : notification sur ce téléphone, SMS et WhatsApp sur vos numéros, bouton « Appeler » chez l’enfant. Le SOS part toujours tout de suite, quoi que vous choisissiez.",
         forbidden: "Réglage réservé aux comptes parents.",
         channelsTitle: "Moyens d’être prévenu",
-        termsRequired: "Les textes ont changé (photos du SOS, SMS et WhatsApp, prestataire Twilio). Tant que vous ne les avez pas acceptés pour chaque enfant (page Famille), aucun SMS ni WhatsApp n’est envoyé ; la notification et la console continuent de fonctionner.",
+        termsRequired: "Les textes ont changé (photos du SOS, SMS et WhatsApp, prestataire Twilio). Tant que vous ne les avez pas acceptés pour chaque enfant (page Famille), aucun SMS ni WhatsApp n’est envoyé ; la notification et l’application parent continuent de fonctionner.",
         channel: {
           push: "Notification",
           sms: "SMS",
@@ -2178,7 +2221,7 @@ const fr = {
           title: "WhatsApp gratuit (CallMeBot, service non officiel)",
           toggle: "WhatsApp gratuit (CallMeBot, service non officiel)",
           toggleHint: "Recevoir les SOS sur le WhatsApp de ce numéro par un service gratuit non officiel.",
-          warning: "Service gratuit non officiel, sans garantie de délai ni de confidentialité. Le message ne contient que le prénom, l’heure et un lien vers la console, jamais le texte de l’enfant, sa position ni ses photos.",
+          warning: "Service gratuit non officiel, sans garantie de délai ni de confidentialité. Le message ne contient que le prénom, l’heure et un lien vers l’application parent, jamais le texte de l’enfant, sa position ni ses photos.",
           unavailable: "La fonction de relais du serveur ne connaît pas encore ce service (à redéployer) : la clé peut déjà être enregistrée.",
           termsRequired: "Acceptez d’abord les textes mis à jour (page Famille, pour chaque enfant) : ils nomment ce service. Rien d’autre n’est bloqué en attendant.",
           helpTitle: "Comment obtenir la clé ?",
@@ -2334,17 +2377,17 @@ const fr = {
       },
       language: {
         title: "Langue",
-        sub: "Langue de la console sur cet appareil.",
+        sub: "Langue de l’application parent sur cet appareil.",
       },
       // LOT 18 — version de la console (mise à jour automatique, même ouverte).
       version: {
-        title: "Version de la console",
+        title: "Version de l’application parent",
         value: "Version {version}",
         built: "Version {version}, publiée le {date}",
         dev: "Version de développement (pas de mise à jour automatique)",
         // LOT 24 — le commit, en détail sous le numéro lisible (`dashboard.consoleVersionDated`).
         commit: "Détail technique : commit {commit}",
-        auto: "La console passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
+        auto: "L’application parent passe toute seule à la nouvelle version dès sa publication, même ouverte. Elle attend la fin d’une saisie en cours et ne se recharge jamais pendant un SOS affiché.",
       },
       // Jauge de la base (0111) — place prise sur le serveur, dans « À propos »
       // (components/settings/ServerSpace.tsx). {used} et {limit} : des Mo entiers.
@@ -2375,7 +2418,7 @@ const fr = {
         unread: "Place utilisée sur le serveur : pas lue pour l’instant.",
       },
       // Rappel : ces réglages ne changent RIEN à ce qui est observé chez l'enfant.
-      note: "Les réglages d’apparence, de langue et de notifications ne changent que l’affichage de votre console et vos notifications : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",
+      note: "Les réglages d’apparence, de langue et de notifications ne changent que l’affichage de votre application parent et vos notifications : ni les données recueillies, ni ce que voit l’enfant dans « Mes données ».",
 
       // LOT 15 — Compte et sécurité.
       account: {
@@ -2387,11 +2430,11 @@ const fr = {
           title: "Double authentification",
           statusOn: "Activée",
           statusOff: "Non activée",
-          descOn: "À chaque connexion, la console demande le code à 6 chiffres de votre application de codes. Le serveur refuse tout accès sans ce code.",
-          descOff: "Votre mot de passe suffit aujourd’hui pour ouvrir la console. Ajoutez un code affiché par votre téléphone : un mot de passe volé ne suffira plus.",
+          descOn: "À chaque connexion, l’application parent demande le code à 6 chiffres de votre application de codes. Le serveur refuse tout accès sans ce code.",
+          descOff: "Votre mot de passe suffit aujourd’hui pour ouvrir l’application parent. Ajoutez un code affiché par votre téléphone : un mot de passe volé ne suffira plus.",
           enable: "Activer la double authentification",
           disable: "Désactiver…",
-          disableConfirm: "Désactiver la double authentification ? Votre mot de passe suffira de nouveau pour ouvrir la console.",
+          disableConfirm: "Désactiver la double authentification ? Votre mot de passe suffira de nouveau pour ouvrir l’application parent.",
           disableButton: "Désactiver",
           cancel: "Annuler",
           disabled: "Double authentification désactivée.",
@@ -2491,7 +2534,7 @@ const fr = {
       // Version lisible de l'export (page HTML générée dans le navigateur).
       exportReadable: {
         docTitle: "Données de {name}",
-        generated: "Document créé le {date} depuis la console parent.",
+        generated: "Document créé le {date} depuis l’application parent.",
         intro: "Ce document montre ce que le service a enregistré pour cet enfant (au plus 5 000 lignes par rubrique ; le fichier JSON contient tout). Il ne contient jamais le contenu des SMS, des appels, des autres applications ni des pages web. Il contient les messages écrits dans l’application entre les parents et l’enfant.",
         empty: "Aucune donnée.",
         rows: { one: "{count} ligne", other: "{count} lignes" },
@@ -2812,7 +2855,7 @@ const fr = {
       reports: {
         title: "Fréquence des relevés",
         // {minutes} = durée sans geste au bout de laquelle le relevé chaque minute s’arrête (10).
-        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Cette fréquence vaut quand votre console est fermée : tant qu’elle est ouverte sur {name}, un relevé part environ chaque minute si le téléphone est éveillé et connecté. Cela s’arrête quand la page est masquée, ou après {minutes} minutes sans geste. En veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données », et y voit aussi quand votre application est ouverte.",
+        hint: "Temps d’écran, applications et état du téléphone, plus le journal des appels s’il est activé (jamais le contenu des appels). Cette fréquence vaut quand votre application parent est fermée : tant qu’elle est ouverte sur {name}, un relevé part environ chaque minute si le téléphone est éveillé et connecté. Cela s’arrête quand la page est masquée, ou après {minutes} minutes sans geste. En veille, Android peut espacer les envois. Le SOS part toujours tout de suite ; « Faire sonner », les messages, la pause et le verrouillage arrivent en 15 secondes environ, quelle que soit cette fréquence. {name} voit ce réglage dans « Mes données », et y voit aussi quand votre application est ouverte.",
         label: "Envoyer un relevé",
         saved: "Enregistré. Le téléphone le confirme en général en moins de 15 secondes.",
         // Revue N2 : « appliqué » seulement sur accusé de l'appareil.
@@ -3040,7 +3083,7 @@ const fr = {
         back: "Retour",
         cancel: "Annuler",
         choicesTitle: "Que souhaitez-vous activer pour {name} ?",
-        choicesIntro: "Rien n’est obligatoire, et rien d’intrusif n’est coché d’avance. Tout se modifie ensuite dans les pages de la console.",
+        choicesIntro: "Rien n’est obligatoire, et rien d’intrusif n’est coché d’avance. Tout se modifie ensuite dans les pages de l’application parent.",
         screenTimeLabel: "Limiter le temps d’écran",
         screenTimeHint: "Suggestion pour cet âge : {minutes} minutes par jour. L’enfant voit le temps qu’il lui reste.",
         minutesIssue: "Indiquez une durée entre 15 et 720 minutes par jour.",
@@ -3137,6 +3180,23 @@ const fr = {
       sentAtRead: "{date} · lu",
       placeholder: "Écrire un message…",
       send: "Envoyer",
+      // Lot A6 — composeur unique & applications de messagerie
+      displayModeLabel: "Comment l’afficher",
+      modeConversation: "Dans la conversation",
+      modeScreen: "À l’écran, tout de suite",
+      historyPeriodLabel: "Période de la conversation",
+      historyStats: "{total} message(s) · {sent} envoyé(s) · {received} reçu(s)",
+      emptyPeriod: "Aucun message échangé sur cette période.",
+      appsCard: {
+        title: "Applications de messagerie",
+        sub: "Temps passé dans les applications de messagerie (SMS, WhatsApp, Telegram, Signal, Messenger…). Jamais le contenu des messages, ni avec qui.",
+        empty: "Aucune application de messagerie utilisée sur la période.",
+        periodLabel: "Période des applications de messagerie",
+        totalOnPeriod: "Temps cumulé",
+        launchesOnPeriod: "Ouvertures",
+        appsUsed: "Applications",
+        dayDetailHint: "Touchez un jour pour voir le détail par application.",
+      },
     },
     overview: {
       tiles: {
@@ -3171,6 +3231,25 @@ const fr = {
       },
       topAppsSubtitle: "Durées cumulées, sans aucun contenu consulté",
       seeAllApps: "Toutes les applications",
+      socialWeb: {
+        title: "Réseaux sociaux et sites internet",
+        subtitle: "Classés du plus utilisé au moins utilisé",
+        periodLabel: "Période des réseaux sociaux et sites",
+        periodToday: "Aujourd’hui",
+        period7d: "7 jours",
+        period30d: "30 jours",
+        socialTitle: "Réseaux sociaux et vidéo",
+        socialLink: "Voir le détail",
+        socialEmpty: "Aucun réseau social ni application vidéo utilisé sur cette période.",
+        sitesTitle: "Sites internet",
+        sitesLink: "Ouvrir Internet & sites",
+        sitesShow: "Afficher les sites",
+        sitesGateHint: "La consultation des sites internet est inscrite dans le journal de transparence.",
+        sitesEmpty: "Aucun site internet enregistré sur cette période (le filtrage doit être actif sur son téléphone).",
+        sitesCount: { one: "{count} fois", other: "{count} fois" },
+        sitesBlocked: "Bloqué",
+        sitesPartialBlocked: "{count} bloqué(s)",
+      },
       categorySubtitle: "Répartition du temps d’écran",
       donutTotal: "au total",
       // {avg} = durée moyenne formatée (« 2 h 06 »)
@@ -3240,11 +3319,22 @@ const fr = {
       },
     },
     screenTime: {
-      // Période d'analyse (boutons 7 / 30 jours, sous-titre de l'anneau).
+      // Période d'analyse (boutons et sous-titre de l'anneau).
       periodDays: { one: "{count} jour", other: "{count} jours" },
+      periods: {
+        today: "Aujourd’hui",
+        yesterday: "Hier",
+        month: "Mois en cours",
+        sinceMonth: "Depuis 1 mois",
+        custom: "Personnalisé",
+        from: "Du",
+        to: "Au",
+        customRange: "du {from} au {to}",
+      },
       tiles: {
         // {days} = durée de la période (« j » = jours).
         total: "Temps total ({days} jours)",
+        totalPeriod: "Temps total ({period})",
         averagePerDay: "Moyenne par jour",
         appLaunches: "Ouvertures d’apps",
       },
@@ -3252,6 +3342,7 @@ const fr = {
       launches: {
         open: "Voir la liste",
         period: "Sur les {days} derniers jours",
+        periodRange: "Période : {period}",
         // {n} = le même nombre que {count}, déjà mis en forme (« 1 234 »).
         opened: { one: "{n} ouverture", other: "{n} ouvertures" },
         total: "Total",
@@ -3282,27 +3373,45 @@ const fr = {
         noUsage: "Pas d’usage mesuré sur la période.",
         lastUsed: "Dernière utilisation : {date}",
       },
-      // Observation n° 14 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
+      // Observation n° 14 & Lot A5 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
       socialVideo: {
         title: "Réseaux sociaux et vidéo, jour par jour",
         // {count} = nombre de jours de la période choisie en haut de la page
         sub: {
-          one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
-          other: "Applications de réseaux sociaux et de vidéo utilisées sur les {count} derniers jours : durée, nombre d’ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+          one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
+          other: "Applications de réseaux sociaux et de vidéo utilisées sur les {count} derniers jours : durée, ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
         },
         empty: "Aucune application de réseaux sociaux ou de vidéo utilisée sur la période",
+        // Phrase de bilan (A5)
+        summaryWeek: "Cette semaine : {social} de réseaux sociaux, {video} de vidéo.",
+        summaryPeriod: "Sur les {count} derniers jours : {social} de réseaux sociaux, {video} de vidéo.",
+        summaryBusiest: "Jour le plus chargé : {day} ({duration}).",
+        zeroMinutes: "0 min",
+        lessThanMinute: "moins d’une minute",
+        // Graphique 7 jours / période (deux couleurs + équivalent texte)
+        chartAria: "Temps quotidien de réseaux sociaux et de vidéo",
+        chartDayAria: "{day} : {social} de réseaux sociaux, {video} de vidéo ({total} au total)",
+        chartEmptyDayAria: "{day} : aucune utilisation",
+        pickDayHint: "Touchez un jour pour voir le détail par application.",
+        textSummaryToggle: "Lire les chiffres en texte",
         // {duration} = durée cumulée de ces applications ce jour-là
         dayTotal: "({duration} au total)",
+        launches: { one: "{count} ouverture", other: "{count} ouvertures" },
+        lastUsedShort: "dern. {when}",
         colApp: "Application",
         colKind: "Type",
         colTime: "Durée",
         colLaunches: "Ouvertures",
         colLastUsed: "Dernière utilisation",
         // {date} = date de la dernière relecture de la liste des services connus
-        listNote: "Une application est rangée ici si elle fait partie des services connus de l’application parent (liste revue le {date}), ou si elle se déclare elle-même « Réseaux sociaux » ou « Vidéo » sur le téléphone. Une application qui ne se déclare pas ainsi peut manquer ici : elle reste dans la liste complète, en haut de la page.",
+        listNote: "Une application est rangée ici si elle fait partie des services connus de l’application parent (liste revue le {date}), ou si elle se déclare elle-même « Réseaux sociaux » ou « Vidéo » sur le téléphone. Les applications de messagerie (SMS, WhatsApp, Telegram, Signal, Messenger…) sont rangées dans l’onglet « Messagerie ».",
       },
     },
     calls: {
+      // Lot A8 : explication complète repliée tout en bas, texte intégral conservé.
+      noticeTitle: "Ce qui est partagé (et ce qui ne l’est jamais)",
+      shortcutOff: "Le partage des appels de {name} n’est pas actif.",
+      shortcutAction: "Voir l’accord",
       // Bandeau de transparence : <b>…</b> = en gras, <muted>…</muted> = texte atténué.
       notice: "<b>Jamais ce qui est dit.</b> <muted>Vous voyez le type d’appel, la date, l’heure, la durée et les 4 derniers chiffres du numéro. Le numéro entier n’est jamais gardé, et rien n’est écouté ni enregistré. Quand l’enfant appelle les secours (112, 15, 17, 18…) ou un numéro d’aide (119, 3018, 3114…), l’appel passe normalement, mais il n’est jamais transmis, compté ni montré ici. L’enfant sait ce que vous voyez : la même explication est dans « Mes données », sur son téléphone.</muted>",
       emptyTitle: "Aucun appel partagé",
@@ -3359,6 +3468,16 @@ const fr = {
       },
       // {total} = nombre total d'événements ; <muted>…</muted> = partie atténuée.
       logTitle: "Journal des appels <muted>(sans contenu · {total} au total)</muted>",
+      periodLabel: "Période des appels",
+      periods: {
+        all: "Tout",
+        today: "Aujourd’hui",
+        yesterday: "Hier",
+        days7: "7 jours",
+        month: "Ce mois",
+        sinceMonth: "Depuis 1 mois",
+      },
+      emptyPeriod: "Aucun appel sur cette période.",
       columns: {
         direction: "Type",
         counterparty: "Correspondant",
@@ -3459,8 +3578,8 @@ const fr = {
       device_removed: "{name} : appareil retiré",
       not_arrived: "{name} : arrivée pas encore signalée",
     },
-    body: "Ouvrez la console pour voir le détail.",
-    sosBody: "Ouvrez la console tout de suite.",
+    body: "Ouvrez l’application parent pour voir le détail.",
+    sosBody: "Ouvrez l’application parent tout de suite.",
     genericTitle: "Nouvelle alerte",
     testTitle: "Notification d’essai",
     testBody: "Les alertes arrivent bien sur cet appareil.",
@@ -3482,6 +3601,11 @@ const fr = {
       commands: "commandes",
     },
     selectAll: "Tout sélectionner (sur ce filtre)",
+    selectAllShort: "Tout sélectionner",
+    selectMode: "Sélectionner",
+    stopSelecting: "Quitter la sélection",
+    more: "Plus",
+    deleteShort: "Supprimer",
     selectRow: "Sélectionner : {label}",
     selected: { one: "{count} élément sélectionné", other: "{count} éléments sélectionnés" },
     selectedDays: { one: "{count} jour sélectionné", other: "{count} jours sélectionnés" },
@@ -3497,7 +3621,7 @@ const fr = {
       locations: "Les positions d’un SOS en cours restent jusqu’à sa clôture.",
       zones: "Une entrée ou une sortie effacée emporte l’alerte correspondante ; les zones elles-mêmes restent.",
       web: "Seul le journal est effacé : les règles de filtrage restent en place.",
-      requests: "Les demandes en attente et les validations d’applis encore en vigueur ne s’effacent pas (sinon l’appli serait de nouveau bloquée).",
+      requests: "Une demande en attente ne s’efface pas : répondez-y d’abord. Les validations d’applications retirées de l’historique gardent leur autorisation (pour retirer une autorisation, passez par « Règles par application »).",
       messages: "Les messages effacés disparaissent aussi de l’écran de l’enfant ; une notification déjà affichée sur son téléphone y reste jusqu’à ce qu’il la ferme.",
       calls: "Seuls les renseignements sur les appels sont effacés (jamais enregistrés : ni son ni contenu).",
       wellbeing: "Un signal effacé emporte l’alerte correspondante ; les réglages du bien-être restent.",
@@ -3507,6 +3631,10 @@ const fr = {
       title: "Effacer définitivement ?",
       loading: "Calcul de ce qui sera effacé…",
       count: { one: "<b>{count}</b> élément sera effacé ({kind}).", other: "<b>{count}</b> éléments seront effacés ({kind})." },
+      hiddenApprovalsNote: {
+        one: "Dont {count} validation d’application : elle sera retirée de l’historique (ses notes seront supprimées), mais l’application restera autorisée.",
+        other: "Dont {count} validations d’applications : elles seront retirées de l’historique (leurs notes seront supprimées), mais ces applications resteront autorisées.",
+      },
       definitive: "C’est définitif : rien ne pourra être récupéré, il n’y a pas d’annulation.",
       linkedTitle: "Part aussi avec :",
       kept: { one: "{count} élément protégé est conservé.", other: "{count} éléments protégés sont conservés." },
@@ -3538,6 +3666,14 @@ const fr = {
       protected: "La sélection contient un élément qui ne s’efface pas (voir la note sous la liste). Rien n’a été effacé.",
     },
     done: { one: "{count} élément effacé.", other: "{count} éléments effacés." },
+    doneHiddenApprovals: {
+      one: "{count} validation retirée de l’historique ; cette application reste autorisée.",
+      other: "{count} validations retirées de l’historique ; ces applications restent autorisées.",
+    },
+    doneWithHiddenApprovals: {
+      one: "{count} éléments traités, dont {hidden} validation retirée de l’historique (l’application reste autorisée).",
+      other: "{count} éléments traités, dont {hidden} validations retirées de l’historique (ces applications restent autorisées).",
+    },
     protectedSos: "SOS en cours : clôturez-le d’abord",
     protectedPending: "En attente : ne s’efface pas",
     protectedApproval: "Validation d’appli en vigueur : ne s’efface pas",
@@ -3548,6 +3684,70 @@ const fr = {
     colDay: "Jour",
     colHours: "Heures",
     colCount: "Positions",
+    // Lot A10 — Infobulles d'explication sur chaque bouton (1 à 2 phrases : action + ce que voit l'enfant).
+  },
+
+  buttonHelp: {
+    toggleLabel: "Mode aide : expliquer chaque bouton",
+    modeActive: "Mode aide activé : touchez n’importe quel bouton pour lire son explication sans lancer l’action.",
+    exitMode: "Quitter l’aide",
+    close: "Fermer l’explication",
+    thisButton: "Ce bouton",
+    generic: "Bouton « {label} » : exécute cette action dans votre application parent. Rien n’est jamais caché à votre enfant.",
+    items: {
+      nav_overview: "Affiche le résumé de la journée : temps d’écran, batterie, stockage et applications les plus utilisées. Lecture seule, rien n’est modifié chez l’enfant.",
+      nav_alerts: "Ouvre la liste des alertes de la famille (SOS, zones, demandes, batterie faible). Lecture seule.",
+      nav_screen: "Affiche l’évolution détaillée du temps d’écran sur 7 ou 30 jours. Lecture seule.",
+      nav_apps: "Montre toutes les applications installées ainsi que le bilan « Réseaux sociaux et vidéo ». Lecture seule.",
+      nav_calls: "Affiche le journal des appels si votre enfant a accepté ce partage (jamais le contenu ni les numéros d’urgence).",
+      nav_rules: "Ouvre les réglages de contrôle : pause, blocage, limites de temps, plannings et règles par application. Chaque règle est visible par l’enfant.",
+      nav_filter: "Règle le filtrage des sites Internet et affiche le journal des sites bloqués. L’enfant voit ses réglages dans « Mes données ».",
+      nav_location: "Affiche la carte, les trajets et permet de demander la position. Chaque demande est notifiée à l’enfant.",
+      nav_security: "Affiche les alertes SOS, les photos jointes par l’enfant et le suivi en direct.",
+      nav_wellbeing: "Réglages de l’analyse de bien-être sur l’appareil (préado et ado uniquement, jamais le texte des messages).",
+      nav_requests: "Permet de répondre aux demandes de temps ou d’application de votre enfant et d’accorder un bonus.",
+      nav_messages: "Ouvre la messagerie interne avec votre enfant, l’envoi de messages à l’écran et le temps passé dans les messageries.",
+      nav_family: "Gère les enfants, les appareils appairés, les invitations d’autres adultes et le journal d’audit.",
+      nav_privacy: "Exporte ou supprime les données, et affiche les textes légaux et accords.",
+      nav_settings: "Règle l’apparence (palette, mode clair/sombre), la langue, les notifications et la sécurité de votre compte.",
+      refresh: "Demande un relevé à jour au téléphone de votre enfant (batterie, temps d’écran, état). L’enfant le voit dans « Mes données ».",
+      theme: "Change l’affichage entre clair, sombre et automatique sur cet appareil uniquement.",
+      bell: "Ouvre directement la page Alertes pour consulter les événements récents.",
+      help: "Active ou coupe le mode aide : une fois activé, toucher un bouton explique ce qu’il fait au lieu de le lancer.",
+      signout: "Déconnecte votre compte parent sur cet appareil. Aucune règle de votre enfant n’est modifiée.",
+      menu: "Ouvre ou ferme le menu de navigation.",
+      lock_now: "Éteint l’écran du téléphone de l’enfant tout de suite (il peut le rouvrir avec son code). Action visible et inscrite au journal.",
+      block_phone: "Bloque le téléphone jusqu’à ce que vous le débloquiez. L’enfant voit l’écran de blocage ; le 112 et le bouton SOS restent accessibles.",
+      unblock_phone: "Lève le blocage du téléphone immédiatement. L’enfant retrouve l’accès à ses applications selon ses règles habituelles.",
+      pause: "Met le téléphone en pause pendant la durée choisie. L’enfant voit l’écran de pause avec l’heure de reprise ; le 112 et le SOS restent accessibles.",
+      resume: "Met fin à la pause immédiatement. L’enfant peut réutiliser son téléphone.",
+      ring: "Fait sonner le téléphone fort (même en mode silencieux) pour le retrouver. L’enfant voit qui fait sonner et peut arrêter la sonnerie.",
+      ring_stop: "Arrête la sonnerie en cours sur le téléphone de l’enfant.",
+      family_pause: "Met en pause tous les appareils de tous vos enfants en même temps, avec votre message en grand. Le 112 et le SOS restent accessibles.",
+      family_resume: "Lève la pause familiale sur tous les appareils de vos enfants.",
+      locate: "Demande au téléphone d’envoyer sa position maintenant. Une notification prévient l’enfant à chaque demande.",
+      period: "Change la période affichée sur la page ou la carte (lecture seule).",
+      send_message: "Envoie votre message à l’enfant (dans la conversation ou affiché à l’écran selon votre choix).",
+      message_mode: "Choisit si le message arrive dans la conversation ou s’affiche immédiatement à l’écran de l’enfant.",
+      emoji: "Ouvre le sélecteur d’émojis pour en ajouter un à votre message.",
+      save: "Enregistre ce réglage sur le serveur. L’application enfant l’applique automatiquement et l’affiche dans « Mes règles ».",
+      validate_app: "Autorise cette nouvelle application installée par l’enfant. Elle reste soumise aux limites de temps et horaires.",
+      add_schedule: "Crée un planning (coucher, école, temps calme) applicable à un ou plusieurs enfants, visible dans « Mes règles ».",
+      approve: "Accepte la demande de votre enfant. Il reçoit la réponse sur son téléphone.",
+      deny: "Refuse la demande de votre enfant, avec la raison éventuelle que vous écrivez. Il la lit sur son téléphone.",
+      bonus: "Ajoute des minutes de temps d’écran en plus pour aujourd’hui. L’enfant voit aussitôt son bonus.",
+      mark_read: "Marque cette alerte comme lue dans votre application parent uniquement.",
+      mark_all_read: "Marque toutes les alertes comme lues dans votre application parent.",
+      select_mode: "Affiche les cases à cocher pour choisir les éléments à supprimer.",
+      delete: "Ouvre la confirmation avant de supprimer définitivement les éléments choisis. L’enfant voit le nombre d’éléments effacés dans « Mon journal ».",
+      clear_all: "Ouvre la confirmation pour effacer l’historique sur la période de votre choix. Les éléments protégés (SOS en cours, demandes en attente) sont conservés.",
+      export: "Télécharge une copie des données ou des réglages sur cet appareil.",
+      open_page: "Ouvre la page correspondante pour voir le détail ou agir.",
+      show_more: "Affiche davantage d’éléments dans cette liste (ou la replie).",
+      retry: "Relance le chargement ou l’envoi qui a échoué.",
+      cancel: "Annule cette action sans rien modifier.",
+      close: "Ferme cette fenêtre ou ce message.",
+    },
   },
 
   audit: {

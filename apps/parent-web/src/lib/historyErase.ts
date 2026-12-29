@@ -35,6 +35,8 @@ export interface EraseResult {
   count: number;
   kept: number;
   deleted: number;
+  /** Lot A7 : validations d'applications retirées de l'historique tout en restant autorisées. */
+  hiddenApprovals: number;
   linked: Partial<Record<LinkedKey, number>>;
   /** Refus du serveur : la sélection désigne un élément protégé (rien n'est effacé). */
   refused: "sos_open" | "protected" | null;
@@ -58,7 +60,10 @@ export function parseEraseResult(data: unknown): EraseResult {
   const linked: Partial<Record<LinkedKey, number>> = {};
   for (const k of LINKED_KEYS) if (n(linkedIn[k]) > 0) linked[k] = n(linkedIn[k]);
   const err = d.error === "sos_open" || d.error === "protected" ? d.error : null;
-  return { count: n(d.count), kept: n(d.kept), deleted: n(d.deleted), linked, refused: err };
+  return {
+    count: n(d.count), kept: n(d.kept), deleted: n(d.deleted),
+    hiddenApprovals: n(d.hidden_approvals), linked, refused: err,
+  };
 }
 
 export async function eraseHistory(kind: HistoryKind, target: { childId: string | null; familyId: string },

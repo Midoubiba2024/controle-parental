@@ -945,7 +945,7 @@ cas("enfants-echec", "Lecture des enfants en échec : le dire, et proposer de r�
   await p.page.locator("#fam-children").waitFor();
   await pause(1 * SEC);
   p.verifie(!await aVu(p.page, "Aucun enfant pour l’instant|0 enfant"), "page Famille : pas de « Aucun enfant » non plus");
-  await p.page.getByRole("button", { name: "Vue d’ensemble", exact: true }).click();
+  await p.page.getByRole("button", { name: "Accueil", exact: true }).click();
   p.base.enPanne.clear();
   await principal.getByRole("button", { name: "Réessayer" }).click();
   p.verifie(await p.page.locator("#child-picker").waitFor().then(() => true, () => false), "« Réessayer » : la page de Léa s'affiche");

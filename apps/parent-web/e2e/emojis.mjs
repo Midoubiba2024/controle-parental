@@ -258,12 +258,12 @@ cas("Messages, doigt : l'émoji est ajouté sans ouvrir le clavier du téléphon
 }, { taille: TELEPHONE });
 
 /* ================== Limite de longueur : jamais un demi-émoji ================== */
-const instant = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Pause & verrouillage", exact: true, level: 2 }) });
+const instant = (page) => page.getByTestId("regles-instant");
 
-cas("Limite : un émoji qui n'entre plus n'est ni coupé ni ajouté, à la frappe, au collage et au panneau", "rules", null, async ({ s, page }) => {
-  const zone = instant(page);
-  const champ = zone.getByPlaceholder("Message à afficher");
-  const { bouton, panneau, emoji, etat } = outils(page, zone);
+cas("Limite : un émoji qui n'entre plus n'est ni coupé ni ajouté, à la frappe, au collage et au panneau", "messages", null, async ({ s, page }) => {
+  await page.getByRole("button", { name: "À l’écran, tout de suite" }).click();
+  const champ = champMessage(page);
+  const { bouton, panneau, emoji, etat } = outils(page);
   egal(await champ.getAttribute("maxlength"), null, "plus de maxlength : c'est lui qui coupait un émoji en deux");
   const lettres = "a".repeat(495);
   await champ.fill(lettres);
@@ -292,7 +292,7 @@ cas("Limite : un émoji qui n'entre plus n'est ni coupé ni ajouté, à la frapp
   await page.keyboard.press("Escape");
   await panneau.waitFor({ state: "detached" });
 
-  await zone.getByRole("button", { name: "Envoyer", exact: true }).click();
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
   await jusquA(() => s.ecritures("commands").length > 0, "commande message envoyée");
   const parti = s.ecritures("commands").at(-1).corps.payload.message;
   egal(parti, `👍${"a".repeat(493)}b${DRAPEAU}`, "message reçu par le serveur");
@@ -314,9 +314,10 @@ cas("Limite : page « Messages », 2000 unités, un texte collé trop long est c
 });
 
 /* ============== Les autres champs où le parent écrit à l'enfant ============== */
-const carteFamille = (page) => page.locator("section", { has: page.getByRole("heading", { name: "À table !" }) });
+const carteFamille = (page) => page.locator(".family-pause-in-rules");
 
-cas("À table : l'émoji va à la fin du message, le panneau s'ouvre sous la ligne sans déplacer le bouton", "overview", null, async ({ s, page }) => {
+cas("À table : l'émoji va à la fin du message, le panneau s'ouvre sous la ligne sans déplacer le bouton", "rules", null, async ({ s, page }) => {
+  await instant(page).locator("> summary").click();
   const carte = carteFamille(page);
   const champ = carte.getByLabel("Message");
   const lancer = carte.getByRole("button", { name: "Mettre tout le monde en pause" });
@@ -339,7 +340,8 @@ cas("À table : l'émoji va à la fin du message, le panneau s'ouvre sous la lig
   await panneau.waitFor({ state: "detached" });
 });
 
-cas("À table : 120 unités au plus, un émoji n'est jamais coupé", "overview", null, async ({ page }) => {
+cas("À table : 120 unités au plus, un émoji n'est jamais coupé", "rules", null, async ({ page }) => {
+  await instant(page).locator("> summary").click();
   const champ = carteFamille(page).getByLabel("Message");
   await champ.fill("");
   await champ.focus();
@@ -369,6 +371,7 @@ cas("Demandes : la raison lue par l'enfant accepte un émoji ; « Refuser », so
 
 cas("Écran étroit, écriture de droite à gauche : le panneau ne déborde pas, les flèches suivent l'écran", "rules", null, async ({ page }) => {
   const zone = instant(page);
+  await zone.locator("> summary").click();
   const { bouton, panneau } = outils(page, zone);
   await bouton.focus();
   await page.keyboard.press("Enter");
@@ -427,7 +430,9 @@ cas("Messages reçus : émojis entiers, retour à la ligne gardé, longue suite 
   const [longue, cadre] = [await bulles.nth(3).boundingBox(), await fil(page).boundingBox()];
   verifier(longue.x >= cadre.x && longue.x + longue.width <= cadre.x + cadre.width + 1, "la bulle d'émojis sort du fil");
   verifier(longue.height > uneLigne.height * 1.5, "la longue suite d'émojis ne passe pas à la ligne");
-  // Case « Sélectionner » : 40 signes du message, l'émoji du 40ᵉ rang est entier.
+  // Case « Sélectionner » : 40 signes du message, l'émoji du 40ᵉ rang est entier (mode sélection via « Plus »).
+  await page.getByTestId("messages-more-menu").locator("summary").click();
+  await page.getByRole("menuitem", { name: "Sélectionner" }).click();
   const libelles = await fil(page).locator("input.row-check").evaluateAll((cases) => cases.map((c) => c.getAttribute("aria-label")));
   verifier(libelles[2].includes(`${"x".repeat(39)}😀 —`), `libellé coupé au milieu de l'émoji : ${JSON.stringify(libelles[2])}`);
   for (const libelle of libelles) entier(libelle.split(" — ")[0], "libellé de sélection");

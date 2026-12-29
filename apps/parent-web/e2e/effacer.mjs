@@ -253,57 +253,55 @@ try {
     await context.close();
   }
 
-  // --- 3 bis. Liste vidée entièrement : la barre disparaît, le résultat reste affiché
+  // --- 3 bis. Liste vidée entièrement : la liste se vide, le résultat reste affiché
   {
     const state = serverState();
     state.sos = state.sos.filter((s) => s.status === "resolved");
     state.alerts = state.alerts.filter((a) => a.id !== "al-sos");
     const { context, page, errors } = await openConsole(state, "alerts");
-    await page.locator(".alert-list").waitFor();
-    await page.getByLabel("Période à effacer").selectOption("all");
-    await page.getByRole("button", { name: "Tout effacer…" }).click();
+    await page.locator(".alert-list").first().waitFor();
+    await page.getByTestId("alerts-more-menu").locator("summary").click();
+    await page.getByRole("menuitem", { name: "Tout effacer…" }).click();
     await page.locator(".confirm-box").getByRole("button", { name: "Effacer définitivement 4 éléments" }).click();
     await page.getByTestId("dashboard-flash").getByText("4 éléments effacés.").waitFor();
-    await page.locator(".alert-list").waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.querySelectorAll(".alert-item").length === 0);
     assert.equal(state.alerts.length, 0);
-    ok("liste vidée entièrement : la barre disparaît avec la liste, le résultat reste affiché en haut de la console");
+    ok("liste vidée entièrement : plus aucune alerte, le résultat reste affiché en haut de la page");
     assert.deepEqual(errors, []);
     await context.close();
   }
 
   // --- 3 ter. « Tout effacer… » efface tout, même des alertes d'aujourd'hui --------
-  // Vu par un parent : le bouton gardait « Plus ancien que 30 jours » et répondait « Rien à effacer ».
+  // En mode compact (Lot A4), la période se choisit dans la fenêtre de confirmation.
   {
     const state = serverState();
     state.sos = state.sos.filter((s) => s.status === "resolved");
     state.alerts = state.alerts.filter((a) => a.id !== "al-sos");
     const { context, page, errors } = await openConsole(state, "alerts");
-    await page.locator(".alert-list").waitFor();
-    const periode = page.getByLabel("Période à effacer");
+    await page.locator(".alert-list").first().waitFor();
+    const ouvrirTout = async () => {
+      await page.getByTestId("alerts-more-menu").locator("summary").click();
+      await page.getByRole("menuitem", { name: "Tout effacer…" }).click();
+    };
     const box = page.locator(".confirm-box");
+    await ouvrirTout();
+    const periode = box.getByLabel("Période à effacer");
     assert.equal(await periode.inputValue(), "all");
-    await page.getByRole("button", { name: "Tout effacer…" }).click();
     await box.getByText(/4 éléments seront effacés \(alertes\)/).waitFor();
     assert.equal(await box.getByText(/Le filtre de la page ne compte pas ici/).count(), 0);
     ok("sans rien choisir, « Tout effacer… » compte toutes les alertes, même récentes");
-    await box.getByRole("button", { name: "Annuler" }).click();
 
     await periode.selectOption("older30");
-    assert.equal(await page.getByRole("button", { name: "Tout effacer…" }).count(), 0);
-    await page.getByRole("button", { name: "Effacer les plus de 30 jours…" }).click();
     await box.getByText("Rien n’a plus de 30 jours. Pour effacer le reste, choisissez « Tout ».").waitFor();
     assert.equal(await box.getByRole("button", { name: /Effacer définitivement/ }).count(), 0);
     await page.screenshot({ path: join(shots, "effacer-rien-d-ancien.png"), fullPage: true });
-    await box.getByRole("button", { name: "Annuler" }).click();
     await periode.selectOption("older7");
-    await page.getByRole("button", { name: "Effacer les plus de 7 jours…" }).click();
     await box.getByText(/^Rien n’a plus de 7 jours\./).waitFor();
     await box.getByRole("button", { name: "Annuler" }).click();
-    ok("le bouton dit ce qu'il efface ; rien d'assez ancien : il l'explique et indique « Tout »");
+    ok("période choisie dans la confirmation : rien d'assez ancien l'explique et indique « Tout »");
 
-    await periode.selectOption("all");
     await page.getByLabel("Type").selectOption("request");
-    await page.getByRole("button", { name: "Tout effacer…" }).click();
+    await ouvrirTout();
     await box.getByText(/4 éléments seront effacés/).waitFor();
     await box.getByText("Le filtre de la page ne compte pas ici : ce qu’il cache sera effacé aussi.").waitFor();
     assert.equal(state.erase.filter((a) => !a.p_dry_run).length, 0);
@@ -317,10 +315,11 @@ try {
     const state = serverState();
     state.alerts = [alertRow("al-sos", "sos", "sos-en-cours", 24 * 9)];
     const { context, page, errors } = await openConsole(state, "alerts");
-    await page.locator(".alert-list").waitFor();
-    await page.getByLabel("Période à effacer").selectOption("older7");
-    await page.getByRole("button", { name: "Effacer les plus de 7 jours…" }).click();
+    await page.locator(".alert-list").first().waitFor();
+    await page.getByTestId("alerts-more-menu").locator("summary").click();
+    await page.getByRole("menuitem", { name: "Tout effacer…" }).click();
     const box = page.locator(".confirm-box");
+    await box.getByLabel("Période à effacer").selectOption("older7");
     await box.getByText("Rien à effacer pour ce choix.").waitFor();
     await box.getByText("1 élément protégé est conservé.").waitFor();
     ok("seule une alerte protégée est assez ancienne : elle est annoncée conservée");
@@ -328,42 +327,52 @@ try {
     await context.close();
   }
 
-  // --- 3 et 4. Alertes : filtre, et refus pour le SOS en cours -------------------
+  // --- 3 et 4. Alertes : filtre + mode Sélectionner (A4), et SOS épinglé protégé ----
   {
     const state = serverState();
     const { context, page, errors } = await openConsole(state, "alerts");
-    await page.locator(".alert-list").waitFor();
+    await page.locator(".alert-list").first().waitFor();
+    // Par défaut aucune case à cocher ; le SOS en cours est épinglé en haut.
+    assert.equal(await page.locator(".alert-item input.row-check").count(), 0);
+    await page.getByTestId("alerts-pinned-sos").waitFor();
     await page.getByLabel("Type").selectOption("request");
-    await page.getByLabel("Tout sélectionner (sur ce filtre)").check();
-    await page.getByRole("button", { name: "Supprimer la sélection" }).click();
+    await page.getByTestId("alerts-more-menu").locator("summary").click();
+    await page.getByRole("menuitem", { name: "Sélectionner" }).click();
+    const bar = page.getByTestId("alerts-selection-bar");
+    await bar.locator('input[type="checkbox"]').check();
+    await bar.getByRole("button", { name: "Supprimer" }).click();
     await page.locator(".confirm-box").getByText(/2 éléments seront effacés \(alertes\)/).waitFor();
     assert.deepEqual([...state.erase.at(-1).p_ids].sort(), ["al-dem-1", "al-dem-2"]);
-    ok("Alertes : « Tout sélectionner (sur ce filtre) » ne prend que les 2 demandes du filtre");
+    ok("Alertes : mode Sélectionner ne prend que les 2 demandes du filtre");
     await page.locator(".confirm-box").getByRole("button", { name: "Annuler" }).click();
 
+    // Le SOS en cours épinglé n'a aucune case à cocher : protégé, impossible à sélectionner.
     await page.getByLabel("Type").selectOption("sos");
-    await page.getByLabel("Tout sélectionner (sur ce filtre)").check();
-    await page.getByRole("button", { name: "Supprimer la sélection" }).click();
-    const box = page.locator(".confirm-box");
-    await box.getByText(/touche un SOS en cours : clôturez-le d’abord\. Rien n’a été effacé\./).waitFor();
-    assert.ok(await box.getByRole("button", { name: /Effacer définitivement/ }).isDisabled());
+    assert.equal(await page.getByTestId("alerts-pinned-sos").locator("input.row-check").count(), 0);
     assert.ok(state.alerts.some((a) => a.id === "al-sos"));
     assert.equal(state.erase.filter((a) => !a.p_dry_run).length, 0);
-    ok("Refus pour un SOS en cours : message clair, bouton d'effacement désactivé, rien d'effacé");
+    ok("SOS en cours épinglé : aucune case à cocher, rien d'effacé");
     await page.screenshot({ path: join(shots, "effacer-alertes-refus.png"), fullPage: true });
     assert.deepEqual(errors, []);
     await context.close();
   }
 
-  // --- 5. Petit écran : la barre tient sans défilement horizontal ----------------
+  // --- 5. Petit écran : la barre tient sans défilement horizontal et 1re alerte visible
   for (const view of ["security", "alerts"]) {
     const state = serverState();
-    const { context, page, errors } = await openConsole(state, view, { width: 375, height: 800 });
-    await page.getByText("Tout sélectionner (sur ce filtre)").first().waitFor();
+    if (view === "alerts") state.sos = state.sos.filter((s) => s.status === "resolved");
+    const { context, page, errors } = await openConsole(state, view, { width: 375, height: 667 });
+    if (view === "security") {
+      await page.getByText("Tout sélectionner (sur ce filtre)").first().waitFor();
+    } else {
+      await page.locator(".alert-item").first().waitFor();
+      const firstBox = await page.locator(".alert-item").first().boundingBox();
+      assert.ok(firstBox && firstBox.y < 667 - 40, `Alertes 375×667 : 1re alerte hors du premier écran (y=${firstBox?.y})`);
+    }
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(over <= 0, `${view} : défilement horizontal de ${over}px à 375 px`);
     await page.screenshot({ path: join(shots, `effacer-${view}-375.png`), fullPage: true });
-    ok(`${view} : aucun défilement horizontal à 375 px`);
+    ok(`${view} : aucun défilement horizontal à 375 px${view === "alerts" ? " et 1re alerte visible sans défiler" : ""}`);
     assert.deepEqual(errors, []);
     await context.close();
   }

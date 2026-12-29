@@ -341,9 +341,9 @@ select public.history_erase('requests', :'lea', p_ids => array[:'rq_pending']::u
 select public.history_erase('requests', :'lea', p_all => true) as f5 \gset
 reset role;
 select t.ok((:'f4'::jsonb ->> 'error') = 'protected', 'F4 une demande EN ATTENTE ne s''efface pas');
-select t.ok((:'f5'::jsonb ->> 'deleted') = '1' and (:'f5'::jsonb ->> 'kept') = '2'
-            and exists (select 1 from public.requests where child_id = :'lea' and payload ->> 'reason' = 'new_app'),
-            'F5 « tout » : la demande traitée part ; la demande en attente et la validation d''appli en vigueur restent');
+select t.ok((:'f5'::jsonb ->> 'deleted') = '2' and (:'f5'::jsonb ->> 'hidden_approvals') = '1' and (:'f5'::jsonb ->> 'kept') = '1'
+            and exists (select 1 from public.requests where child_id = :'lea' and payload ->> 'reason' = 'new_app' and history_hidden_at is not null),
+            'F5 « tout » : la demande traitée part, la validation d''appli est retirée de l''historique (autorisation gardée), la demande en attente reste');
 
 -- Alertes de toute la famille : celles du SOS en cours restent.
 select t.act(:'PA', false); set role authenticated;
