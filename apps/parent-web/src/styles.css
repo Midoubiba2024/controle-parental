@@ -2872,3 +2872,34 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 
 .daily-pair { font-size: clamp(17px, 2vw, 25px); white-space: normal; overflow-wrap: anywhere; }
 .daily-meter { width: 100%; display: grid; gap: 6px; margin-block-end: 4px; }
+
+/* Les deux enfants de la carte ouverte occupent chacun une place dans la grille.
+   La ligne explicite du panneau laisse le placement automatique remplir les autres cases. */
+.regles-partie > summary { scroll-margin-block-start: 100px; }
+.regles-partie[open] > summary { background: var(--c-accent-soft); }
+@media (min-width: 901px) {
+  .rules-cols .regles-partie[open], .rules-cols .regles-partie[open]::details-content { display: contents; }
+  .rules-cols .regles-partie[open] > summary {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px;
+    align-content: start; align-items: start; padding: 16px; margin: 1px; outline: 1px solid var(--c-accent);
+  }
+  .rules-cols .regles-partie[open] > summary::after {
+    content: ""; position: absolute; inset-block-start: 100%; inset-inline-start: 50%;
+    height: 13px; border-inline-start: 2px solid var(--c-accent);
+  }
+  .regles-partie[open] > summary > .tile-ic { position: static; width: 34px; height: 34px; }
+  .regles-partie[open] > summary > .reglages-chevron { position: static; width: 28px; height: 28px; }
+  .regles-partie[open] > summary .regles-resume { grid-column: 1 / -1; margin-top: 2px; font-size: var(--fs-small); line-height: 1.35; }
+  .regles-partie[open] > .reglages-corps {
+    grid-column: 1 / -1; grid-row: 2; min-width: 0;
+    border: 1px solid var(--c-accent); border-radius: var(--r-card); background: var(--c-surface);
+  }
+}
+@media (min-width: 901px) and (max-width: 1239px) {
+  .regles-partie:nth-child(n+4) > .reglages-corps { grid-row: 3; }
+  .regles-partie:nth-child(n+7) > .reglages-corps { grid-row: 4; }
+}
+@media (min-width: 1240px) {
+  .regles-partie:nth-child(n+5) > .reglages-corps { grid-row: 3; }
+  .regles-partie:nth-child(n+9) > .reglages-corps { grid-row: 4; }
+}

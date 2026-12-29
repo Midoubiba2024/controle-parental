@@ -114,7 +114,8 @@ function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, 
   etat.appels = TABLES.comm_events.map((c) => ({ ...c, created_at: c.occurred_at }));
   // Un relevé du téléphone : 30 minutes de plus aujourd'hui, état inchangé (aucune ligne device_status).
   etat.releve = () => {
-    etat.usage.find((u) => u.day === dayKey(0)).total_foreground_ms += 30 * MIN;
+    // L’application toujours autorisée n’alimente plus le temps compté de la tuile.
+    etat.usage.find((u) => u.day === dayKey(0) && u.category === "video").total_foreground_ms += 30 * MIN;
     etat.dernierReleve = etat.iso();
     etat.dernierSignal = etat.iso();
   };

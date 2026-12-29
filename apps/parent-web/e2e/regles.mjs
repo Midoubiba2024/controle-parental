@@ -1260,7 +1260,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
     await avecPage(serveur, async (page) => {
       await page.evaluate((dir) => { document.documentElement.dir = dir; }, sens);
       const verifierCartes = async (quoi) => {
-        const deborde = await page.evaluate(() => [...document.querySelectorAll(".rules-cols .card")].flatMap((carte) => {
+        const deborde = await page.evaluate(() => [...document.querySelectorAll(".rules-cols .card:not([open]), .rules-cols .regles-partie[open] > :is(summary, .reglages-corps)")].flatMap((carte) => {
           const cadre = carte.getBoundingClientRect();
           const vue = document.documentElement.clientWidth;
           return [carte, ...carte.querySelectorAll("*")].filter((el) => {
@@ -1390,7 +1390,7 @@ essai("« Nouvelles apps » coché d'office, et plus rien de grisé pendant un e
     assert.ok(await listes() > 1);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      if (captures) await applis.screenshot({ path: join(captures, `filtres-${width}.png`) });
+      if (captures) await applis.locator("> .reglages-corps").screenshot({ path: join(captures, `filtres-${width}.png`) });
     }
     ok("Filtre des nouvelles applications par défaut et recherche cumulable");
 
@@ -1479,7 +1479,9 @@ if (captures) essai("Captures pour le parent", async () => {
         await preparer(serveur, page);
         await serveur.calme(page);
         await page.mouse.move(0, 0);   // un bouton survolé paraît grisé
-        await cadrer(page).screenshot({ path: join(captures, `parent-${nom}-${suffixe}.png`), animations: "disabled" });
+        const zone = cadrer(page);
+        const cible = await zone.evaluate((el) => el.matches(".regles-partie")) ? zone.locator("> .reglages-corps") : zone;
+        await cible.screenshot({ path: join(captures, `parent-${nom}-${suffixe}.png`), animations: "disabled" });
       }, { largeur, hauteur, echelle: 2 });
     };
     await prendre("1-repos", async () => {});
@@ -1545,7 +1547,7 @@ essai("Catégories sur une ligne, quota à côté du choix", async () => {
         assert.equal(l.lignes, 1, l.nom + " à " + width);
         assert.ok(l.aligne, "Quota de " + l.nom + " à " + width);
       }
-      if (captures) await panneau.screenshot({ path: join(captures, `categories-${width}.png`) });
+      if (captures) await panneau.locator("> .reglages-corps").screenshot({ path: join(captures, `categories-${width}.png`) });
       ok("Catégories et quotas à " + width);
     }
   });
@@ -1559,7 +1561,7 @@ essai("Bonus accordé sans retrait", async () => {
     assert.equal(await panneau.getByRole("button", { name: /Retirer.*bonus/ }).count(), 0);
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      if (captures) await panneau.screenshot({ path: join(captures, `bonus-jour-${width}.png`) });
+      if (captures) await panneau.locator("> .reglages-corps").screenshot({ path: join(captures, `bonus-jour-${width}.png`) });
     }
     ok("Le bonus reste détaillé sans bouton de retrait");
   });
@@ -1589,6 +1591,31 @@ essai("Comprendre les choix sur chaque liste", async () => {
       assert.match(await description.innerText(), /bloqu/i);
     }
     ok("Descriptions reliées, tableau et changement de choix");
+  });
+});
+
+essai("La carte ouverte reste dans sa rangée", async () => {
+  await avecPage(new ServeurRegles(), async (page) => {
+    for (const width of [1280, 1024, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const positions = () => page.locator(".rules-cols > details > summary").evaluateAll((els) =>
+        els.map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y + scrollY, b.bottom + scrollY]; }));
+      const avant = await positions();
+      const carte = await ouvrir(page, "time");
+      const apres = await positions();
+      assert.deepEqual(apres[1].slice(0, 2), avant[1].slice(0, 2));
+      const panneau = await carte.locator("> .reglages-corps").evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return [b.y + scrollY, b.bottom + scrollY, b.width];
+      });
+      const suivante = width === 1280 ? 4 : width === 1024 ? 3 : 2;
+      assert.ok(panneau[0] >= apres[1][2] && panneau[1] <= apres[suivante][1]);
+      assert.ok(panneau[2] >= (await page.locator(".rules-cols").boundingBox()).width - 4);
+      if (captures) await page.screenshot({ path: join(captures, `rangee-${width}.png`), fullPage: true });
+      await carte.locator("> summary").click();
+      assert.equal(await carte.getAttribute("open"), null);
+      ok("Carte fixe et panneau sous sa rangée à " + width);
+    }
   });
 });
 

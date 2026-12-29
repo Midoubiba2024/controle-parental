@@ -5,7 +5,7 @@
 // Sur téléphone : en-têtes compacts sur une ligne ; les 8 parties repliées tiennent
 // sur un écran d'iPhone ; l'en-tête de la partie ouverte reste visible.
 // Le contenu reste toujours monté : aucune saisie non enregistrée n'est jamais perdue.
-import { createContext, useContext, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { ic } from "../icons";
@@ -40,13 +40,27 @@ export function PartieRegles({ id, titre, groupe, icone: Icone, tone, resume, aV
   const ctx = useContext(AccordionCtx);
   const [localOpen, setLocalOpen] = useState(false);
   const ouverte = ctx ? ctx.openId === id : localOpen;
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouverte) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const node = panel.current;
+        if (!node || node.getBoundingClientRect().top < window.innerHeight - 120) return;
+        node.previousElementSibling?.scrollIntoView({
+          block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ouverte]);
   const setOuverte = (next: boolean) => {
     if (ctx) ctx.setOpenId(next ? id : null);
     else setLocalOpen(next);
   };
 
   return (
-    <Depliant className="card reglages-partie regles-partie" data-testid={`regles-${id}`} ouvert={ouverte} onOuvert={setOuverte}
+    <Depliant className="card reglages-partie regles-partie" data-testid={`regles-${id}`} ouvert={ouverte} onOuvert={setOuverte} panneau={`panneau-${id}`}
       tete={<>
         <span className={`tile-ic tone-${tone}`}><Icone {...ic} /></span>
         <span className="regles-tete-txt">
@@ -58,7 +72,7 @@ export function PartieRegles({ id, titre, groupe, icone: Icone, tone, resume, aV
           {resume}
         </span>
       </>}>
-      <div className="reglages-corps">{children}</div>
+      <div ref={panel} id={`panneau-${id}`} className="reglages-corps">{children}</div>
     </Depliant>
   );
 }
