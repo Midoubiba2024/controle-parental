@@ -1291,7 +1291,6 @@ body, .modal-layer { transition: none !important; }
 /* LOT 29 — (ordinateur) la liste se réduit au lieu d'être coupée au bord de la carte. */
 @media (min-width: 641px) {
   table.tbl.rules-cat :is(th, td) { padding-inline: 8px; }
-  table.tbl.rules-cat td:last-child { width: 100%; min-width: 130px; max-width: 0; }
 }
 /* Règles d'accès : une carte toujours ouverte, puis une partie repliable par sujet (27/12/2026). */
 .rules-cols { gap: 14px; max-width: 1080px; }
@@ -2821,3 +2820,20 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .help-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .help-popover-head strong { font-size: 13.5px; color: var(--c-ink); }
 .help-popover p { margin: 0; color: var(--c-ink-2); }
+
+/* Lot C — règles et périodes */
+@media (min-width: 360px) {
+  .reglages-corps .rules-cat .badge { white-space: nowrap; }
+  table.tbl.rules-cat td:last-child { white-space: normal; }
+  .rules-cat .rule-cell { display: flex; width: 100%; }
+  .rules-cat select { flex: 0 1 200px; min-width: 0; min-height: 44px; }
+  .rules-cat .unit-field input { width: 64px; min-height: 44px; }
+  .rules-cat .rule-cell:has(.unit-field) select { flex-basis: min(200px, 55%); }
+}
+@media (min-width: 641px) {
+  table.tbl.rules-cat :is(th,td):not(:last-child) { width: 1%; white-space: nowrap; }
+}
+@media (min-width: 360px) and (max-width: 640px) {
+  table.tbl.rules-cat td:first-child { flex: 1 1 auto; }
+  table.tbl.rules-cat td:last-child::before { display: none; }
+}

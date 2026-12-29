@@ -1514,6 +1514,32 @@ if (captures) essai("Captures pour le parent", async () => {
   }
 });
 
+essai("Catégories sur une ligne, quota à côté du choix", async () => {
+  await avecPage(new ServeurRegles(), async (page) => {
+    const panneau = await ouvrir(page, "categories");
+    for (const width of [1280, 768, 390, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => document.fonts.ready);
+      const lignes = await panneau.locator(".rules-cat tbody tr").evaluateAll((rows) => rows.map((row) => {
+        const badge = row.querySelector(".badge");
+        const champ = row.querySelector("input")?.getBoundingClientRect();
+        const choix = row.querySelector("select").getBoundingClientRect();
+        const texte = document.createRange();
+        texte.selectNodeContents(badge.lastChild);
+        return { nom: badge.innerText, lignes: texte.getClientRects().length,
+          aligne: !champ || Math.abs(champ.y - choix.y) < 6 };
+      }));
+      assert.ok(lignes.length > 3);
+      for (const l of lignes) {
+        assert.equal(l.lignes, 1, l.nom + " à " + width);
+        assert.ok(l.aligne, "Quota de " + l.nom + " à " + width);
+      }
+      if (captures) await panneau.screenshot({ path: join(captures, `categories-${width}.png`) });
+      ok("Catégories et quotas à " + width);
+    }
+  });
+});
+
 // `node e2e/regles.mjs Pause` : seulement les essais dont le nom contient « Pause ».
 const choisis = essais.filter((e) => e.nom.includes(process.argv[2] ?? ""));
 const rates = [];
