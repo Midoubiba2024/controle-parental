@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
@@ -502,11 +502,12 @@ function RuleControls({ w, spot, scope, rule, label, options }: {
   const { t } = useI18n();
   const key = `${scope.type === "category" ? "categorie" : "appli"}-${scope.childId}-${scope.value}`;
   const control = `regle-${key}`;
+  const description = useId();
   const [action, setAction] = usePendingValue<RuleAction | "">(rule?.action ?? "", w.reads, (next) =>
     w.save({ spot, control }, () => saveRule(scope, next || null)));
   return (
     <>
-      <select aria-label={label} value={action}
+      <select aria-label={label} aria-describedby={description} value={action}
         onChange={(e) => setAction(e.target.value as RuleAction | "")}>
         <option value="">{t("views.rules.ruleAction.free")}</option>
         {options.map((o) => <option key={o} value={o}>{t(`views.rules.ruleAction.${RULE_ACTION_LABEL[o]}`)}</option>)}
@@ -521,7 +522,36 @@ function RuleControls({ w, spot, scope, rule, label, options }: {
           <span aria-hidden="true">{t("views.rules.categoryRules.quotaUnit")}</span>
         </span>
       )}
+      <span className="rule-description muted small" id={description}>
+        {t(`views.rules.explain.${scope.type}.${action || "free"}`)}
+      </span>
     </>
+  );
+}
+
+function RuleGuide({ category = false }: { category?: boolean }) {
+  const { t } = useI18n();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const scope = category ? "category" : "package";
+  const choices = ["free", ...(category ? CATEGORY_ACTIONS : APP_ACTIONS)] as const;
+  return (
+    <div className="rule-guide">
+      <button type="button" className="soft" aria-expanded={open} aria-controls={id} data-help="rule_guide"
+        onClick={() => setOpen(!open)}>{t("views.rules.explain.title")}</button>
+      <div id={id} hidden={!open}>
+        <table>
+          <thead><tr><th>{t("views.rules.categoryRules.colRule")}</th><th>{t("views.rules.explain.effect")}</th></tr></thead>
+          <tbody>{choices.map((choice) => (
+            <tr key={choice}>
+              <th scope="row">{t(`views.rules.ruleAction.${choice === "free" ? choice : RULE_ACTION_LABEL[choice]}`)}</th>
+              <td>{t(`views.rules.explain.${scope}.${choice}`)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <p className="small">{t("views.rules.explain.exceptions")}</p>
+      </div>
+    </div>
   );
 }
 
@@ -539,6 +569,7 @@ function CategoryRulesCard({ r, w, familyId, childId, usageByCat }: CardBase & {
     <PartieRegles id="categories" groupe={t("views.rules.groups.apps")} titre={t("views.rules.categoryRules.title")} icone={LayoutGrid} tone="plum" aVerifier={w.notedIn("category")}
       resume={t("views.rules.resumeRules", { count })}>
       <p className="muted small" style={{ marginTop: 0 }}>{t("views.rules.categoryRules.messagingNote")}</p>
+      <RuleGuide category />
       <div className="tbl-wrap"><table className="tbl rules-cat">
         <thead><tr>
           <th>{t("views.rules.categoryRules.colCategory")}</th><th>{t("views.rules.categoryRules.colToday")}</th>
@@ -631,6 +662,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
         <input type="search" aria-label={t("views.rules.appRules.searchPlaceholder")} placeholder={t("views.rules.appRules.searchPlaceholder")} value={query}
           onChange={(e) => setQuery(e.target.value)} style={{ flex: "1 1 200px" }} />
       </div>
+      <RuleGuide />
       <div className="seg rule-filters" role="group" aria-label={t("views.rules.appRules.filter")}>
         {filters.map((f) => (
           <button type="button" key={f} data-help="rule_filter" aria-pressed={filter === f}

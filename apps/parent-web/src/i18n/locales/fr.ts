@@ -786,6 +786,25 @@ const fr = {
       // Pastille d'une partie (même repliée) où un refus ou une saisie non enregistrée attend
       toCheck: "À vérifier",
       resumeRules: { zero: "Aucune règle", one: "{count} règle", other: "{count} règles" },
+      explain: {
+        title: "Comprendre les choix",
+        effect: "Effet sur le téléphone",
+        exceptions: "Les urgences et les fonctions protégées du système restent accessibles. Un lanceur tiers choisi comme accueil reste soumis au blocage et à la validation, mais échappe aux pauses, aux horaires et aux limites.",
+        package: {
+          free: "Sans règle propre, l’application suit sa catégorie, la limite du jour, les pauses et les horaires.",
+          allow: "Valide l’application. Elle échappe aux restrictions de sa catégorie, au mode École et aux plages autorisées. La limite du jour, les pauses, le coucher et les horaires interdits restent actifs, sauf si sa catégorie est toujours autorisée.",
+          always_allow: "Valide l’application et la laisse accessible malgré les pauses, horaires, limites et règles de catégorie. Son temps est hors limite. À réserver à l’indispensable.",
+          limit: "Valide l’application et fixe sa durée par jour. Les restrictions de catégorie, la limite du jour, les pauses et les horaires restent actifs.",
+          block: "Application bloquée, sauf accord pour la journée depuis Demandes.",
+        },
+        category: {
+          free: "Aucune restriction de catégorie. Les règles des applications, la limite du jour, les pauses et les horaires restent actifs.",
+          limit: "Durée par jour partagée par les applications de la catégorie, sauf celles autorisées ou toujours autorisées.",
+          always_allow: "Accès hors limite, même pendant les pauses et horaires interdits, sauf pour les applications bloquées, limitées ou en attente de validation. À réserver à l’indispensable.",
+          block: "Catégorie bloquée, sauf pour les applications autorisées, toujours autorisées ou débloquées pour la journée.",
+          allow: "Cette option est réservée aux applications.",
+        },
+      },
       ruleAction: {
         free: "Libre",
         limit: "Limiter",
@@ -3786,9 +3805,10 @@ const fr = {
     items: {
       nav_overview: "Affiche le résumé de la journée : temps d’écran, batterie, stockage et applications les plus utilisées. Lecture seule, rien n’est modifié chez l’enfant.",
       nav_alerts: "Ouvre la liste des alertes de la famille (SOS, zones, demandes, batterie faible). Lecture seule.",
-      nav_screen: "Affiche l’évolution détaillée du temps d’écran sur 7 ou 30 jours. Lecture seule.",
+      nav_screen: "Affiche l’évolution détaillée du temps d’écran sur la période choisie. Lecture seule.",
       nav_apps: "Montre toutes les applications installées ainsi que le bilan « Réseaux sociaux et vidéo ». Lecture seule.",
       nav_calls: "Affiche le journal des appels si votre enfant a accepté ce partage (jamais le contenu ni les numéros d’urgence).",
+      rule_guide: "Ouvre le tableau qui compare les effets de chaque choix.",
       rule_filter: "Filtre les applications selon leur règle ou leur installation récente. Le nombre tient compte de la recherche.",
       nav_rules: "Ouvre les réglages de contrôle : pause, blocage, limites de temps, plannings et règles par application. Chaque règle est visible par l’enfant.",
       nav_filter: "Règle le filtrage des sites Internet et affiche le journal des sites bloqués. L’enfant voit ses réglages dans « Mes données ».",

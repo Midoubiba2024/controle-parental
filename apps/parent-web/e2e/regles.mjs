@@ -1565,6 +1565,33 @@ essai("Bonus accordé sans retrait", async () => {
   });
 });
 
+essai("Comprendre les choix sur chaque liste", async () => {
+  await avecPage(new ServeurRegles(), async (page) => {
+    for (const id of ["apps", "categories"]) {
+      const panneau = await ouvrir(page, id);
+      const guide = bouton(panneau, "Comprendre les choix");
+      assert.equal(await guide.count(), 1);
+      await guide.click();
+      assert.equal(await guide.getAttribute("aria-expanded"), "true");
+      const lignes = panneau.locator(".rule-guide tbody tr");
+      assert.equal(await lignes.count(), id === "apps" ? 5 : 4);
+      const liste = panneau.locator(".rule-cell select").first();
+      const description = panneau.locator(".rule-description").first();
+      assert.equal(await liste.getAttribute("aria-describedby"), await description.getAttribute("id"));
+      const awaited = await description.innerText();
+      assert.ok((await lignes.allInnerTexts()).some((texte) => texte.includes(awaited)));
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        if (captures) await page.screenshot({ path: join(captures, `guide-${id}-${width}.png`), fullPage: true });
+      }
+      await guide.click();
+      await choisir(liste, "block");
+      assert.match(await description.innerText(), /bloqu/i);
+    }
+    ok("Descriptions reliées, tableau et changement de choix");
+  });
+});
+
 // `node e2e/regles.mjs Pause` : seulement les essais dont le nom contient « Pause ».
 const choisis = essais.filter((e) => e.nom.includes(process.argv[2] ?? ""));
 const rates = [];

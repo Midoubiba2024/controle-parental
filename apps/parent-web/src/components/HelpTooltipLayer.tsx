@@ -131,6 +131,8 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       }
       const el = e.target instanceof Element ? e.target : null;
       if (el?.closest("[data-testid='help-mode-btn'], .help-mode-banner, .help-popover")) return;
+      // Le tableau est lui-même une aide. Il reste consultable dans ce mode.
+      if (el?.closest(".rule-guide button")) return;
       const btn = findBtn(e.target);
       if (btn) {
         e.preventDefault();
