@@ -125,18 +125,29 @@ class DeviceWakeEndToEndTest {
         assertNotNull("Le réveil doit solliciter le démarrage de SupervisionService", started)
         assertEquals(SupervisionService::class.java.name, started?.component?.className)
 
-        SupervisionService.runWithWakeLockRelease(wakeRequested = true) { /* relève réussie */ }
+        SupervisionService.runWithWakeLockRelease(wakeRequested = SupervisionService.consumeWakePendingForTest()) { /* relève réussie */ }
         assertFalse("Le WakeLock doit être libéré à la fin de la relève", SupervisionService.isWakeLockHeldForTest())
 
         // 5. Même en cas d'exception pendant la relève, le WakeLock est libéré.
         svc.onMessage(msg, "default")
         assertTrue("Le WakeLock doit être repris sur un second signal", SupervisionService.isWakeLockHeldForTest())
         val caught = runCatching {
-            SupervisionService.runWithWakeLockRelease(wakeRequested = true) {
+            SupervisionService.runWithWakeLockRelease(wakeRequested = SupervisionService.consumeWakePendingForTest()) {
                 throw IllegalStateException("panne simulée")
             }
         }.exceptionOrNull()
         assertNotNull("L'exception doit être propagée après libération", caught)
         assertFalse("Le WakeLock doit être libéré même en cas d'erreur", SupervisionService.isWakeLockHeldForTest())
+
+        // 6. Un deuxième signal reçu pendant une relève garde le WakeLock jusqu'à la relève suivante.
+        svc.onMessage(msg, "default")
+        assertTrue(SupervisionService.isWakeLockHeldForTest())
+        SupervisionService.runWithWakeLockRelease(wakeRequested = SupervisionService.consumeWakePendingForTest()) {
+            // Un 2e signal arrive pendant la première relève.
+            svc.onMessage(msg, "default")
+        }
+        assertTrue("Un second signal pendant la relève doit conserver le WakeLock", SupervisionService.isWakeLockHeldForTest())
+        SupervisionService.runWithWakeLockRelease(wakeRequested = SupervisionService.consumeWakePendingForTest()) { /* seconde relève terminée */ }
+        assertFalse("Le WakeLock est libéré une fois la seconde relève terminée", SupervisionService.isWakeLockHeldForTest())
     }
 }

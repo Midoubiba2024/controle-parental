@@ -783,6 +783,7 @@ class SupervisionService : Service() {
         internal var wakeEnrollmentCheck: (Context) -> Boolean = { SupervisionStore(it).isEnrolled }
 
         internal fun isWakePendingForTest(): Boolean = wakePending.get()
+        internal fun consumeWakePendingForTest(): Boolean = wakePending.getAndSet(false)
         internal fun isWakeLockHeldForTest(): Boolean = synchronized(wakeLockMonitor) { wakeLock?.isHeld == true }
         internal fun resetWakePendingForTest() {
             wakePending.set(false)
@@ -814,7 +815,7 @@ class SupervisionService : Service() {
             try {
                 block()
             } finally {
-                if (wakeRequested) releaseWakeLock()
+                if (wakeRequested && !wakePending.get()) releaseWakeLock()
             }
         }
 
