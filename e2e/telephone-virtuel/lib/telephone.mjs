@@ -146,8 +146,11 @@ export class Telephone {
   }
 
   /** Éléments dont le texte (ou la description) contient `motif`. `paquet` restreint à une appli. */
-  async chercher(motif, { paquet, identifiant } = {}) {
-    const ecran = await this.lireEcran();
+  async chercher(motif, options) {
+    return this.chercherDans(await this.lireEcran(), motif, options);
+  }
+
+  chercherDans(ecran, motif, { paquet, identifiant } = {}) {
     return ecran.filter((e) =>
       (identifiant ? e.identifiant.endsWith(identifiant) : (contient(e.texte, motif) || contient(e.description, motif))) &&
       (!paquet || e.paquet === paquet));
@@ -246,21 +249,58 @@ export class Telephone {
   accueil() { return this.touche("KEYCODE_HOME"); }
   retour() { return this.touche("KEYCODE_BACK"); }
 
-  async glisserVersLeBas() {
+  async glisserPage(debut, fin, duree) {
     const { largeur, hauteur } = await this.taille();
-    await this.shell(`input swipe ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.72)} ${Math.round(largeur / 2)} ${Math.round(hauteur * 0.32)} 400`);
+    const x = Math.round(largeur / 2);
+    await this.shell(`input swipe ${x} ${Math.round(hauteur * debut)} ${x} ${Math.round(hauteur * fin)} ${duree}`);
     await dormir(800);
   }
 
-  /** Fait défiler l'écran jusqu'à voir `motif`. */
+  glisserVersLeBas() { return this.glisserPage(0.72, 0.32, 400); }
+
+  /** Deux descentes au plus. Une carte déplacée ou sautée peut réapparaître, un bouton absent reste un échec. */
   async defilerJusqua(motif, { tentatives = 14, ...options } = {}) {
     const { hauteur } = await this.taille();
-    for (let i = 0; i < tentatives; i++) {
-      const element = (await this.chercher(motif, options)).find((e) => e.y > hauteur * 0.12 && e.y < hauteur * 0.9);
-      if (element) return element;
-      await this.glisserVersLeBas();
+    const trace = [];
+    // Le texte ET sa position distinguent deux vues d'une même grande carte.
+    // Deux glissements sans mouvement confirment le bord, même si le premier a été perdu.
+    const parcourir = async (phase, limite, glisser, chercher = true) => {
+      let avant = null, immobile = 0;
+      for (let i = 0; i <= limite; i++) {
+        const ecran = await this.lireEcran();
+        const vue = ecran
+          .filter((e) => !options.paquet || e.paquet === options.paquet)
+          .map((e) => {
+            const texte = [e.texte, e.description].filter(Boolean).map(normaliser).join(" / ") || e.identifiant;
+            return texte && `[${e.haut}–${e.bas}] ${texte}`;
+          }).filter(Boolean).join(" ¦ ");
+        trace.push(`${phase} ${i + 1} : ${vue || "(aucun texte)"}`);
+        if (chercher) {
+          const element = this.chercherDans(ecran, motif, options).find((e) => e.y > hauteur * 0.12 && e.y < hauteur * 0.9);
+          if (element) return element;
+        }
+        immobile = vue && vue === avant ? immobile + 1 : 0;
+        if (immobile >= 2 || i === limite) break;
+        avant = vue;
+        await glisser();
+      }
+      return null;
+    };
+    try {
+      const trouve = await parcourir("descente 1", tentatives, () => this.glisserVersLeBas());
+      if (trouve) return trouve;
+      this.journal(`      « ${motif} » non trouvé : retour en haut et seconde lecture à petits pas.`);
+      // La première lecture a pu commencer au milieu de la page. Garder assez
+      // de marge pour la reprendre en entier, avec des zones qui se recouvrent.
+      const longueur = Math.max(14, tentatives) + 2;
+      await parcourir("remontée", longueur, () => this.glisserPage(0.28, 0.76, 400), false);
+      const seconde = await parcourir("descente 2", longueur * 2, () => this.glisserPage(0.65, 0.45, 700));
+      if (seconde) return seconde;
+      throw new Error(`« ${motif} » introuvable en faisant défiler l'écran. Textes visibles : ${this.textesAffiches(options.paquet).slice(0, 25).join(" | ")}`);
+    } catch (erreur) {
+      for (const ligne of trace) this.journal(`      ${ligne}`);
+      throw erreur;
     }
-    throw new Error(`« ${motif} » introuvable en faisant défiler l'écran. Textes visibles : ${this.textesAffiches().slice(0, 25).join(" | ")}`);
   }
 
   /**
