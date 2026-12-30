@@ -30,6 +30,7 @@ select public.report_filter_state(:'a2',gen_random_uuid(),2,now(),true,'active',
 select t.ok((select count(*)=1 and bool_and(reason='unstable_loop' and observed_at is null)
   from public.filter_state_events) and (select not vpn_active and last_revoked_at is null
   from public.filter_status where device_id=:'a2'),'E2 doublon, heure future et retour ancien sans effet');
+select public.report_filter_state(:'a2',:'ev',99,now(),false,'revoked',false,'unknown');
 select public.report_filter_state(:'a2',gen_random_uuid(),4,'2000-01-01',true,'active',false,'automatic');
 select t.ok((select count(*)=2 and count(distinct episode_id)=1 and
   bool_and(observed_at is null and duration_seconds between 0 and 5 and recovery='automatic')
@@ -49,6 +50,72 @@ select t.ok(jsonb_array_length(public.export_child_data(:'c')->'filter_state_eve
 select t.errstate('update public.filter_state_events set alerted=false','42501','E2 parent en lecture seule');
 reset role;
 select t.ok(exists(select from app.retention_rules where name='filter_state_events' and keep=interval '30 days'),'E2 conservation');
+-- Le temps est avancé uniquement dans la base jetable, jamais sur le téléphone.
+select t.ok(not exists(select from public.parent_alerts where device_id=:'a2' and type='protection_off'),
+  'E5 interruption de quelques secondes sans alerte');
+select t.act(:'B',true); set role authenticated;
+select public.report_filter_state(:'a2',gen_random_uuid(),5,now(),false,'revoked',false,'unknown');
+reset role;
+update public.filter_state_events set received_at=clock_timestamp()-interval '85 seconds'
+  where device_id=:'a2' and duration_seconds is null;
+select app.alerts_scan_filter();
+select t.ok(not exists(select from public.parent_alerts where device_id=:'a2' and type='protection_off'),
+  'E5 même une révocation attend 90 secondes');
+update public.filter_state_events set received_at=clock_timestamp()-interval '95 seconds'
+  where device_id=:'a2' and duration_seconds is null;
+select app.alerts_scan_filter();
+select app.alerts_scan_filter();
+select t.ok((select count(*)=1 and bool_and(detail->>'reason'='revoked' and (detail->>'duration_seconds')::int >= 90)
+  from public.parent_alerts where device_id=:'a2' and type='protection_off'),'E5 sans nouveau battement une seule alerte motivée');
+select id as alerte, push_round as tour, last_occurred_at as dernier from public.parent_alerts
+  where device_id=:'a2' and type='protection_off' \gset
+select t.act(:'B',true); set role authenticated;
+select public.report_filter_state(:'a2',gen_random_uuid(),6,now(),true,'active',false,'manual');
+reset role;
+select t.ok((select detail->>'restored'='true' and detail->>'recovery'='manual' and push_round=:tour
+  and last_occurred_at=:'dernier' and repeat_count=1 and severity='info'
+  from public.parent_alerts where id=:'alerte'),'E5 même alerte rétablie sans nouveau son ni nouvelle occurrence');
+select t.ok((select last_revoked_at is not null from public.filter_status where device_id=:'a2'),
+  'E3 le retrait VPN constaté est daté');
+select t.act(:'B',true); set role authenticated;
+select public.report_filter_state(:'a2',gen_random_uuid(),7,now(),true,'parent_pause',false,'unknown');
+reset role;
+update public.filter_state_events set received_at=clock_timestamp()-interval '100 seconds'
+  where device_id=:'a2' and duration_seconds is null;
+select app.alerts_scan_filter();
+select t.ok((select count(*)=1 from public.parent_alerts where device_id=:'a2' and type='protection_off')
+  and exists(select from public.filter_state_events where device_id=:'a2' and reason='parent_pause'),
+  'E5 une pause parentale reste dans l’historique sans alerte');
+select t.act(:'B',true); set role authenticated;
+select public.report_filter_state(:'a2',gen_random_uuid(),8,now(),true,'active',false,'automatic');
+select public.report_filter_state(:'a2',gen_random_uuid(),9,now(),false,'upstream_unreachable',false,'unknown');
+reset role;
+update public.filter_state_events set received_at=clock_timestamp()-interval '92 seconds'
+  where device_id=:'a2' and duration_seconds is null;
+select t.act(:'B',true); set role authenticated;
+select public.report_filter_state(:'a2',gen_random_uuid(),10,now(),true,'active',false,'automatic');
+reset role;
+select t.ok((select count(*)=1 and bool_and(detail->>'restored'='true' and severity='info')
+  from public.parent_alerts where device_id=:'a2' and detail->>'reason'='upstream_unreachable'),
+  'E5 retour après le seuil entre deux passages de la tâche');
+-- Le client 530 ne connaît que filter_status.
+select t.act(:'A',true); set role authenticated;
+insert into public.filter_status(family_id,child_id,device_id,vpn_active) values(:'f',:'c',:'a1',true);
+update public.filter_status set vpn_active=false where device_id=:'a1';
+reset role;
+update public.filter_state_events set received_at=clock_timestamp()-interval '100 seconds'
+  where device_id=:'a1' and duration_seconds is null;
+select app.alerts_scan_filter();
+select t.ok((select count(*)=1 and bool_and(detail->>'reason'='unspecified') from public.parent_alerts
+  where device_id=:'a1' and type='protection_off'),'E5 client 530, motif non précisé');
+update public.filter_state_events set received_at=now()-interval '31 days' where device_id=:'a1';
+update public.parent_alerts set occurred_at=now()-interval '31 days' where device_id=:'a1';
+select app.run_data_retention();
+select t.ok(not exists(select from public.filter_state_events where device_id=:'a1')
+  and not exists(select from public.parent_alerts where device_id=:'a1')
+  and exists(select from public.parent_alerts where device_id=:'a2'),
+  'E5 purge à 30 jours de l’historique et du détail copié dans les alertes');
+select t.act(:'P',false);
 delete from public.children where id=:'c';
 select t.ok(not exists(select from public.filter_state_events where family_id=:'f')
   and not exists(select from app.filter_position where device_id=:'a2'),'E2 effacement en cascade');

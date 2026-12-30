@@ -108,12 +108,13 @@ begin
     or (not p_vpn and p_reason = 'active') then
     raise invalid_parameter_value;
   end if;
-  insert into app.filter_position values (p_device,p_seq)
-    on conflict(device_id) do update set seq = excluded.seq
-    where app.filter_position.seq < excluded.seq;
-  if not found then return; end if;
-  if exists (select 1 from public.filter_state_events where device_id = p_device and event_id = p_event)
-    then return; end if;
+  -- Sérialiser avant de contrôler l'identifiant. Un doublon portant même
+  -- un numéro supérieur ne doit pas consommer le prochain numéro légitime.
+  insert into app.filter_position values (p_device,0) on conflict do nothing;
+  perform 1 from app.filter_position where device_id = p_device and seq < p_seq for update;
+  if not found or exists (select from public.filter_state_events
+    where device_id = p_device and event_id = p_event) then return; end if;
+  update app.filter_position set seq = p_seq where device_id = p_device;
 
   select * into previous from public.filter_status where device_id = p_device for update;
   bypass := case when p_reason in ('other_vpn','private_dns','upstream_unreachable','unstable_loop') then p_reason end;
@@ -139,10 +140,15 @@ grant execute on function public.report_filter_state(uuid,uuid,bigint,timestampt
 insert into app.retention_rules(name,relation,ts_expr,keep)
   values ('filter_state_events','public.filter_state_events','received_at',interval '30 days')
   on conflict(name) do update set keep = excluded.keep;
+-- Le détail de l'alerte est une copie de l'historique. Même échéance.
+insert into app.retention_rules(name,relation,ts_expr,keep,condition)
+  values ('filter_alerts','public.parent_alerts','occurred_at',interval '30 days',
+    $c$source_table = 'filter_state_events'$c$)
+  on conflict(name) do update set keep = excluded.keep, condition = excluded.condition;
 create or replace function app.export_filter_state_events(p_child uuid)
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select coalesce(jsonb_agg(to_jsonb(e) order by received_at),'[]'::jsonb)
-    from public.filter_state_events e where child_id = p_child;
+    from public.filter_state_events e where child_id = p_child and received_at >= now() - interval '30 days';
 $$;
 revoke execute on function app.export_filter_state_events(uuid) from public, anon;
 grant execute on function app.export_filter_state_events(uuid) to authenticated;
@@ -151,3 +157,102 @@ insert into app.rgpd_export_parts(key,fn,note) values
   on conflict(key) do update set fn = excluded.fn, note = excluded.note;
 select app.apply_mfa_policies();
 select app.apply_family_guards();
+
+-- E5. Adaptateur pour les téléphones 530 : le même épisode, sans inventer
+-- de motif ni déduire une révocation d'un ancien last_revoked_at.
+create or replace function app.alert_on_filter_status()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  d public.devices;
+  working boolean := new.vpn_active and new.bypass_reason is null;
+begin
+  if current_setting('app.reporting_filter', true) = 'on'
+    or app.is_parent_of(new.family_id)
+    or working = (old.vpn_active and old.bypass_reason is null) then return null; end if;
+  select * into d from public.devices where id = new.device_id and auth_user_id = auth.uid()
+    and revoked_at is null and child_id = new.child_id and family_id = new.family_id;
+  if not found then return null; end if;
+  if not working and not exists (select from public.filter_policy
+      where child_id = d.child_id and enabled) then return null; end if;
+  perform app.filter_transition(d,gen_random_uuid(),null,null,
+    case when working then 'active' else 'interrupted' end,'unspecified','unknown');
+  return null;
+end $$;
+revoke execute on function app.alert_on_filter_status() from public, anon, authenticated;
+create or replace trigger trg_alert_on_filter_status
+  after update of vpn_active,bypass_reason on public.filter_status
+  for each row execute function app.alert_on_filter_status();
+
+-- L'appelant verrouille la ligne de début. Pas de regroupement sur six
+-- heures : deux vraies coupures longues donnent deux alertes distinctes.
+create or replace function app.raise_filter_alert(e public.filter_state_events, seconds bigint)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if e.state <> 'interrupted' or e.alerted or seconds < 90
+    or not exists (select from public.devices where id = e.device_id and revoked_at is null)
+    or exists (select from public.filter_policy where child_id = e.child_id and not enabled)
+    then return false; end if;
+  return app.alert_raise(e.family_id,e.child_id,e.device_id,'protection_off','warning',
+    'filter_state_events',e.event_id,jsonb_build_object('protections',jsonb_build_array('filter_vpn'),
+      'reason',e.reason,'duration_seconds',seconds,'restored',false),
+    null,null,e.received_at) is not null;
+end $$;
+revoke execute on function app.raise_filter_alert(public.filter_state_events,bigint)
+  from public, anon, authenticated, service_role;
+
+create or replace function app.alerts_scan_filter()
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  e public.filter_state_events;
+  total integer := 0;
+begin
+  for e in select * from public.filter_state_events
+    where state = 'interrupted' and duration_seconds is null and not alerted
+      and received_at <= statement_timestamp() - interval '90 seconds'
+    for update skip locked
+  loop
+    begin
+      if app.raise_filter_alert(e,floor(extract(epoch from clock_timestamp() - e.received_at))::bigint) then
+        update public.filter_state_events set alerted = true
+          where device_id = e.device_id and event_id = e.event_id;
+        total := total + 1;
+      end if;
+    exception when others then
+      perform app.alert_log_error('alerts_scan_filter',sqlstate,sqlerrm);
+    end;
+  end loop;
+  return total;
+end $$;
+revoke execute on function app.alerts_scan_filter() from public, anon, authenticated, service_role;
+
+-- Retour entre l'échéance et le prochain passage de la tâche : appliquer
+-- le même seuil. Clore sur place sans toucher aux lectures ni relancer le push.
+create or replace function app.finish_filter_alert()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if not old.alerted then
+    new.alerted := app.raise_filter_alert(old,new.duration_seconds);
+  end if;
+  if new.alerted then
+    update public.parent_alerts set severity = 'info',
+      detail = detail || jsonb_build_object('restored',new.recovery is not null,
+        'paused',new.recovery is null,'recovery',new.recovery,
+        'reason',new.reason,'duration_seconds',new.duration_seconds)
+      where device_id = new.device_id and source_table = 'filter_state_events'
+        and source_id = new.event_id and type = 'protection_off';
+  end if;
+  return new;
+end $$;
+revoke execute on function app.finish_filter_alert() from public, anon, authenticated, service_role;
+create or replace trigger trg_finish_filter_alert
+  before update of duration_seconds on public.filter_state_events
+  for each row when (old.state = 'interrupted' and old.duration_seconds is null and new.duration_seconds is not null)
+  execute function app.finish_filter_alert();
+
+do $$ begin
+  if exists (select from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('alerts-filter','10 seconds','select app.alerts_scan_filter();');
+  else
+    raise notice 'Sans pg_cron, planifier select app.alerts_scan_filter() toutes les 10 secondes.';
+  end if;
+end $$;

@@ -49,7 +49,7 @@ part ; la console l'affiche en direct. La notification n'est qu'un signal.
 | `request` | `requests` créée par l'enfant (pas par un parent) | info | jamais | Demandes |
 | `message` | message de l'enfant à ses parents (`messages`, `sender = child`) — **jamais le texte** | info | même enfant, 5 min | Messages |
 | `low_battery` | `safety_alerts` | à regarder | même appareil, 60 min | Sécurité |
-| `protection_off` | autorisation retirée (`device_status.perm_*`, sur la **transition**, hors 30 premières minutes après l'appairage), filtre coupé (`filter_status.vpn_active` vrai → faux : coupure, autre VPN, filtrage suspendu par un « DNS privé » strict) ou **contourné** (tunnel actif mais `bypass_reason` renseigné, LOT 13b ; un battement qui répète cet état ne crée rien), filtrage demandé seulement (pas en pause), analyse de bien-être coupée (`safety_status`, hors pause de confidentialité) — **seul l'appareil fait foi** (une écriture d'un parent ne crée rien ; il ne peut d'ailleurs que demander la réactivation du filtre, `0037`) | à regarder | même appareil et mêmes protections, 6 h | Vue d'ensemble |
+| `protection_off` | autorisation retirée (`device_status.perm_*`, sur la **transition**, hors 30 premières minutes après l'appairage), filtre coupé (`filter_status.vpn_active` vrai → faux : coupure, autre VPN, filtrage suspendu par un « DNS privé » strict) ou **contourné** (tunnel actif mais `bypass_reason` renseigné, LOT 13b ; un battement qui répète cet état ne crée rien), filtrage demandé seulement (pas en pause), analyse de bien-être coupée (`safety_status`, hors pause de confidentialité) — **seul l'appareil fait foi** (une écriture d'un parent ne crée rien ; il ne peut d'ailleurs que demander la réactivation du filtre, `0037`) | à regarder | filtre après 90 s, une fois par épisode (0118). Autres protections identiques sur le même appareil, 6 h | Vue d'ensemble |
 | `wellbeing` | `safety_signals` — **catégorie et gravité seulement**, préado / ado seulement, analyse activée, hors pause de confidentialité, appareil non retiré | selon la gravité | même enfant, même catégorie **et même gravité**, 30 min (une montée de gravité notifie) | Sécurité ado |
 | `new_app` | `app_inventory`, **après la liste de départ**, hors applications système | info | même appareil, 10 min (noms regroupés) | Applications |
 | `device_silent` | tâche planifiée : aucun relevé depuis 24 h (`app.push_config.silent_after_hours`) | à regarder | une alerte par épisode de silence | Famille |
@@ -453,6 +453,12 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
    De même, si `0037` (LOT 13b, état « contourné » du filtre) a été appliquée **après**
    `0041`, **rejouer `0041`** (idempotente) : sans cela, l'alerte « filtre contourné »
    ne se déclenche pas (le déclencheur ne surveille alors que `vpn_active`).
+   **Après tout rejeu de 0041, rejouer 0118 en dernier** si le lot E-a est installé.
+   Vérifier que `pg_cron` est actif et que la tâche `alerts-filter` appelle
+   `select app.alerts_scan_filter();` toutes les 10 secondes. Sans cette extension,
+   programmer le même appel sur le serveur. Le délai de 90 secondes commence à
+   la réception de la coupure. Un retour ultérieur met à jour la même alerte,
+   sans nouvel envoi. Le SOS et les autres protections gardent leurs propres règles.
 3. **Clés VAPID** (une seule fois) : `node supabase/functions/push-send/gen-vapid.mjs`.
    La clé **privée** ne va que dans le secret de la fonction — jamais dans le dépôt, un
    ticket ou une conversation. Ne **pas** relancer le script pour « retrouver » la clé

@@ -32,7 +32,7 @@ export class Base {
     const tables = {
       usage_daily: "greatest(created_at, updated_at)", app_inventory: "greatest(first_seen_at, updated_at)",
       device_status: "created_at", comm_events: "created_at", location_fixes: "created_at", geofence_events: "created_at",
-      domain_events: "created_at", safety_signals: "created_at",
+      domain_events: "created_at", filter_state_events: "received_at", safety_signals: "created_at",
       ...(etats ? { safety_status: "updated_at", filter_status: "updated_at" } : {}),
     };
     const resultat = {};

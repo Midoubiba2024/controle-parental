@@ -99,6 +99,9 @@ export default {
     "S28.3": "L'amont revient : le filtrage repart tout seul, sans geste ni redémarrage",
     "S28.4": "Erreurs de lecture du tunnel : la boucle continue, le filtre sert toujours, sans redémarrage",
     "S28.5": "Boucle de lecture figée : la veille la relance toute seule, sur le même tunnel, sans redémarrage",
+    "S28.7": "Coupure DNS de moins de 90 secondes : historique seul, aucune alerte",
+    "S28.8": "Coupure DNS prolongée : une seule alerte avec le motif et la durée",
+    "S28.9": "Reprise automatique : même alerte rétablie, sans nouveau son",
     "S28.6": "Règle ajoutée hors ligne : délai entre le retour du réseau et le premier blocage, Internet et bouton 112 utilisables",
   },
 
@@ -285,6 +288,49 @@ export default {
           await ouvrirComposeur(tel, bouton, "retour-112", "Après la reconnexion, le 112 est prérempli sans appel.");
         },
       }));
+      // Observer les deux épisodes du téléphone, jamais une autre protection
+      // ou un ancien essai. Le robot ne déclenche pas la tâche serveur.
+      const episodes = async (depuis) => base.lignes(
+        `select e.event_id, e.duration_seconds, e.recovery, a.id, a.push_round, a.detail,
+                a.repeat_count, a.last_occurred_at, a.created_at >= e.received_at + interval '90 seconds' as a_temps
+           from public.filter_state_events e left join public.parent_alerts a
+             on a.source_table='filter_state_events' and a.source_id=e.event_id and a.device_id=e.device_id
+          where e.device_id='${cible.appareilId}' and e.state='interrupted' and e.reason='upstream_unreachable'
+            and e.received_at >= '${depuis}'`);
+      await verifierS28("S28.7", async () => {
+        const lignes = await episodes(t0);
+        const court = lignes[0];
+        exiger(lignes.length === 1 && court.duration_seconds != null && court.duration_seconds < 90 &&
+          court.recovery === "automatic" && !court.id, "La brève suspension de S28.2–3 doit rester dans l’historique seul.");
+        return `Retour automatique après ${court.duration_seconds} s, aucune alerte.`;
+      });
+      const debut = await base.maintenant();
+      let alerte;
+      await verifierS28("S28.8", async () => {
+        exiger(/^OK amont muet/.test(await ordre("amont-muet")), "Le service DNS doit être muet.");
+        await tel.resoudreCommeAppli(`essai-${Date.now()}.example.com`).catch(() => null);
+        await jusqua(async () => (await episodes(debut)).length,
+          { delai: 180_000, pas: 3_000, quoi: "la seconde suspension du filtre" });
+        alerte = await jusqua(async () => {
+          const [e] = await episodes(debut);
+          return e?.id && e;
+        }, { delai: 130_000, pas: 3_000, quoi: "l’alerte différée du serveur" });
+        exiger(alerte.a_temps && alerte.repeat_count === 1 && alerte.detail.duration_seconds >= 90 &&
+          alerte.detail.reason === "upstream_unreachable" && alerte.detail.restored === false,
+          "Délai, nombre ou raison de l’alerte incorrect.");
+        return `Une alerte après ${alerte.detail.duration_seconds} s, service DNS sans réponse.`;
+      });
+      await verifierS28("S28.9", async () => {
+        await ordre("amont-normal");
+        await jusqua(async () => (await episodes(debut))[0]?.detail?.restored,
+          { delai: 180_000, pas: 3_000, quoi: "la protection rétablie dans la même alerte" });
+        const lignes = await episodes(debut);
+        const fin = lignes[0];
+        exiger(lignes.length === 1 && fin.id === alerte?.id && fin.push_round === alerte.push_round &&
+          fin.last_occurred_at === alerte.last_occurred_at && fin.repeat_count === 1 && fin.recovery === "automatic" &&
+          fin.duration_seconds === fin.detail.duration_seconds && await tel.tunnelVpn(), "Retour ou notification supplémentaire inattendus.");
+        return "Même alerte rétablie, sans nouvelle notification.";
+      });
     } finally {
       await ordre("remise-a-zero").catch(() => null);
       await sauverJournal("complet").catch(() => null);
