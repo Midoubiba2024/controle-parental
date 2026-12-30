@@ -54,7 +54,6 @@ import fr.controleparental.child.filter.FilterConfig
 import fr.controleparental.child.filter.FilterDisclosure
 import fr.controleparental.child.filter.FilterNotifications
 import fr.controleparental.child.filter.FilterPolicyData
-import fr.controleparental.child.filter.FilterQueue
 import fr.controleparental.child.filter.FilterReason
 import fr.controleparental.child.filter.FilterRuntime
 import fr.controleparental.child.filter.FilterState
@@ -75,14 +74,14 @@ import kotlinx.coroutines.launch
 fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: Int, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cache = remember { FilterCache(context) }
+    val cache = remember { runCatching { FilterCache(context) }.getOrNull() }
     val client = remember { FilterClient(store) }
 
-    var config by remember { mutableStateOf<FilterConfig?>(client.fromCache(cache)) }
+    var config by remember { mutableStateOf<FilterConfig?>(runCatching { cache?.let { client.fromCache(it) } }.getOrNull()) }
     var running by remember { mutableStateOf(LocalDnsVpnService.isRunning) }
     val liveBypass by FilterRuntime.bypass.collectAsState()
     var probedBypass by remember { mutableStateOf(runCatching { PrivateDnsProbe.detect(context) }.getOrNull()) }
-    var suspended by remember { mutableStateOf(runCatching { cache.suspendedPrivateDns }.getOrDefault(false)) }
+    var suspended by remember { mutableStateOf(runCatching { cache?.suspendedPrivateDns == true }.getOrDefault(false)) }
     var reason by remember { mutableStateOf<FilterReason?>(null) }
     var otherVpn by remember { mutableStateOf(false) }
     // LOT 23 : filtrage suspendu faute d'amont (le service réessaie seul).
@@ -94,16 +93,16 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
 
     // L'état affiché suit l'état RÉEL du tunnel (relu toutes les 2 s tant que l'écran est ouvert).
     LaunchedEffect(Unit) {
-        FilterRuntime.attach(deviceId, cache)
+        runCatching { cache?.let { FilterRuntime.attach(deviceId, it) } }
         // L'enfant voit maintenant la liste : la notification « sites bloqués » est lue.
         FilterRuntime.markBlocksSeen()
         FilterNotifications.clearBlocked(context)
         while (true) {
-            reason = FilterQueue(cache.reports, deviceId).reason
+            reason = runCatching { cache?.loadReports(deviceId)?.reason }.getOrNull()
             running = LocalDnsVpnService.isRunning
             suspendedUpstream = LocalDnsVpnService.suspendedForUpstream
             probedBypass = runCatching { PrivateDnsProbe.detect(context) }.getOrNull()
-            suspended = runCatching { cache.suspendedPrivateDns }.getOrDefault(false)
+            suspended = runCatching { cache?.suspendedPrivateDns == true }.getOrDefault(false)
             desired = runCatching { store.filterDesired }.getOrDefault(false)
             // Un autre VPN n'est cherché que si le filtrage est voulu (sinon rien à dire).
             // LOT 23 : « notre » VPN peut exister sans « tourner » (boucle en cours de
@@ -114,7 +113,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     }
     // Réglages et état des demandes : relus auprès du serveur à l'ouverture.
     LaunchedEffect(Unit) {
-        runCatching { client.syncAndCache(cache) }.getOrNull()?.let { config = it }
+        runCatching { cache?.let { client.syncAndCache(it) } }.getOrNull()?.let { config = it }
         runCatching { client.browseRequestStatuses() }.getOrNull()?.let { statuses = it }
     }
 
@@ -205,7 +204,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                     }) { Text(stringResource(R.string.filter_bypassed_open_settings)) }
                 }
                 if (state == FilterState.OFF || state == FilterState.OTHER_VPN) {
-                    val wasRevoked = runCatching { cache.revoked }.getOrDefault(false)
+                    val wasRevoked = runCatching { cache?.revoked == true }.getOrDefault(false)
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { enableFilter() }) {
                         Text(stringResource(if (wasRevoked || state == FilterState.OTHER_VPN) R.string.filter_reactivate_action else R.string.permission_filter_action))
@@ -316,7 +315,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                                             // Le parent vient de désactiver les demandes : on relit ses
                                             // réglages, la carte dit alors que les demandes sont désactivées.
                                             BrowseRequestPolicy.Result.FORBIDDEN ->
-                                                runCatching { client.syncAndCache(cache) }.getOrNull()?.let { config = it }
+                                                runCatching { cache?.let { client.syncAndCache(it) } }.getOrNull()?.let { config = it }
                                             else -> requestError = res
                                         }
                                     }

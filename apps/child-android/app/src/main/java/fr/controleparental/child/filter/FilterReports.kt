@@ -10,10 +10,9 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,15 +41,39 @@ internal enum class FilterReason(val wire: String, val label: Int) {
 }
 
 /** Numéro indépendant de l'heure murale. Un échec garde le même identifiant au prochain essai. */
-internal class FilterQueue(json: String?, val device: String) {
-    private val saved = json?.let { JSONObject(it) }?.takeIf { it.optString("device") == device }
-        ?: JSONObject().put("device", device).put("pending", JSONArray())
+internal class FilterQueue(json: String?, val device: String, sequenceFloor: Long = 0) {
+    // Une ligne abîmée ne doit pas faire échouer toutes les lectures suivantes.
+    // Le compteur indépendant est conservé même si tout le JSON est illisible.
+    private val saved = runCatching {
+        val data = JSONObject(requireNotNull(json))
+        require(data.getString("device") == device)
+        val rows = data.getJSONArray("pending")
+        val seq = data.getLong("seq")
+        require(seq >= sequenceFloor && seq < Long.MAX_VALUE)
+        var previous = 0L
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            require(row.getString("p_device") == device)
+            val n = row.getLong("p_seq")
+            require(n > previous && n <= seq)
+            previous = n
+            UUID.fromString(row.getString("p_event"))
+            Instant.parse(row.getString("p_observed"))
+            row.getString("p_reason")
+            row.getBoolean("p_blocked")
+            row.getBoolean("p_vpn")
+        }
+        data
+    }.getOrNull() ?: JSONObject().put("device", device).put("pending", JSONArray()).put("seq", sequenceFloor)
+    val sequence: Long get() = saved.getLong("seq")
     val pending: JSONArray get() = saved.getJSONArray("pending")
     val reason get() = FilterReason.entries.find { it.wire == saved.optString("reason") }
     override fun toString() = saved.toString()
 
+    init { trim() }
+
     fun add(reason: FilterReason, vpn: Boolean, blocked: Boolean, recovery: String, at: Instant) {
-        val n = saved.optLong("seq") + 1
+        val n = sequence + 1
         // Ne pas faire remonter un historique périmé après une longue période hors ligne.
         // On garde le compteur même quand il ne reste plus rien à transmettre.
         val cutoff = at.minusSeconds(30L * 24 * 3600)
@@ -65,17 +88,38 @@ internal class FilterQueue(json: String?, val device: String) {
         pending.put(JSONObject().put("p_device", device).put("p_event", UUID.randomUUID().toString())
             .put("p_seq", n).put("p_observed", at.toString()).put("p_vpn", vpn)
             .put("p_reason", reason.wire).put("p_blocked", blocked).put("p_recovery", recovery))
+        trim()
+    }
+
+    private fun trim() {
+        while (pending.length() > CAPACITY) {
+            // Retirer le plus ancien épisode complet avec son retour. Si la panne
+            // dure encore, garder son début et la dernière observation.
+            val end = (0 until pending.length()).firstOrNull {
+                pending.getJSONObject(it).getString("p_reason") == FilterReason.ACTIVE.wire
+            }
+            if (end == null || end == pending.length() - 1) pending.remove(1)
+            else repeat(end + 1) { pending.remove(0) }
+        }
     }
 
     companion object {
+        const val CAPACITY = 200
+
         fun allowed(device: String?, current: String?, visible: Boolean) =
             visible && device != null && device == current
 
+        // true = retirer la tête (acceptée ou définitivement refusée). Un 403
+        // déclenche déjà la vérification de l’appairage dans SupabaseClient.
+        // Ne pas insister sur une écriture interdite ni tenter le repli 530.
+        fun rejected(code: String): Boolean =
+            code.substringBefore(':') in setOf("http_400", "http_403", "22023", "42501")
+
         suspend fun deliver(rpc: suspend () -> String?, legacy: suspend () -> Boolean): Boolean =
-            when (rpc()) {
+            when (val error = rpc()) {
                 null -> true
                 "http_404:PGRST202", "http_404" -> legacy()
-                else -> false // réseau incertain : rejouer la même RPC, jamais une seconde écriture
+                else -> rejected(error) // réseau, 401, 408, 429 et 5xx restent en attente
             }
     }
 }
@@ -84,10 +128,31 @@ internal class FilterQueue(json: String?, val device: String) {
  * La persistance chiffrée ne doit pas attendre une réponse réseau. */
 internal object FilterReports {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val observations = Channel<suspend () -> Unit>(Channel.UNLIMITED)
-    private val sending = Mutex()
+    // Borner aussi l’attente avant écriture. Pour le réseau, un seul réveil
+    // suffit : chaque passage vide toute la file persistée de cet appairage.
+    private val observations = Channel<suspend () -> Unit>(FilterQueue.CAPACITY, BufferOverflow.DROP_OLDEST)
+    private val sends = Channel<suspend () -> Unit>(Channel.CONFLATED)
 
-    init { scope.launch { for (save in observations) runCatching { save() } } }
+    init {
+        scope.launch { for (save in observations) runCatching { save() } }
+        scope.launch { for (send in sends) runCatching { send() } }
+    }
+
+    internal suspend fun drain(cache: FilterCache, device: String, allowed: () -> Boolean,
+                               send: suspend (JSONObject) -> Boolean) {
+        while (allowed()) {
+            val row = cache.loadReports(device).pending.optJSONObject(0) ?: break
+            if (!send(row)) break
+            Unenrollment.ifStillEnrolled(device) {
+                val q = cache.loadReports(device)
+                // Une purge de capacité a pu enlever la tête pendant l’envoi.
+                if (q.pending.optJSONObject(0)?.getString("p_event") != row.getString("p_event"))
+                    return@ifStillEnrolled
+                q.pending.remove(0)
+                cache.saveReports(q)
+            }
+        }
+    }
 
     fun observe(context: Context, device: String?, state: FilterState,
                 reason: FilterReason = FilterReason.of(state), recovery: String = "unknown"): Boolean {
@@ -101,28 +166,14 @@ internal object FilterReports {
             val cache = FilterCache(app)
             val added = Unenrollment.ifStillEnrolled(device) {
                 if (!allowed()) return@ifStillEnrolled false
-                val q = FilterQueue(cache.reports, device)
+                val q = cache.loadReports(device)
                 q.add(reason, state.tunnelUp, blocked, recovery, at)
-                cache.reports = q.toString()
+                cache.saveReports(q)
                 true
             }
-            if (added == true) scope.launch {
-                runCatching {
-                    sending.withLock {
-                        val client = FilterClient(SupervisionStore(app))
-                        while (allowed()) {
-                            val row = FilterQueue(cache.reports, device).pending.optJSONObject(0) ?: break
-                            if (!client.sendStatus(row, ::allowed)) break
-                            Unenrollment.ifStillEnrolled(device) {
-                                val q = FilterQueue(cache.reports, device)
-                                if (q.pending.optJSONObject(0)?.getString("p_event") != row.getString("p_event"))
-                                    return@ifStillEnrolled
-                                q.pending.remove(0)
-                                cache.reports = q.toString()
-                            }
-                        }
-                    }
-                }
+            if (added == true) sends.trySend {
+                val client = FilterClient(SupervisionStore(app))
+                drain(cache, device, ::allowed) { client.sendStatus(it, ::allowed) }
             }
         }.isSuccess
     }

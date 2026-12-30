@@ -52,6 +52,75 @@ class FilterReportsTest {
         assertNull(cache.reports)
     }
 
+    @Test fun unRefusDefinitifNeBloquePasLaReprise() = runBlocking {
+        CoffreDEssai.installer()
+        val contexte = ApplicationProvider.getApplicationContext<Context>()
+        val store = SupervisionStore(contexte)
+        store.completeEnrollment(SupervisionStore.Enrollment(
+            deviceId = "A", familyId = "DURAND", childId = "Léa", mode = "standard",
+            accessToken = "essai", refreshToken = "essai",
+        ))
+        val cache = FilterCache(contexte)
+        val q = FilterQueue(null, "A")
+        q.add(FilterReason.LOOP, false, false, "unknown", Instant.now())
+        q.add(FilterReason.ACTIVE, true, false, "automatic", Instant.now())
+        cache.saveReports(q)
+        val envoyes = mutableListOf<String>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            check(req.url.encodedPath.endsWith("/rpc/report_filter_state"))
+            val body = org.json.JSONObject(Buffer().also { req.body!!.writeTo(it) }.readUtf8())
+            envoyes += body.getString("p_reason")
+            val refus = envoyes.size == 1
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(if (refus) 400 else 204)
+                .message("essai").body((if (refus) """{"code":"22023"}""" else "").toResponseBody()).build()
+        }.build()
+        val client = FilterClient(store, SupabaseClient(store, http))
+        FilterReports.drain(cache, "A", { envoyes.size < 3 }) { client.sendStatus(it) { true } }
+        assertEquals(listOf("unstable_loop", "active"), envoyes)
+        assertEquals(0, cache.loadReports("A").pending.length())
+        for (code in listOf("http_0", "http_408", "http_429", "http_503", "http_401", "auth_http_400"))
+            assertFalse(code, FilterQueue.deliver({ code }, { error("pas de repli") }))
+        for (code in listOf("http_400", "22023", "http_403:42501", "42501"))
+            assertTrue(code, FilterQueue.deliver({ code }, { error("pas de repli") }))
+    }
+
+    @Test fun longueInstabiliteGardeLesEpisodesRecentsEtLeDernierEtat() {
+        val q = FilterQueue(null, "A")
+        repeat(501) { i ->
+            val actif = i % 2 == 1
+            q.add(if (actif) FilterReason.ACTIVE else FilterReason.LOOP, actif, false, "unknown", Instant.EPOCH.plusSeconds(i.toLong()))
+            assertTrue(q.pending.length() <= 200)
+        }
+        val rows = FilterQueue(q.toString(), "A").pending
+        assertEquals(199, rows.length())
+        for (i in 0 until rows.length()) {
+            assertEquals(303L + i, rows.getJSONObject(i).getLong("p_seq"))
+            assertEquals(i % 2 == 1, rows.getJSONObject(i).getBoolean("p_vpn"))
+        }
+        q.add(FilterReason.ACTIVE, true, false, "automatic", Instant.EPOCH.plusSeconds(501))
+        assertEquals(502L, q.pending.getJSONObject(199).getLong("p_seq"))
+    }
+
+    @Test fun compteurIndependantDuJsonDeLaFile() {
+        CoffreDEssai.installer()
+        val cache = FilterCache(ApplicationProvider.getApplicationContext<Context>())
+        val q = FilterQueue(null, "A")
+        q.add(FilterReason.REVOKED, false, false, "unknown", Instant.now())
+        cache.saveReports(q)
+        val champ = FilterCache::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val prefs = champ.get(cache) as android.content.SharedPreferences
+        for (texte in listOf("{", """{"device":"A","pending":[{}],"seq":1}""")) {
+            prefs.edit().putString("filter_reports", texte).commit()
+            val relu = cache.loadReports("A")
+            assertEquals(0, relu.pending.length())
+            assertNull(relu.reason)
+            relu.add(FilterReason.ACTIVE, true, false, "unknown", Instant.now())
+            assertEquals(2L, relu.pending.getJSONObject(0).getLong("p_seq"))
+        }
+        assertEquals(0L, cache.loadReports("B").sequence)
+    }
+
     @Test fun ancienServeurConserveChaqueEtatEtSeulOnRevokeDateLeRetrait() = runBlocking {
         CoffreDEssai.installer()
         val store = SupervisionStore(ApplicationProvider.getApplicationContext<Context>())

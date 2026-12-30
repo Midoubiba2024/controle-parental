@@ -69,9 +69,20 @@ class FilterCache(context: Context) {
         set(v) { prefs.edit().putBoolean(KEY_REVOKED, v).apply() }
 
     /** File des constats du filtre, effacée avec le reste à la fin de l’appairage. */
-    internal var reports: String?
+    internal val reports: String?
         get() = prefs.getString("filter_reports", null)
-        set(value) { prefs.edit().putString("filter_reports", value).commit() }
+
+    // Même transaction chiffrée, deux clés distinctes. Ne jamais envoyer une
+    // séquence qui n'a pas été réservée durablement pour cet appairage.
+    internal fun saveReports(queue: FilterQueue) {
+        check(prefs.edit().putLong("filter_seq_" + queue.device, queue.sequence)
+            .putString("filter_reports", queue.toString()).commit())
+    }
+
+    internal fun loadReports(device: String): FilterQueue {
+        val floor = prefs.getLong("filter_seq_" + device, 0)
+        return FilterQueue(reports, device, floor)
+    }
 
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
     fun clear() { prefs.edit().clear().commit() }

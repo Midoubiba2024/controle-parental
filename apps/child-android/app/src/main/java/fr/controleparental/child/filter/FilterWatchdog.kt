@@ -48,7 +48,7 @@ object FilterWatchdog {
         if (!Config.featureNetworkFilter || LocalDnsVpnService.isActive) return
         runCatching {
             val store = SupervisionStore(context)
-            if (store.filterDesired && FilterQueue(FilterCache(context).reports, device).reason == FilterReason.ACTIVE) {
+            if (store.filterDesired && FilterCache(context).loadReports(device).reason == FilterReason.ACTIVE) {
                 FilterReports.observe(context, device, FilterState.OFF,
                     if (update) FilterReason.UPDATE else FilterReason.RESTART)
             }

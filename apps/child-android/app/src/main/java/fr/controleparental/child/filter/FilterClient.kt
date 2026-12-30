@@ -100,9 +100,11 @@ class FilterClient(
         // Serveur pas encore migré (colonnes 0037 inconnues → 400) : l'état
         // actif/coupé doit quand même remonter.
         if ((res as? SupabaseClient.Result.Error)?.code == "http_400") {
-            return client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id") is SupabaseClient.Result.Ok
+            val fallback = client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id")
+            return fallback is SupabaseClient.Result.Ok ||
+                (fallback is SupabaseClient.Result.Error && FilterQueue.rejected(fallback.code))
         }
-        return false
+        return res is SupabaseClient.Result.Error && FilterQueue.rejected(res.code)
     }
 
     /**
