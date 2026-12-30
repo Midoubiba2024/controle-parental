@@ -133,4 +133,21 @@ class NetworkRecoveryTest {
         assertEquals(listOf(Read.FILTER), r.take(12_000))
         assertFalse(r.isRetry(Read.FILTER))
     }
+
+    @Test fun cycleDesMessagesImmediatMemeSiLesCommandesViennentDEtreLues() {
+        val r = NetworkRecovery()
+        r.available(0)
+        val reads = r.take(0)
+        assertFalse(r.takeCycle())
+        reads.forEach { r.finished(it, true, 100) }
+        assertTrue(r.takeReport())
+        assertTrue(r.takeCycle())
+        assertTrue(r.commandsCovered(101))
+        assertFalse(r.takeCycle())
+        // Même si le filtre mobilise les dix secondes, les commandes
+        // restent couvertes jusqu'à l'échéance normale de quinze secondes.
+        assertTrue(r.commandsCovered(5_100))
+        assertTrue(r.commandsCovered(10_000))
+        assertFalse(r.commandsCovered(15_100))
+    }
 }

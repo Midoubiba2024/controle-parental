@@ -345,7 +345,6 @@ class SupervisionService : Service() {
         val now = SystemClock.elapsedRealtime()
         for (read in recovery.take(now)) {
             if (read == NetworkRecovery.Read.COMMANDS) {
-                lastCommandsAt = now
                 lastFastPullAt = now
             }
             scope.launch {
@@ -395,7 +394,10 @@ class SupervisionService : Service() {
             resumeNetwork()
             if (recovery.takeReport()) requestReport(applicationContext, ReportTrigger.Reason.NETWORK_BACK)
             val plan = NetworkCadence.plan(tick, SLOW_EVERY, netJob?.isActive == true, locationJob?.isActive == true)
-            if ((!recovery.busy() && plan.launchNetwork) || (wakePending.get() && netJob?.isActive != true)) netJob = scope.launch { networkCycle() }
+            val afterRecovery = netJob?.isActive != true && recovery.takeCycle()
+            if (afterRecovery || (!recovery.busy() && plan.launchNetwork) || (wakePending.get() && netJob?.isActive != true)) {
+                netJob = scope.launch { networkCycle(afterRecovery) }
+            }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences.
             if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
@@ -528,7 +530,7 @@ class SupervisionService : Service() {
 
     // Cadences du réseau (horloge monotone ; null = jamais fait → tout de suite).
     private var lastFullSyncAt: Long? = null
-    @Volatile private var lastCommandsAt: Long? = null
+    private var lastCommandsAt: Long? = null
     private val syncMutex = Mutex()
     private val policyCache by lazy { PolicyCache(this) }
 
@@ -541,7 +543,7 @@ class SupervisionService : Service() {
      *   * ~5 min : synchro COMPLÈTE (inventaire, suspensions du mode Renforcé) et
      *     réglages de localisation.
      */
-    private suspend fun networkCycle() {
+    private suspend fun networkCycle(afterRecovery: Boolean) {
         val now = SystemClock.elapsedRealtime()
         val wakeRequested = wakePending.getAndSet(false)
         runWithWakeLockRelease(wakeRequested) {
@@ -552,7 +554,7 @@ class SupervisionService : Service() {
                 runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
                 runCatching { ackLocationCadence() }
             }
-            if (due.commands || wakeRequested) {
+            if (due.commands || wakeRequested || afterRecovery) {
                 lastCommandsAt = now
                 // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
                 // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
@@ -563,7 +565,9 @@ class SupervisionService : Service() {
                 // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
                 scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
                 scope.launch { runCatching { CallConsentSync.tick(this@SupervisionService) } }  // accord sur les appels (LOT 38)
-                runCatching { executor.processPending() }
+                if (wakeRequested || !afterRecovery || !recovery.commandsCovered(now)) {
+                    runCatching { executor.processPending() }
+                }
                 // Lot B7 : appliquer les réponses aux demandes et les règles AVANT d'afficher
                 // le message du parent (supprime le décalage de 12 s entre la réponse et son effet).
                 val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)

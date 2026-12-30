@@ -14,6 +14,8 @@ class NetworkRecovery {
     private val lastSuccess = mutableMapOf<Read, Long>()
     private val signalledWhileRunning = mutableSetOf<Read>()
     private var reportPending = false
+    private var cyclePending = false
+    private var commandsFinishedAt: Long? = null
 
     fun available(now: Long) = signal(now, null)
 
@@ -29,6 +31,7 @@ class NetworkRecovery {
                 signalledWhileRunning.add(read)
             } else if (read !in pending) {
                 reportPending = true
+                cyclePending = true
                 pending[read] = now
                 retried.remove(read)
             }
@@ -51,6 +54,7 @@ class NetworkRecovery {
     @Synchronized
     fun finished(read: Read, success: Boolean, now: Long) {
         if (!running.remove(read)) return
+        if (read == Read.COMMANDS) commandsFinishedAt = now
         if (success) {
             signalledWhileRunning.remove(read)
             lastSuccess[read] = now
@@ -64,6 +68,20 @@ class NetworkRecovery {
 
     @Synchronized
     fun busy(): Boolean = pending.isNotEmpty() || running.isNotEmpty()
+
+    /** Le cycle qui lit notamment les messages doit partir même entre deux échéances.
+     * Ne le consommer que lorsque le cycle précédent a libéré sa place. */
+    @Synchronized
+    fun takeCycle(): Boolean {
+        if (!cyclePending || busy()) return false
+        cyclePending = false
+        return true
+    }
+
+    @Synchronized
+    fun commandsCovered(now: Long): Boolean =
+        Read.COMMANDS in running || Read.COMMANDS in pending ||
+            commandsFinishedAt?.let { now - it < NetworkCadence.COMMANDS_MS } == true
 
     /** Une seule demande de relevé, une fois les lectures prioritaires terminées. */
     @Synchronized
