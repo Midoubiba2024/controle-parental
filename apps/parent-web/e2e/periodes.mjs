@@ -26,6 +26,37 @@ async function verifierRangee(page, selector) {
 }
 
 try {
+  for (const [anciennete, periode] of [[1, "Hier"], [45, "Tout"], [null, null]]) {
+    const s = creerServeur((tables) => {
+      const now = new Date();
+      const modele = tables.requests[2];
+      const alerte = tables.parent_alerts[0];
+      tables.parent_alerts = [{ ...alerte, source_table: "requests", source_id: modele.id }];
+      tables.requests = Array.from({ length: 100 }, (_, i) => ({
+        ...modele, id: `autre-${i}`, decided_at: now.toISOString(), created_at: now.toISOString(),
+      }));
+      if (anciennete) {
+        const jour = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(now);
+        const date = new Date(Date.parse(jour + "T12:00:00Z") - anciennete * 86400000).toISOString();
+        tables.requests.push({ ...modele, created_at: date, decided_at: date, parent_note: "Séance de dessin" });
+      }
+    });
+    const { page, fermer } = await app.ouvrir(s, "alerts");
+    await page.locator(".alert-item .alert-text").click();
+    if (periode) {
+      const cible = page.locator(".request-history .step-source");
+      await cible.waitFor();
+      assert.match(await cible.innerText(), /Séance de dessin/);
+      assert.equal(await page.locator(".request-history [aria-pressed=true]").innerText(), periode);
+      await page.locator(".request-history .screen-periods button").first().click();
+      assert.equal(await cible.count(), 0);
+    } else {
+      await page.getByText("La demande de cette alerte n’est plus disponible.").waitFor();
+    }
+    assert.ok(s.recues("GET requests").some((r) => r.params.get("id") === "eq.req-3"));
+    await fermer();
+    console.log("✓ Demande au-delà des 100 dernières depuis une alerte", periode ?? "introuvable");
+  }
   for (const enrichi of [true, false]) {
     const s = creerServeur((tables) => {
       const appel = tables.comm_events[0];

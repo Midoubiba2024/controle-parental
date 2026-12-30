@@ -1157,6 +1157,8 @@ const fr = {
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision sur cette période.",
+      sourceMissing: "La demande de cette alerte n’est plus disponible.",
+      recentPlusSource: "L’historique inclut les 100 dernières demandes et celle de l’alerte.",
       recentOnly: "L’historique porte sur les 100 dernières demandes.",
       summary: "Aujourd’hui en famille",
       global: "Bonus sur toutes les limites · {minutes} min",
