@@ -213,7 +213,7 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
         <span className="muted small">{t("views.rules.timeLimits.today")}</span>
         <span className="time-today-value">{usage}</span>
         <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
-          color={effLimit != null && usageTodayTotal / 60000 > effLimit ? "var(--c-danger)" : "var(--c-accent)"} />
+          color={today.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />
       </div>
       {bonusToday > 0 && (
         <div className="bonus-today-bar" data-testid="time-bonus-today">
@@ -224,6 +224,7 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
           </span>
         </div>
       )}
+      {today.targeted.map(({ pkg, text }) => <p key={pkg} className="muted small">{text}</p>)}
       {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>

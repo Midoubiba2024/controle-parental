@@ -95,7 +95,8 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
             {daily && <div className="daily-meter">
               {daily.limit == null ? t("views.rules.timeLimits.noLimit")
                 : <Meter value={daily.counted / 60000} max={daily.limit}
-                    color={daily.counted > daily.limit * 60000 ? "var(--c-danger)" : "var(--c-accent)"} />}
+                    color={daily.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />}
+              {daily.targeted.map(({ pkg, text }) => <span key={pkg}>{text}</span>)}
               {daily.exempt > 0 && <span>{t("views.overview.tiles.exempt", { duration: fmtDuration(daily.exempt) })}</span>}
             </div>}
             {diffMs != null && (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { byApp, type ObservationData } from "./observation";
-import { dayKey, fmtDuration } from "./format";
+import { appLabelOf, dayKey, fmtDuration } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
 import { PAUSE_RESULT_CODES } from "./commands";
 import { noteSend } from "./sendSignal";
@@ -297,15 +297,34 @@ export function useDailyLimits(childId: string, day: string) {
 
 /** Même approximation des exemptions fixes que le téléphone, sans ses composants résolus dynamiquement. */
 export function dailyUsage(obs: ObservationData, rules: DailyRules) {
-  let counted = 0, exempt = 0;
-  for (const a of byApp(obs.usage, obs.anchorDay, obs.anchorDay)) {
-    if (isNotCountedToday(a.packageName, a.category ?? null, rules.appRules)) exempt += a.ms;
-    else counted += a.ms;
-  }
+  const apps = byApp(obs.usage, obs.anchorDay, obs.anchorDay);
   const limit = effectiveDailyLimit(rules.policy, rules.limits, rules.grantsToday);
+  const bonuses = new Map<string, number>();
+  for (const { scope_package: pkg, bonus_minutes: minutes } of rules.grantsToday) {
+    if (pkg && minutes > 0) bonuses.set(pkg, (bonuses.get(pkg) ?? 0) + minutes);
+  }
+  const targeted = Array.from(bonuses, ([pkg, minutes]) => {
+    const name = obs.inventory.find((a) => a.package_name === pkg)?.app_label
+      ?? apps.find((a) => a.packageName === pkg)?.label ?? null;
+    return { pkg, text: t("views.rules.timeLimits.targetBonus", { minutes, app: appLabelOf(name, pkg) }) };
+  });
+
+  // Comme quotasFor, chaque application compare le temps TOTAL à son propre plafond.
+  // L'ordre réel est inconnu. Même en utilisant d'abord les applications les moins
+  // bonifiées, un dépassement de leur plafond cumulé est impossible à éviter.
+  const bonus = (pkg: string) => bonuses.get(pkg) ?? 0;
+  let counted = 0, exempt = 0, exceeded = false;
+  for (const a of apps.sort((a, b) => bonus(a.packageName) - bonus(b.packageName))) {
+    if (isNotCountedToday(a.packageName, a.category ?? null, rules.appRules)) {
+      exempt += a.ms;
+      continue;
+    }
+    counted += a.ms;
+    if (limit != null && counted > (limit + bonus(a.packageName)) * 60_000) exceeded = true;
+  }
   const used = fmtDuration(counted);
   const label = limit == null ? used : t("views.rules.timeLimits.usageOfLimit", { used, limit: fmtDuration(limit * 60_000) });
-  return { counted, exempt, limit, label };
+  return { counted, exempt, limit, label, exceeded, targeted };
 }
 
 /* --------------------------- Jours de la semaine ------------------------- */

@@ -823,6 +823,7 @@ const fr = {
         today: "Aujourd’hui",
         // {used} = durée déjà formatée (ex. « 1 h 05 »), {limit} = minutes.
         // {used} et {limit} = durées formatées (« 2 h 05 / 2 h 30 »).
+        targetBonus: "+ {minutes} min pour {app}",
         usageOfLimit: "{used} / {limit}",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         bonusTodayDetail: "Limite de base : {base} + {minutes} min de bonus accordé aujourd’hui",
