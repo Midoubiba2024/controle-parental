@@ -56,6 +56,8 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
 
 ## Méthode
 
+- Sous Windows, aucun script ni aucune IA n’ouvre de fenêtre. Pas de `detached`, toujours `windowsHide: true`. Avec PowerShell, utiliser `-WindowStyle Hidden` ou `-NoNewWindow`.
+
 - Une branche par lot, commits atomiques en français, PR en BROUILLON vers `main` dès le
   premier push ; description : Contexte / Ce qui change / Tests / Points ouverts.
 - Tout ce qui touche Android et l'émulateur tourne dans **GitHub Actions** (KVM et Docker

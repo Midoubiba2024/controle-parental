@@ -25,7 +25,7 @@ async function controler(servir, { delai = 1, pause = 0.2, env = {} } = {}) {
   });
   await new Promise((r) => serveur.listen(0, "127.0.0.1", r));
   const adresse = `http://127.0.0.1:${serveur.address().port}/console`;
-  const enfant = spawn(process.execPath, [SCRIPT, adresse, NOUVELLE, String(delai), String(pause)], { env: { ...process.env, GITHUB_ACTIONS: "", ...env } });
+  const enfant = spawn(process.execPath, [SCRIPT, adresse, NOUVELLE, String(delai), String(pause)], { windowsHide: true, env: { ...process.env, GITHUB_ACTIONS: "", ...env } });
   let sortie = "";
   enfant.stdout.on("data", (d) => { sortie += d; });
   enfant.stderr.on("data", (d) => { sortie += d; });

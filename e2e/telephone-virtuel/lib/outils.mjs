@@ -29,7 +29,7 @@ function lancerUneFois(programme, args = [], { delai = 120_000, tolere = false, 
   return new Promise((resoudre, rejeter) => {
     const enfant = execFile(
       programme, args,
-      { timeout: delai, maxBuffer: 64 * 1024 * 1024, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env },
+      { windowsHide: true, timeout: delai, maxBuffer: 64 * 1024 * 1024, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env },
       (erreur, sortie, sortieErreur) => {
         if (erreur && !tolere) {
           const message = `${programme} ${args.join(" ")}\n${(sortieErreur || "").trim()}\n${(sortie || "").trim()}`.slice(0, 4000);

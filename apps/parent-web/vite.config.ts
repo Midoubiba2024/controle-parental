@@ -93,7 +93,7 @@ const APP_VERSION = (process.env.VITE_APP_VERSION || process.env.GITHUB_SHA || "
 function commitTime(): string {
   if (process.env.GITHUB_ACTIONS !== "true") return "";
   try {
-    const iso = execSync("git log -1 --format=%cI", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const iso = execSync("git log -1 --format=%cI", { windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toISOString();
   } catch { return ""; }
 }
