@@ -20,12 +20,28 @@ async function verifier(vue, preparer, attendu, depassement) {
     await jauge.waitFor();
     assert.match((await zone.innerText()).replace(/\s+/g, " "), attendu);
     assert.equal(await jauge.evaluate((e) => e.style.background.includes("--c-danger")), depassement);
+    if (vue === "overview") {
+      const bilan = await page.locator(".overview-charts .card-foot").first().innerText();
+      assert.equal(bilan.startsWith("Aucun jour"), !depassement, bilan);
+    }
     assert.deepEqual(erreurs, []);
   } finally { await fermer(); }
 }
 
 try {
   for (const vue of ["overview", "rules"]) {
+    await verifier(vue, (t) => {
+      const hier = new Date(jour + "T12:00:00Z");
+      hier.setUTCDate(hier.getUTCDate() - 1);
+      const day = hier.toISOString().slice(0, 10);
+      const u = { ...t.usage_daily[0], day, total_foreground_ms: 70 * 60000 };
+      t.usage_daily = [u];
+      t.screen_time_limits = [{ child_id: u.child_id, day_of_week: hier.getUTCDay(), limit_minutes: 65 }];
+      t.time_grants = [day, jour].map((grant_date, i) => ({
+        grant_date, child_id: u.child_id, scope_package: null, bonus_minutes: i ? 30 : 10,
+      }));
+    }, /1 h 10 \/ 1 h 15/, false);
+    console.log("✓ Dernier relevé de la veille, limite et bonus du même jour", vue);
     for (const partage of [false, true]) {
       await verifier(vue, (t) => {
         t.access_policies[0].shared_limit = partage;

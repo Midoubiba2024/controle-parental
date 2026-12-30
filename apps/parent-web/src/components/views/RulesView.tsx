@@ -54,7 +54,7 @@ export function RulesView({ familyId, child, children = [], obs }: {
 }) {
   const { t } = useI18n();
   const childId = child.id;
-  const r = useRules(familyId, childId);
+  const r = useRules(familyId, childId, obs.anchorDay);
   const w = useSettingsWriter(r.reload);
 
   const today = obs.anchorDay;   // jour de référence issu des données (TZ appareil)
@@ -127,7 +127,8 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
   advised: AgeProfile;
   today: ReturnType<typeof dailyUsage>;
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
+  const date = today.day === dayKey() ? t("views.rules.timeLimits.today") : fmt.dayFull(today.day);
   const policy = r.policy;
 
   // Une seule des deux limites s'applique (0108). Le bouton de celle qui s'applique est grisé tant
@@ -207,11 +208,11 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
   return (
     <PartieRegles id="time" groupe={t("views.rules.groups.time")} titre={t("views.rules.timeLimits.title")} icone={Clock} tone="accent"
       aVerifier={w.notedIn("time") || (texts.daily ?? savedDaily) !== savedDaily || DOW_ORDER.some((d) => (texts[d] ?? savedDay(d)) !== savedDay(d))}
-      resume={<>{t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage })}
+      resume={<>{t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage, date })}
         {today.deviceNote && <span className="block">{today.deviceNote}</span>}</>}>
 
       <div className="time-today-line">
-        <span className="muted small">{t("views.rules.timeLimits.today")}</span>
+        <span className="muted small">{date}</span>
         <span className="time-today-value">{usage}</span>
         <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
           color={today.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />
@@ -220,8 +221,8 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
         <div className="bonus-today-bar" data-testid="time-bonus-today">
           <span className="small">
             {baseLimit != null
-              ? t("views.rules.timeLimits.bonusTodayDetail", { base: fmtDuration(baseLimit * 60_000), minutes: bonusToday })
-              : t("views.rules.timeLimits.bonusToday", { minutes: bonusToday })}
+              ? t(today.day === dayKey() ? "views.rules.timeLimits.bonusTodayDetail" : "views.rules.timeLimits.bonusDetail", { base: fmtDuration(baseLimit * 60_000), minutes: bonusToday })
+              : t(today.day === dayKey() ? "views.rules.timeLimits.bonusToday" : "views.rules.timeLimits.bonus", { minutes: bonusToday })}
           </span>
         </div>
       )}
@@ -696,7 +697,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
                   <div className="app-rule-info">
                     <div className="app-rule-title-row">
                       <span className="nm">{label}</span>
-                      {bonus > 0 && <span className="badge sage">{t("views.rules.timeLimits.bonusToday", { minutes: bonus })}</span>}
+                      {bonus > 0 && <span className="badge sage">{t(anchorDay === dayKey() ? "views.rules.timeLimits.bonusToday" : "views.rules.timeLimits.bonus", { minutes: bonus })}</span>}
                       {awaitsValidation && isValidated && (
                         <span className="badge sage">{t("views.rules.appRules.validated")}</span>
                       )}

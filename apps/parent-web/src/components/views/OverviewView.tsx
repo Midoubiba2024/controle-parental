@@ -38,8 +38,13 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   const { usage, inventory, status, devices, anchorDay } = obs;
   const today = anchorDay;                 // jour de référence issu des données
   const todayMs = totalForDay(usage, today);
-  const { limitFor, rules } = useDailyLimits(child.id, dayKey());
-  const daily = rules && dailyUsage(obs, rules);
+  const rulesFor = useDailyLimits(child.id, anchorDay);
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(anchorDay, i - 6));
+  const week = days.map((day) => {
+    const rules = rulesFor(day);
+    return rules && dailyUsage({ ...obs, anchorDay: day }, rules);
+  });
+  const daily = week[6];
 
   // --- Tendance « par rapport à hier » (aujourd'hui jusqu'ici, hier en journée
   // entière) : seulement si la veille a des données RÉELLES et si le dernier
@@ -51,15 +56,11 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   const lastReading = status.filter((s) => !s.reduced)
     .reduce((max, s) => Math.max(max, new Date(s.captured_at).getTime() || 0), 0);
   const recent = lastReading > 0 && Date.now() - lastReading < 24 * 3_600_000;
-  const diffMs = !daily?.deviceNote && hasYesterday && recent ? todayMs - totalForDay(usage, yesterday) : null;
+  const diffMs = daily && week[5] && hasYesterday && recent ? daily.counted - week[5].counted : null;
 
   // --- 7 jours + limite quotidienne de chaque jour (si une limite existe).
-  const days = Array.from({ length: 7 }, (_, i) => shiftDay(anchorDay, -(6 - i)));
-  const perDevice = rules?.policy?.shared_limit === false;
-  const totals = perDevice
-    ? days.map((anchorDay) => dailyUsage({ ...obs, anchorDay }, rules).counted)
-    : dailyTotals(usage, days);
-  const limitsMs = days.map((d) => { const m = limitFor(d); return m == null ? null : m * 60_000; });
+  const totals = daily ? week.map((d) => d?.counted ?? 0) : dailyTotals(usage, days);
+  const limitsMs = week.map((d) => d?.limit == null ? null : d.limit * 60_000);
   const hasLimit = limitsMs.some((l) => l != null);
   const barData: Slice[] = days.map((d, i) => ({
     key: d, label: dayLabelFor(d, 7), value: totals[i], color: "var(--chart-bar)",
@@ -67,7 +68,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   }));
   const daysWithData = totals.filter((v) => v > 0).length;
   const avg = daysWithData > 0 ? totals.reduce((s, v) => s + v, 0) / daysWithData : 0;
-  const exceeded = hasLimit ? totals.filter((v, i) => limitsMs[i] != null && v > limitsMs[i]!).length : 0;
+  const exceeded = week.filter((d) => d?.exceeded).length;
   const constantLimit = hasLimit && limitsMs.every((l) => l === limitsMs[0]) ? limitsMs[0] : null;
 
   // --- Catégories du jour.
@@ -93,7 +94,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   return (
     <div className="stack overview">
       <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
-        <Tile label={t("views.overview.tiles.screenTimeToday")} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
+        <Tile label={today === dayKey() ? t("views.overview.tiles.screenTimeToday") : t("views.overview.tiles.screenTimeDate", { date: fmt.dayFull(today) })} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
           foot={<>
             {daily && <div className="daily-meter">
               {daily.limit == null ? t("views.rules.timeLimits.noLimit")
@@ -148,11 +149,11 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
                 {hasLimit && <span className="it"><span className="sw-line" />{t("views.overview.legend.dailyLimit")}</span>}
               </div>
             )} />
-          {perDevice && <p className="card-sub">{t("views.overview.mostUsedDaily")}</p>}
+          {daily?.deviceNote && <p className="card-sub">{t("views.overview.mostUsedDaily")}</p>}
           {totals.some((v) => v > 0) ? (
             <>
               <Bars data={barData} fmt={fmtDuration} valueFmt={fmtDurationShort} highlightKey={today}
-                limits={hasLimit ? limitsMs : undefined}
+                limits={hasLimit ? limitsMs : undefined} exceeded={week.map((d) => !!d?.exceeded)}
                 limitLabel={constantLimit != null ? <Trans k="views.overview.limitLabel" params={{ value: fmtDuration(constantLimit) }}
                   tags={{ l: (c) => <span style={{ display: "block" }}>{c}</span> }} /> : undefined} />
               {hasLimit && (

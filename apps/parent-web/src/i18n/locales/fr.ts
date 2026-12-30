@@ -826,13 +826,15 @@ const fr = {
         mostUsed: "Appareil le plus avancé dans sa limite : {device}",
         targetBonus: "+ {minutes} min pour {app}",
         usageOfLimit: "{used} / {limit}",
+        bonus: "+{minutes} min de bonus",
+        bonusDetail: "Limite de base : {base} + {minutes} min de bonus",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         bonusTodayDetail: "Limite de base : {base} + {minutes} min de bonus accordé aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère règle la limite de chaque jour (semaine et week-end) et celles des catégories conseillées.",
         // {usage} = « 45 min / 1 h 30 », ou la durée seule.
-        resume: "Aujourd’hui : {usage}",
-        resumeNone: "Aujourd’hui : {usage} · aucune limite",
+        resume: "{date} : {usage}",
+        resumeNone: "{date} : {usage} · aucune limite",
         choiceTitle: "Limite de temps : l’une ou l’autre",
         choiceHint: "Une seule des deux s’applique : celle que vous enregistrez en dernier. L’autre reste en réserve, prête à être remise.",
         choiceBoth: "En ce moment les deux jouent : chaque jour montre la limite qui s’y applique. Touchez « Enregistrer » sous celle que vous voulez garder seule.",
@@ -3309,6 +3311,7 @@ const fr = {
     overview: {
       tiles: {
         exempt: "+ {duration} hors limite",
+        screenTimeDate: "Temps d’écran du {date}",
         screenTimeToday: "Temps d’écran aujourd’hui",
         installedApps: "Applications installées",
         battery: "Batterie",
@@ -3373,8 +3376,8 @@ const fr = {
       // <l>…</l> = mot mis sur sa propre ligne, au-dessus de la valeur.
       limitLabel: "<l>Limite</l> {value}",
       limitExceeded: {
-        one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
-        other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
+        one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus compris).",
+        other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus compris).",
       },
       mostUsedDaily: "Pour chaque jour, seul le temps compté sur l’appareil le plus utilisé est affiché.",
       limitNeverExceeded: "Aucun jour au-delà de la limite actuelle sur ces 7 jours.",
