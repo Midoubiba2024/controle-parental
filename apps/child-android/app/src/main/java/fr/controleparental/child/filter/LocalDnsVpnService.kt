@@ -20,6 +20,8 @@ import android.system.StructPollfd
 import android.util.Log
 import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.data.Http
+import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.enforce.ReinforcedEnforcer
 import fr.controleparental.child.service.SupervisionService
@@ -51,6 +53,7 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * LOT 4 / 13b / 23 — VpnService LOCAL : résolveur DNS filtrant (C1/C2/C3/C4/C7).
@@ -212,6 +215,16 @@ class LocalDnsVpnService : VpnService() {
         filterClient.fromCache(cache)?.let { apply(it) }
     }
 
+    // Même processus que la supervision. Le retour réseau ne démarre jamais un
+    // VPN arrêté et ne touche ni au tunnel ni à la boucle de résolution.
+    private val reconnectClient by lazy {
+        val http = Http.syncClient.newBuilder().callTimeout(2, TimeUnit.SECONDS).build()
+        FilterClient(store, SupabaseClient(store, http))
+    }
+    private val refresh: suspend () -> Boolean = {
+        reconnectClient.syncAndCache(cache, ::apply) != null
+    }
+
     private fun apply(config: FilterConfig) {
         engine.update(config)
         logAllowed = config.policy.logAllowed
@@ -347,6 +360,7 @@ class LocalDnsVpnService : VpnService() {
         startTunnel(pfd, freshEpisode = true)
         refreshState(report = true, force = true)
         startMonitor()
+        activeRefresh.set(refresh)
         if (syncJob?.isActive != true) syncJob = scope.launch { syncLoop() }
     }
 
@@ -857,7 +871,7 @@ class LocalDnsVpnService : VpnService() {
                 val changed = if (phase == Phase.RUNNING) refreshState(report = true) else false
                 if (phase == Phase.STOPPED) return         // suspendu (DNS privé) ou arrêté pendant ce tour
                 if (tick % SYNC_EVERY == 0L) {
-                    runCatching { filterClient.syncAndCache(cache) }.getOrNull()?.let { apply(it) }
+                    runCatching { filterClient.syncAndCache(cache, ::apply) }
                     // Battement : y compris pendant une suspension faute d'amont (le parent la voit).
                     if (!changed) runCatching { report(state) }
                 }
@@ -959,6 +973,7 @@ class LocalDnsVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        activeRefresh.compareAndSet(refresh, null)
         phase = Phase.STOPPED
         liveness = null
         scope.cancel()
@@ -973,6 +988,7 @@ class LocalDnsVpnService : VpnService() {
     }
 
     private fun stopVpn(reportInactive: Boolean) {
+        activeRefresh.compareAndSet(refresh, null)
         if (reportInactive) {
             val client = filterClient
             CoroutineScope(Dispatchers.IO).launch { runCatching { client.reportStatus(FilterState.OFF) } }
@@ -1020,6 +1036,9 @@ class LocalDnsVpnService : VpnService() {
     }
 
     companion object {
+        private val activeRefresh = AtomicReference<(suspend () -> Boolean)?>(null)
+        internal suspend fun refreshOnReconnect(): Boolean = activeRefresh.get()?.invoke() ?: true
+
         const val ACTION_STOP = "fr.controleparental.child.filter.STOP"
         /** LOT 23 : la veille du tunnel ne passe plus (FilterWatchdog) : la relancer. */
         const val ACTION_HEAL = "fr.controleparental.child.filter.HEAL"

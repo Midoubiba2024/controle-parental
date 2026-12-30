@@ -75,10 +75,10 @@ class CommandExecutor(
     private val store = SupervisionStore(context)
     private val policyClient = PolicyClient(store)
 
-    suspend fun processPending() = processLock.withLock {
+    suspend fun processPending(): Boolean = processLock.withLock {
         // Enrôlement capturé AVANT le réseau (garde LOT 12b, voir apply()).
-        val deviceId = SupervisionStore.current.value?.deviceId ?: return@withLock
-        val pulled = policyClient.pullCommands(BootClock.elapsedMs()) ?: return@withLock
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return@withLock false
+        val pulled = policyClient.pullCommands(BootClock.elapsedMs()) ?: return@withLock false
         for (c in pulled.commands) {
             // Compte rendu déjà refusé définitivement par le serveur alors que la
             // commande est encore relevée : ni réexécutée, ni renvoyée.
@@ -99,7 +99,7 @@ class CommandExecutor(
             if (known == null) {
                 Unenrollment.ifStillEnrolled(deviceId) {
                     cache.commandLedger = CommandPolicy.ledgerPut(cache.commandLedger, c.id, outcome)
-                } ?: return@withLock
+                } ?: return@withLock false
             }
             // Reçu : retiré. Refus définitif : gardé et marqué (la commande, encore
             // « reçue » pour le serveur, ne doit pas être réexécutée). Panne : gardé.
@@ -107,7 +107,7 @@ class CommandExecutor(
             if (delivery != CommandPolicy.Delivery.RETRY_LATER) {
                 Unenrollment.ifStillEnrolled(deviceId) {
                     cache.commandLedger = CommandPolicy.ledgerAfterReport(cache.commandLedger, c.id, delivery)
-                } ?: return@withLock
+                } ?: return@withLock false
             }
         }
         // S9 — le registre se vide par identifiant, INDÉPENDAMMENT de la relève : une
@@ -121,15 +121,16 @@ class CommandExecutor(
         if (ledger != null) {
             val kept = CommandPolicy.ledgerForgetRefused(ledger, pulledIds)
             if (kept != ledger) {
-                Unenrollment.ifStillEnrolled(deviceId) { cache.commandLedger = kept } ?: return@withLock
+                Unenrollment.ifStillEnrolled(deviceId) { cache.commandLedger = kept } ?: return@withLock false
             }
         }
         for ((id, outcome) in CommandPolicy.ledgerLeftovers(cache.commandLedger, pulledIds)) {
             if (policyClient.reportCommand(id, outcome, pulled.legacy) == CommandPolicy.Delivery.RETRY_LATER) break
             Unenrollment.ifStillEnrolled(deviceId) {
                 cache.commandLedger = CommandPolicy.ledgerRemove(cache.commandLedger, id)
-            } ?: return@withLock
+            } ?: return@withLock false
         }
+        true
     }
 
     /**

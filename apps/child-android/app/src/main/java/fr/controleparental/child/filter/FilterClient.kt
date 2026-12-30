@@ -4,6 +4,7 @@ import fr.controleparental.child.data.BatchRows
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.Unenrollment
+import java.util.concurrent.atomic.AtomicLong
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -19,16 +20,18 @@ import org.json.JSONObject
  * LIGNE ROUGE : le journal ne contient QUE des métadonnées de domaines (nom +
  * catégorie + action + heure). Jamais d'URL complète, de requête ni de contenu.
  */
-class FilterClient(private val store: SupervisionStore) {
-
-    private val client = SupabaseClient(store)
+class FilterClient(
+    private val store: SupervisionStore,
+    private val client: SupabaseClient = SupabaseClient(store),
+) {
     private var lastWasNetworkError = false
 
     /**
      * Synchronise la configuration et la met en cache. Renvoie la [FilterConfig]
      * à jour, ou null en cas d'échec réseau (l'appelant conserve alors le cache).
      */
-    suspend fun syncAndCache(cache: FilterCache): FilterConfig? {
+    suspend fun syncAndCache(cache: FilterCache, onUpdate: (FilterConfig) -> Unit = {}): FilterConfig? {
+        val read = sequence.incrementAndGet()
         val e = store.load() ?: return null
         val cid = e.childId
         val deviceId = e.deviceId
@@ -48,8 +51,15 @@ class FilterClient(private val store: SupervisionStore) {
         combined.put("today", todayArr)
         // Jamais réécrit après (ou pendant) un démontage (LOT 12b).
         return Unenrollment.ifStillEnrolled(deviceId) {
-            cache.configJson = combined.toString()
-            parseConfig(combined)
+            // La lecture périodique partie avant la coupure peut finir APRÈS la
+            // reprise. Ne jamais réinstaller ses règles par-dessus les nouvelles.
+            val config = if (read < lastSaved) fromCache(cache) else {
+                val parsed = parseConfig(combined)
+                cache.configJson = combined.toString()
+                lastSaved = read
+                parsed
+            }
+            config?.also(onUpdate)
         }
     }
 
@@ -184,6 +194,9 @@ class FilterClient(private val store: SupervisionStore) {
     private fun nowIso(): String = java.time.Instant.now().toString()
 
     companion object {
+        private val sequence = AtomicLong()
+        private var lastSaved = 0L // sous le verrou de ifStillEnrolled
+
         fun parseConfig(o: JSONObject, zone: ZoneId = ZoneId.systemDefault()): FilterConfig {
             val policy = o.optJSONObject("policy")?.let { p ->
                 FilterPolicyData(

@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -46,6 +48,8 @@ import fr.controleparental.child.enforce.CommandExecutor
 import fr.controleparental.child.enforce.PauseScreenController
 import fr.controleparental.child.enforce.EnforcementManager
 import fr.controleparental.child.enforce.NetworkCadence
+import fr.controleparental.child.enforce.NetworkRecovery
+import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
@@ -293,17 +297,63 @@ class SupervisionService : Service() {
         batteryReceiver = receiver
     }
 
-    // LOT 17 — retour du réseau : relevé si le dernier a échoué ou date (ReportTrigger).
+    private val recovery = NetworkRecovery()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private fun registerNetworkCallback() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        // Le VPN local peut rester disponible quand le Wi-Fi et les données sont coupés.
+        // Observer uniquement les réseaux d'origine, sans demander à Android de les allumer.
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
+            // Le réseau déjà présent est couvert par la synchro de démarrage.
+            private var initial = runCatching { cm.activeNetwork }.getOrNull()
+            private val validated = mutableSetOf<Network>()
+            private val interrupted = mutableSetOf<Network>()
+
             override fun onAvailable(network: Network) {
-                requestReport(applicationContext, ReportTrigger.Reason.NETWORK_BACK)
+                if (network != initial) recovery.available(SystemClock.elapsedRealtime())
+                initial = null
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                // Une box peut retrouver Internet sans perdre la connexion Wi-Fi.
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    validated.add(network)
+                    if (interrupted.remove(network)) recovery.available(SystemClock.elapsedRealtime())
+                } else if (validated.remove(network)) interrupted.add(network)
+            }
+
+            override fun onLost(network: Network) {
+                validated.remove(network)
+                interrupted.remove(network)
+                if (initial == network) initial = null
             }
         }
-        if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) networkCallback = cb
+        if (runCatching { cm.registerNetworkCallback(request, cb) }.isSuccess) networkCallback = cb
+    }
+
+    private fun resumeNetwork() {
+        val now = SystemClock.elapsedRealtime()
+        for (read in recovery.take(now)) {
+            if (read == NetworkRecovery.Read.COMMANDS) {
+                lastCommandsAt = now
+                lastFastPullAt = now
+            }
+            scope.launch {
+                val ok = runCatching {
+                    when (read) {
+                        NetworkRecovery.Read.FILTER -> LocalDnsVpnService.refreshOnReconnect()
+                        NetworkRecovery.Read.RULES -> syncRules(full = false)
+                        NetworkRecovery.Read.COMMANDS -> executor.processPending()
+                    }
+                }.getOrDefault(false)
+                recovery.finished(read, ok, SystemClock.elapsedRealtime())
+            }
+        }
     }
 
     private suspend fun loop() {
@@ -337,14 +387,16 @@ class SupervisionService : Service() {
             // réseau ne fige plus l'écran de pause (appel décroché, retour à
             // l'accueil). Idem pour la localisation. Ordonnancement pur et testé
             // (NetworkCadence).
+            resumeNetwork()
+            if (recovery.takeReport()) requestReport(applicationContext, ReportTrigger.Reason.NETWORK_BACK)
             val plan = NetworkCadence.plan(tick, SLOW_EVERY, netJob?.isActive == true, locationJob?.isActive == true)
-            if (plan.launchNetwork || (wakePending.get() && netJob?.isActive != true)) netJob = scope.launch { networkCycle() }
+            if ((!recovery.busy() && plan.launchNetwork) || (wakePending.get() && netJob?.isActive != true)) netJob = scope.launch { networkCycle() }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences.
             if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
             if (plan.localSlowWork) {
                 localSlowWork(store)
-                planReport(store)
+                if (!recovery.busy()) planReport(store)
             }
             planFastPull()
 
@@ -471,7 +523,7 @@ class SupervisionService : Service() {
 
     // Cadences du réseau (horloge monotone ; null = jamais fait → tout de suite).
     private var lastFullSyncAt: Long? = null
-    private var lastCommandsAt: Long? = null
+    @Volatile private var lastCommandsAt: Long? = null
     private val syncMutex = Mutex()
     private val policyCache by lazy { PolicyCache(this) }
 
@@ -583,21 +635,20 @@ class SupervisionService : Service() {
      * (dernier inventaire réussi) : une appli débloquée ne reste pas suspendue
      * jusqu'à la synchro complète suivante.
      */
-    private suspend fun syncRules(full: Boolean) {
+    private suspend fun syncRules(full: Boolean): Boolean =
         syncMutex.withLock { syncRulesLocked(full) }
-    }
 
-    private suspend fun syncRulesLocked(full: Boolean) {
+    private suspend fun syncRulesLocked(full: Boolean): Boolean {
         // Enrôlement capturé AVANT le réseau : si un démontage survient pendant la
         // synchro, rien n'est réappliqué ensuite (Unenrollment.ifStillEnrolled).
-        val deviceId = SupervisionStore.current.value?.deviceId ?: return
+        val deviceId = SupervisionStore.current.value?.deviceId ?: return false
         val inventory = if (full) {
             runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }.getOrNull()
                 ?.takeIf { it.isNotEmpty() }
         } else null
         if (inventory != null) lastInstalled = inventory
         val fetched = policyClient.fetchRules()
-        Unenrollment.ifStillEnrolled(deviceId) {
+        return Unenrollment.ifStillEnrolled(deviceId) {
             // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
             // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
             runCatching { reinforced.applySupportMessages(enrolled = true) }
@@ -616,7 +667,8 @@ class SupervisionService : Service() {
             } else {
                 manager.loadFromCache()
             }
-        }
+            fetched != null
+        } ?: false
     }
 
     // LOT 13a — Écran de pause, avertissements et boutons (créé au premier usage,
