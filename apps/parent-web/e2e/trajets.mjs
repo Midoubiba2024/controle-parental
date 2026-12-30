@@ -460,17 +460,46 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
 
 /* ===================== Aujourd'hui : rien de figé ============================ */
 /** Le téléphone envoie une position ; la page l'apprend (ici au retour au premier plan : le serveur simulé n'a pas de canal en direct). */
-async function positionArrive(s, page, lieu, quand = a(0, 14, 0)) {
+async function positionArrive(s, page, lieu, quand = a(0, 14, 0), { figee = false } = {}) {
   const lues = s.recues("GET location_fixes").length;
+  const sosLues = s.recues("GET sos_events").filter((r) => r.params.has("child_id")).length;
   s.tables.location_fixes.unshift(position(quand, lieu));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await jusquA(() => s.recues("GET location_fixes").length > lues, "dernières positions relues");
-  await repos(page);
+  await jusquA(() => s.recues("GET location_fixes").length > lues
+    && s.recues("GET sos_events").filter((r) => r.params.has("child_id")).length > sosLues,
+  "dernières positions et SOS relus");
+  if (figee) await pause(120);
+  else await repos(page);
 }
 cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée, sans relire plus d'une fois par 30 secondes", "location", hierEtAujourdhui, async ({ s, page }) => {
   // Horloge figée en milieu de journée (14 h Paris) : même si l'essai tourne entre 0 h et 0 h 21,
   // la position qui arrive reste à plus de 20 min de celle de 00:01 et forme une étape distincte.
-  await page.clock.install({ time: new Date(a(0, 14, 0)) });
+  // La session factice est alignée sur cette heure simulée (expires_at +2 h) pour éviter les
+  // tempêtes de rafraîchissement /auth/v1/token qui dépassent le verrou de 10 s lors d'un fastForward.
+  const quatorzeH = new Date(a(0, 14, 0));
+  const expSimule = Math.floor(quatorzeH.getTime() / 1000) + 7200;
+  await page.evaluate((exp) => {
+    const cle = "sb-demo-cocon-auth-token";
+    const brut = localStorage.getItem(cle);
+    if (!brut) return;
+    const sess = JSON.parse(brut);
+    sess.expires_at = exp;
+    localStorage.setItem(cle, JSON.stringify(sess));
+  }, expSimule);
+  await page.route("**/auth/v1/token*", async (route) => {
+    const raw = await page.evaluate(() => localStorage.getItem("sb-demo-cocon-auth-token"));
+    const sess = raw ? JSON.parse(raw) : {};
+    sess.expires_at = expSimule;
+    sess.expires_in = 7200;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify(sess),
+    });
+  });
+  await page.clock.install({ time: quatorzeH });
+  await page.clock.pauseAt(quatorzeH);
   await choisir(page, "Hier");
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
   const depart = s.recues("RPC location_track").length;
@@ -479,9 +508,9 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
   egal(lectures(), 1, "journée lue une fois");
 
-  await positionArrive(s, page, ECOLE, a(0, 14, 0));
+  await positionArrive(s, page, ECOLE, a(0, 14, 0), { figee: true });
   await page.clock.fastForward(20_000);
-  await repos(page);
+  await pause(80);
   egal(lectures(), 1, "20 secondes après la lecture : pas encore relue");
   await page.clock.fastForward(11_000);
   await resultat(page).getByText(/^2 positions · /).waitFor();
@@ -489,10 +518,10 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   egal(await page.locator(".trip-step", { hasText: "École des Tilleuls" }).count(), 1, "la position arrivée est écrite dans la liste");
 
   // Deux positions coup sur coup : une seule relecture, 30 secondes après la précédente.
-  await positionArrive(s, page, entre(MAISON, ECOLE, 1 / 2), a(0, 14, 1));
-  await positionArrive(s, page, MAISON, a(0, 14, 2));
+  await positionArrive(s, page, entre(MAISON, ECOLE, 1 / 2), a(0, 14, 1), { figee: true });
+  await positionArrive(s, page, MAISON, a(0, 14, 2), { figee: true });
   await page.clock.fastForward(10_000);
-  await repos(page);
+  await pause(80);
   egal(lectures(), 2, "pas de relecture à chaque position");
   await page.clock.fastForward(21_000);
   await resultat(page).getByText(/^4 positions · /).waitFor();
@@ -502,9 +531,9 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   await fleche(page, "Jour précédent").click();
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
   const avant = lectures();
-  await positionArrive(s, page, ECOLE, a(0, 14, 5));
+  await positionArrive(s, page, ECOLE, a(0, 14, 5), { figee: true });
   await page.clock.fastForward(60_000);
-  await repos(page);
+  await pause(80);
   egal(lectures(), avant, "journée passée : aucune relecture");
   await aucuneErreur(page, "journée d'aujourd'hui");
 });
