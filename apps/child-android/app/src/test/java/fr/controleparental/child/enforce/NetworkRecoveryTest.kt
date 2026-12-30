@@ -14,11 +14,11 @@ class NetworkRecoveryTest {
         r.finished(Read.RULES, true, 600)
         r.finished(Read.COMMANDS, true, 700)
         assertTrue(r.busy())
-        assertFalse(r.takeReport())
+        assertFalse(r.takeReport(700))
         r.finished(Read.FILTER, true, 800)
         assertFalse(r.busy())
-        assertTrue(r.takeReport())
-        assertFalse(r.takeReport())
+        assertTrue(r.takeReport(800))
+        assertFalse(r.takeReport(800))
         assertTrue(r.take(60_000).isEmpty())
     }
 
@@ -44,13 +44,13 @@ class NetworkRecoveryTest {
             r.take(0)
             r.finished(Read.FILTER, false, 50)
             r.finished(Read.COMMANDS, true, 70)
-            assertFalse(r.takeReport())
+            assertFalse(r.takeReport(70))
             assertTrue(r.take(1_049).isEmpty())
             assertEquals(listOf(Read.FILTER), r.take(1_050))
             r.finished(Read.FILTER, success, 1_100)
             r.finished(Read.RULES, true, 1_500)
             assertFalse(r.busy())
-            assertTrue(r.takeReport())
+            assertTrue(r.takeReport(1500))
             assertTrue(r.take(120_000).isEmpty())
         }
     }
@@ -138,16 +138,40 @@ class NetworkRecoveryTest {
         val r = NetworkRecovery()
         r.available(0)
         val reads = r.take(0)
-        assertFalse(r.takeCycle())
+        assertFalse(r.takeCycle(0))
         reads.forEach { r.finished(it, true, 100) }
-        assertTrue(r.takeReport())
-        assertTrue(r.takeCycle())
+        assertTrue(r.takeReport(100))
+        assertTrue(r.takeCycle(100))
         assertTrue(r.commandsCovered(101))
-        assertFalse(r.takeCycle())
+        assertFalse(r.takeCycle(101))
         // Même si le filtre mobilise les dix secondes, les commandes
         // restent couvertes jusqu'à l'échéance normale de quinze secondes.
         assertTrue(r.commandsCovered(5_100))
         assertTrue(r.commandsCovered(10_000))
         assertFalse(r.commandsCovered(15_100))
+    }
+
+    @Test fun lesSignauxNeRepoussentPasLesRelevesEtMessagesAuDelaDeDixSecondes() {
+        val r = NetworkRecovery()
+        r.available(500)
+        r.take(500)
+        r.finished(Read.RULES, true, 600)
+        r.available(6_000)
+        assertEquals(listOf(Read.RULES), r.take(6_000))
+        r.available(10_400)
+        assertTrue(r.blocksRoutine(10_499))
+        assertFalse(r.takeCycle(10_499))
+        assertFalse(r.takeReport(10_499))
+        assertTrue(r.busy())
+        assertFalse(r.blocksRoutine(10_500))
+        assertTrue(r.takeReport(10_500))
+        assertTrue(r.takeCycle(10_500))
+        r.available(11_000)
+        assertFalse(r.blocksRoutine(11_000))
+        Read.entries.forEach { r.finished(it, true, 15_500) }
+        assertFalse(r.takeReport(15_500))
+        assertFalse(r.takeCycle(15_500))
+        r.available(21_000)
+        assertTrue(r.blocksRoutine(21_001))
     }
 }

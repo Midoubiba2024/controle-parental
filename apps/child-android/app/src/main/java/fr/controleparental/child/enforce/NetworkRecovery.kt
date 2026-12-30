@@ -13,6 +13,7 @@ class NetworkRecovery {
     private val retried = mutableSetOf<Read>()
     private val lastSuccess = mutableMapOf<Read, Long>()
     private val signalledWhileRunning = mutableSetOf<Read>()
+    private var firstSignalAt = 0L
     private var reportPending = false
     private var cyclePending = false
     private var commandsFinishedAt: Long? = null
@@ -30,8 +31,11 @@ class NetworkRecovery {
             if (read in running) {
                 signalledWhileRunning.add(read)
             } else if (read !in pending) {
-                reportPending = true
-                cyclePending = true
+                if (!busy() && !reportPending && !cyclePending) {
+                    firstSignalAt = now
+                    reportPending = true
+                    cyclePending = true
+                }
                 pending[read] = now
                 retried.remove(read)
             }
@@ -69,11 +73,15 @@ class NetworkRecovery {
     @Synchronized
     fun busy(): Boolean = pending.isNotEmpty() || running.isNotEmpty()
 
+    // Aucun autre signal ni nouvel essai ne décale cette échéance.
+    @Synchronized
+    fun blocksRoutine(now: Long): Boolean = busy() && now - firstSignalAt < 10_000L
+
     /** Le cycle qui lit notamment les messages doit partir même entre deux échéances.
      * Ne le consommer que lorsque le cycle précédent a libéré sa place. */
     @Synchronized
-    fun takeCycle(): Boolean {
-        if (!cyclePending || busy()) return false
+    fun takeCycle(now: Long): Boolean {
+        if (!cyclePending || blocksRoutine(now)) return false
         cyclePending = false
         return true
     }
@@ -83,10 +91,10 @@ class NetworkRecovery {
         Read.COMMANDS in running || Read.COMMANDS in pending ||
             commandsFinishedAt?.let { now - it < NetworkCadence.COMMANDS_MS } == true
 
-    /** Une seule demande de relevé, une fois les lectures prioritaires terminées. */
+    /** Une seule demande de relevé, après les lectures ou au bout de dix secondes. */
     @Synchronized
-    fun takeReport(): Boolean {
-        if (!reportPending || busy()) return false
+    fun takeReport(now: Long): Boolean {
+        if (!reportPending || blocksRoutine(now)) return false
         reportPending = false
         return true
     }

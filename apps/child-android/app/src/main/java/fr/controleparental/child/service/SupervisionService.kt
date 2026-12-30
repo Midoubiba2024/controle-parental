@@ -392,18 +392,20 @@ class SupervisionService : Service() {
             // l'accueil). Idem pour la localisation. Ordonnancement pur et testé
             // (NetworkCadence).
             resumeNetwork()
-            if (recovery.takeReport()) requestReport(applicationContext, ReportTrigger.Reason.NETWORK_BACK)
+            val now = SystemClock.elapsedRealtime()
+            val resumeReport = recovery.takeReport(now)
+            if (resumeReport) requestReport(applicationContext, ReportTrigger.Reason.NETWORK_BACK)
             val plan = NetworkCadence.plan(tick, SLOW_EVERY, netJob?.isActive == true, locationJob?.isActive == true)
-            val afterRecovery = netJob?.isActive != true && recovery.takeCycle()
-            if (afterRecovery || (!recovery.busy() && plan.launchNetwork) || (wakePending.get() && netJob?.isActive != true)) {
+            val afterRecovery = netJob?.isActive != true && recovery.takeCycle(now)
+            if (afterRecovery || (!recovery.blocksRoutine(now) && plan.launchNetwork) || (wakePending.get() && netJob?.isActive != true)) {
                 netJob = scope.launch { networkCycle(afterRecovery) }
             }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences.
             if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
-            if (plan.localSlowWork) {
-                localSlowWork(store)
-                if (!recovery.busy()) planReport(store)
+            if (plan.localSlowWork) localSlowWork(store)
+            if (resumeReport || (plan.localSlowWork && !recovery.blocksRoutine(now))) {
+                planReport(store)
             }
             planFastPull()
 
@@ -548,7 +550,8 @@ class SupervisionService : Service() {
         val wakeRequested = wakePending.getAndSet(false)
         runWithWakeLockRelease(wakeRequested) {
             val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, NetworkCadence.FULL_SYNC_MS, NetworkCadence.COMMANDS_MS)
-            if (due.fullSync) {
+            // L'inventaire peut attendre le prochain cycle, sans retenir les messages.
+            if (due.fullSync && !afterRecovery) {
                 lastFullSyncAt = now
                 runCatching { syncRules(full = true) }
                 runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
