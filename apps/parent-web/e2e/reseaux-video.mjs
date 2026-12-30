@@ -216,6 +216,7 @@ const debordements = (page, repere) => page.evaluate((repere) => {
   const dehors = [];
   for (const el of [carte, ...carte.querySelectorAll("*")]) {
     if (el.closest(".tbl-wrap, .visually-hidden, svg")) continue;
+    if (el.parentElement?.closest(".period-picker-scroll")) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     if (r.right > large + 1 || r.left < -1) dehors.push(`${decrire(el)} (${Math.round(r.left)} → ${Math.round(r.right)})`);
