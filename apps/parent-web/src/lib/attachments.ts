@@ -1,8 +1,12 @@
 /* =============================================================================
    Lot B3 — Pièces jointes de la conversation interne (côté application parent).
    Images (3 max, réduites + EXIF retirés), courte vidéo (1 max, ≤ 30 s et 20 Mo),
-   message vocal (1 max, ≤ 60 s, fichier choisi — jamais le micro du navigateur),
+   message vocal (1 max, ≤ 60 s, fichier choisi ou voix du parent enregistrée
+   sur son appareil après un geste explicite dans la conversation),
    document (1 max, ≤ 10 Mo : PDF, Word, Excel, PowerPoint, texte).
+   L'application enfant passe par le dictaphone du téléphone sans demander le micro.
+   Dans les deux applications, aucun enregistrement automatique, en arrière-plan
+   ou à distance. Le vocal n'est envoyé qu'après validation.
    Stockage privé Supabase Storage « message-attachments » (conservation 30 jours,
    plafond familial 700 Mo, 20 pièces/jour/personne).
    ============================================================================= */
