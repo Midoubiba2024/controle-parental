@@ -292,7 +292,7 @@ export default {
       // ou un ancien essai. Le robot ne déclenche pas la tâche serveur.
       const episodes = async (depuis) => base.lignes(
         `select e.event_id, e.duration_seconds, e.recovery, a.id, a.push_round, a.detail,
-                a.repeat_count, a.last_occurred_at, a.created_at >= e.received_at + interval '90 seconds' as a_temps
+                a.repeat_count, a.last_occurred_at, floor(extract(epoch from e.received_end_at - e.received_at)) as duree_serveur, a.created_at >= e.received_at + interval '90 seconds' as a_temps
            from public.filter_state_events e left join public.parent_alerts a
              on a.source_table='filter_state_events' and a.source_id=e.event_id and a.device_id=e.device_id
           where e.device_id='${cible.appareilId}' and e.state='interrupted' and e.reason='upstream_unreachable'
@@ -314,7 +314,7 @@ export default {
         alerte = await jusqua(async () => {
           const [e] = await episodes(debut);
           return e?.id && e;
-        }, { delai: 130_000, pas: 3_000, quoi: "l’alerte différée du serveur" });
+        }, { delai: 150_000, pas: 3_000, quoi: "l’alerte du serveur après 90 secondes (vérification toutes les 30 secondes)" });
         exiger(alerte.a_temps && alerte.repeat_count === 1 && alerte.detail.duration_seconds >= 90 &&
           alerte.detail.reason === "upstream_unreachable" && alerte.detail.restored === false,
           "Délai, nombre ou raison de l’alerte incorrect.");
@@ -328,7 +328,7 @@ export default {
         const fin = lignes[0];
         exiger(lignes.length === 1 && fin.id === alerte?.id && fin.push_round === alerte.push_round &&
           fin.last_occurred_at === alerte.last_occurred_at && fin.repeat_count === 1 && fin.recovery === "automatic" &&
-          fin.duration_seconds === fin.detail.duration_seconds && await tel.tunnelVpn(), "Retour ou notification supplémentaire inattendus.");
+          fin.duration_seconds != null && fin.duree_serveur === fin.detail.duration_seconds && await tel.tunnelVpn(), "Retour ou notification supplémentaire inattendus.");
         return "Même alerte rétablie, sans nouvelle notification.";
       });
     } finally {

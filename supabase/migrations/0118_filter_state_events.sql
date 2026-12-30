@@ -19,6 +19,11 @@ create table if not exists public.filter_state_events (
   primary key(device_id,event_id),
   unique(device_id,seq)
 );
+-- Une fin observée n'est retenue qu'avec un début observé valide.
+-- Conserver séparément les deux réceptions pour le délai de l'alerte.
+alter table public.filter_state_events
+  add column if not exists observed_end_at timestamptz,
+  add column if not exists received_end_at timestamptz;
 create unique index if not exists filter_open_episode on public.filter_state_events(device_id)
   where duration_seconds is null;
 create index if not exists filter_events_child on public.filter_state_events(child_id,received_at desc);
@@ -49,6 +54,7 @@ declare
   opened public.filter_state_events;
   stamp timestamptz;
   duration bigint;
+  valid_pair boolean;
 begin
   select * into opened from public.filter_state_events
     where device_id = d.id and duration_seconds is null for update;
@@ -63,8 +69,11 @@ begin
     return;
   end if;
   if opened.event_id is not null then
-    duration := greatest(0, floor(extract(epoch from stamp - opened.received_at)));
+    valid_pair := opened.observed_at is not null and observed between opened.observed_at and stamp;
+    duration := greatest(0, floor(extract(epoch from
+      case when valid_pair then observed - opened.observed_at else stamp - opened.received_at end)));
     update public.filter_state_events set duration_seconds = duration,
+      observed_end_at = case when valid_pair then observed end, received_end_at = stamp,
       recovery = case when new_state = 'active' then origin end
       where device_id = d.id and event_id = opened.event_id;
   elsif new_state = 'active' then
@@ -140,11 +149,8 @@ grant execute on function public.report_filter_state(uuid,uuid,bigint,timestampt
 insert into app.retention_rules(name,relation,ts_expr,keep)
   values ('filter_state_events','public.filter_state_events','received_at',interval '30 days')
   on conflict(name) do update set keep = excluded.keep;
--- Le détail de l'alerte est une copie de l'historique. Même échéance.
-insert into app.retention_rules(name,relation,ts_expr,keep,condition)
-  values ('filter_alerts','public.parent_alerts','occurred_at',interval '30 days',
-    $c$source_table = 'filter_state_events'$c$)
-  on conflict(name) do update set keep = excluded.keep, condition = excluded.condition;
+-- Au rejeu, enlever l'ancienne exception du brouillon. Les alertes suivent 0044 (90 jours).
+delete from app.retention_rules where name = 'filter_alerts';
 create or replace function app.export_filter_state_events(p_child uuid)
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select coalesce(jsonb_agg(to_jsonb(e) order by received_at),'[]'::jsonb)
@@ -229,15 +235,17 @@ revoke execute on function app.alerts_scan_filter() from public, anon, authentic
 -- le même seuil. Clore sur place sans toucher aux lectures ni relancer le push.
 create or replace function app.finish_filter_alert()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  server_seconds bigint := greatest(0, floor(extract(epoch from new.received_end_at - old.received_at)));
 begin
   if not old.alerted then
-    new.alerted := app.raise_filter_alert(old,new.duration_seconds);
+    new.alerted := app.raise_filter_alert(old,server_seconds);
   end if;
   if new.alerted then
     update public.parent_alerts set severity = 'info',
       detail = detail || jsonb_build_object('restored',new.recovery is not null,
         'paused',new.recovery is null,'recovery',new.recovery,
-        'reason',new.reason,'duration_seconds',new.duration_seconds)
+        'reason',new.reason,'duration_seconds',server_seconds)
       where device_id = new.device_id and source_table = 'filter_state_events'
         and source_id = new.event_id and type = 'protection_off';
   end if;
@@ -251,8 +259,8 @@ create or replace trigger trg_finish_filter_alert
 
 do $$ begin
   if exists (select from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('alerts-filter','10 seconds','select app.alerts_scan_filter();');
+    perform cron.schedule('alerts-filter','30 seconds','select app.alerts_scan_filter();');
   else
-    raise notice 'Sans pg_cron, planifier select app.alerts_scan_filter() toutes les 10 secondes.';
+    raise notice 'Sans pg_cron, planifier select app.alerts_scan_filter() toutes les 30 secondes.';
   end if;
 end $$;

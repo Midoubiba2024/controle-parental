@@ -108,13 +108,52 @@ update public.filter_state_events set received_at=clock_timestamp()-interval '10
 select app.alerts_scan_filter();
 select t.ok((select count(*)=1 and bool_and(detail->>'reason'='unspecified') from public.parent_alerts
   where device_id=:'a1' and type='protection_off'),'E5 client 530, motif non précisé');
+-- La file arrive en bloc. L'historique et l'alerte utilisent deux horloges distinctes.
+update public.devices set enrolled_at=now()-interval '6 hours' where id=:'a2';
+select t.act(:'B',true); set role authenticated;
+select public.report_filter_state(:'a2',gen_random_uuid(),11,now()-interval '4 hours',false,'revoked',false,'unknown');
+select public.report_filter_state(:'a2',gen_random_uuid(),12,now()-interval '1 hour',true,'active',false,'automatic');
+select public.report_filter_state(:'a2',gen_random_uuid(),13,now()-interval '1 hour',false,'revoked',false,'unknown');
+select public.report_filter_state(:'a2',gen_random_uuid(),14,now()+interval '2 hours',true,'active',false,'manual');
+select public.report_filter_state(:'a2',gen_random_uuid(),15,now()-interval '1 hour',false,'revoked',false,'unknown');
+select public.report_filter_state(:'a2',gen_random_uuid(),16,now()-interval '2 hours',true,'active',false,'manual');
+reset role;
+select app.alerts_scan_filter();
+select t.ok((select duration_seconds=10800 and observed_at=now()-interval '4 hours'
+  and observed_end_at=now()-interval '1 hour' and not alerted from public.filter_state_events
+  where device_id=:'a2' and seq=11) and not exists(select from public.parent_alerts a
+    join public.filter_state_events e on e.device_id=a.device_id and e.event_id=a.source_id
+    where e.device_id=:'a2' and e.seq>=11),'E5 trois heures hors connexion, historique seul');
+select t.ok((select count(*)=2 and bool_and(observed_end_at is null and received_end_at<=clock_timestamp()
+  and duration_seconds=floor(extract(epoch from received_end_at-received_at)))
+  from public.filter_state_events where device_id=:'a2' and seq in (13,15)),
+  'E5 fin future ou horloge reculée, repli sur les deux réceptions');
+-- La supervision ne peut plus émettre de rapport du filtre. Seul le signal
+-- de retrait des notifications déclenche l’alerte existante de 0041.
+select t.act(:'B',true); set role authenticated;
+insert into public.device_status(family_id,child_id,device_id,perm_notifications,captured_at)
+  values(:'f',:'c',:'a2',true,now()-interval '1 minute');
+insert into public.device_status(family_id,child_id,device_id,perm_notifications,captured_at)
+  values(:'f',:'c',:'a2',false,now());
+reset role;
+select t.act(:'P',false); set role authenticated;
+select t.ok((select count(*)=1 from public.parent_alerts where device_id=:'a2' and type='protection_off'
+  and detail->'protections'='["perm_notifications"]'::jsonb) and
+  (select vpn_active from public.filter_status where device_id=:'a2') and
+  (select max(seq)=16 from public.filter_state_events where device_id=:'a2'),
+  'E5 alerte de notifications coupées malgré la fin des rapports du filtre');
+reset role;
 update public.filter_state_events set received_at=now()-interval '31 days' where device_id=:'a1';
-update public.parent_alerts set occurred_at=now()-interval '31 days' where device_id=:'a1';
+update public.parent_alerts set created_at=now()-interval '31 days', occurred_at=now()-interval '31 days' where device_id=:'a1';
 select app.run_data_retention();
 select t.ok(not exists(select from public.filter_state_events where device_id=:'a1')
-  and not exists(select from public.parent_alerts where device_id=:'a1')
+  and exists(select from public.parent_alerts where device_id=:'a1' and source_table='filter_state_events')
   and exists(select from public.parent_alerts where device_id=:'a2'),
-  'E5 purge à 30 jours de l’historique et du détail copié dans les alertes');
+  'E5 purge à 30 jours de l’historique seul');
+update public.parent_alerts set created_at=now()-interval '91 days' where device_id=:'a1';
+select app.run_data_retention();
+select t.ok(not exists(select from public.parent_alerts where device_id=:'a1'),
+  'E5 purge de l’alerte du filtre après 90 jours');
 select t.act(:'P',false);
 delete from public.children where id=:'c';
 select t.ok(not exists(select from public.filter_state_events where family_id=:'f')

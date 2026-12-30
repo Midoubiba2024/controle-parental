@@ -455,9 +455,11 @@ d'une famille ou d'un compte parent supprime alertes, envois et abonnements en c
    ne se déclenche pas (le déclencheur ne surveille alors que `vpn_active`).
    **Après tout rejeu de 0041, rejouer 0118 en dernier** si le lot E-a est installé.
    Vérifier que `pg_cron` est actif et que la tâche `alerts-filter` appelle
-   `select app.alerts_scan_filter();` toutes les 10 secondes. Sans cette extension,
+   `select app.alerts_scan_filter();` toutes les 30 secondes. Sans cette extension,
    programmer le même appel sur le serveur. Le délai de 90 secondes commence à
-   la réception de la coupure. Un retour ultérieur met à jour la même alerte,
+   la réception de la coupure. La tâche envoie donc l’alerte entre 90 et 120 secondes
+   si la coupure se prolonge. L’historique utilise les heures du téléphone lorsqu’elles
+   sont cohérentes, sinon les heures de réception. Un retour ultérieur met à jour la même alerte,
    sans nouvel envoi. Le SOS et les autres protections gardent leurs propres règles.
 3. **Clés VAPID** (une seule fois) : `node supabase/functions/push-send/gen-vapid.mjs`.
    La clé **privée** ne va que dans le secret de la fonction — jamais dans le dépôt, un
