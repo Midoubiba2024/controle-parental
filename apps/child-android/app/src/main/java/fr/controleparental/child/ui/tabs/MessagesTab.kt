@@ -2,6 +2,7 @@ package fr.controleparental.child.ui.tabs
 
 import android.app.Activity
 import android.content.Intent
+import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import fr.controleparental.child.R
 import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.ui.ChildActions
@@ -153,11 +155,12 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
         MessageAttachments.ValidationError.VIDEO_TOO_LONG -> R.string.messages_attach_err_video_len
         MessageAttachments.ValidationError.AUDIO_TOO_LONG -> R.string.messages_attach_err_audio_len
         MessageAttachments.ValidationError.DURATION_UNKNOWN -> R.string.messages_attach_err_duration
+        MessageAttachments.ValidationError.AUDIO_UNREADABLE -> R.string.messages_audio_unreadable
     }
 
     // Point B11 + C17 : décodage, compression et lecture sur Dispatchers.IO, et nettoyage
     // immédiat des fichiers temporaires cache/msg-capture après préparation ou annulation.
-    fun addUris(uris: List<Uri>, fallbackKind: MessageAttachments.Kind? = null, tempFile: File? = null) {
+    fun addUris(uris: List<Uri>, expectedKind: MessageAttachments.Kind? = null, tempFile: File? = null) {
         attachErr = null
         preparing = true
         val snapshot = pending
@@ -167,7 +170,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
             try {
                 withContext(Dispatchers.IO) {
                     for (uri in uris) {
-                        val (item, err) = MessageAttachments.prepareFromUri(context, uri, cur, fallbackKind)
+                        val (item, err) = MessageAttachments.prepareFromUri(context, uri, cur, expectedKind)
                         if (err != null) {
                             errId = errorRes(err)
                             break
@@ -203,12 +206,24 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
     }
 
     val pickAudioFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) addUris(listOf(uri), fallbackKind = MessageAttachments.Kind.AUDIO)
+        if (uri != null) addUris(listOf(uri), expectedKind = MessageAttachments.Kind.AUDIO)
+    }
+
+    fun chooseAudio() {
+        runCatching { pickAudioFile.launch(arrayOf("audio/*")) }
+            .onFailure { attachErr = R.string.messages_attach_err_unavailable }
     }
 
     val recordAudio = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
-        if (uri != null) addUris(listOf(uri), fallbackKind = MessageAttachments.Kind.AUDIO)
+        val data = res.data
+        val uri = if (res.resultCode == Activity.RESULT_OK) {
+            data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        } else null
+        when {
+            uri == null -> attachErr = R.string.messages_audio_empty
+            uri.scheme != "content" -> attachErr = R.string.messages_audio_unreadable
+            else -> addUris(listOf(uri), expectedKind = MessageAttachments.Kind.AUDIO)
+        }
     }
 
     val defaultCaption = stringResource(R.string.messages_attach_default_caption)
@@ -268,22 +283,25 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
             ) { Text(stringResource(R.string.messages_attach_camera)) }
             OutlinedButton(
                 onClick = {
-                    val recIntent = Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)
-                    val launched = runCatching {
-                        if (recIntent.resolveActivity(context.packageManager) != null) {
-                            recordAudio.launch(recIntent)
-                            true
-                        } else false
-                    }.getOrDefault(false)
-                    if (!launched) {
-                        runCatching { pickAudioFile.launch(arrayOf("audio/*")) }
-                            .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+                    attachErr = null
+                    // La visibilité des applications peut masquer un dictaphone pourtant disponible.
+                    runCatching {
+                        recordAudio.launch(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION))
+                    }.onFailure {
+                        attachErr = R.string.messages_audio_missing
+                        chooseAudio()
                     }
                 },
-                enabled = !chat.sending && !preparing,
+                enabled = !chat.sending && !preparing && pending.isEmpty(),
                 modifier = Modifier.heightIn(min = 44.dp),
                 shape = RoundedCornerShape(999.dp),
             ) { Text(stringResource(R.string.messages_attach_audio)) }
+            OutlinedButton(
+                onClick = { attachErr = null; chooseAudio() },
+                enabled = !chat.sending && !preparing && pending.isEmpty(),
+                modifier = Modifier.heightIn(min = 44.dp),
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(stringResource(R.string.messages_pick_audio)) }
             OutlinedButton(
                 onClick = {
                     runCatching { pickDocument.launch(DOC_MIMES) }
@@ -323,6 +341,12 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                                     style = MaterialTheme.typography.labelSmall,
                                     color = c.inkSecondary,
                                 )
+                                if (f.kind == MessageAttachments.Kind.AUDIO && f.bytes != null) {
+                                    AudioPreview(f.bytes) {
+                                        pending = pending.filterNot { it.id == f.id }
+                                        attachErr = R.string.messages_audio_unreadable
+                                    }
+                                }
                             }
                             TextButton(onClick = {
                                 pending = pending.filterNot { it.id == f.id }
@@ -336,7 +360,8 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
             }
         }
         attachErr?.let { errId ->
-            Text(stringResource(errId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(stringResource(errId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
 
         val canSend = !chat.sending && !preparing && (Conversation.clean(text) != null || pending.isNotEmpty())
@@ -376,6 +401,33 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 ) { Text(message) }
             }
         }
+    }
+}
+
+@Composable
+private fun AudioPreview(bytes: ByteArray, onError: () -> Unit) {
+    var player by remember(bytes) { mutableStateOf<MediaPlayer?>(null) }
+    fun stop() {
+        player?.release()
+        player = null
+    }
+    LifecycleResumeEffect(bytes) { onPauseOrDispose { stop() } }
+    TextButton(onClick = {
+        if (player != null) stop()
+        else runCatching {
+            val audio = MediaPlayer()
+            player = audio
+            audio.setOnPreparedListener { if (player === it) it.start() }
+            audio.setOnCompletionListener { if (player === it) stop() }
+            audio.setOnErrorListener { failed, _, _ ->
+                if (player === failed) { stop(); onError() }
+                true
+            }
+            audio.setDataSource(MessageAttachments.AudioSource(bytes))
+            audio.prepareAsync()
+        }.onFailure { stop(); onError() }
+    }) {
+        Text(stringResource(if (player == null) R.string.messages_audio_play else R.string.messages_audio_stop))
     }
 }
 

@@ -53,9 +53,25 @@ const INTERDITES = [
   "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_EXTERNAL_STORAGE",
 ];
 
+/** aapt2 xmltree : vérifier le chemin de l'action, pas seulement la présence de la chaîne. */
+export function declareDictaphone(manifeste) {
+  const pile = [];
+  for (const ligne of manifeste.split("\n")) {
+    const element = /^(\s*)E: (\S+)/.exec(ligne);
+    if (element) {
+      const retrait = element[1].length;
+      while (pile.length && pile.at(-1).retrait >= retrait) pile.pop();
+      pile.push({ retrait, nom: element[2] });
+    } else if (/A: (?:\S+:)?name(?:\([^)]*\))?="android\.provider\.MediaStore\.RECORD_SOUND"/.test(ligne)
+        && pile.map((e) => e.nom).join("/") === "manifest/queries/intent/action") return true;
+  }
+  return false;
+}
+
 /** Rend la liste des écarts (vide = conforme) pour un APK LIVRÉ. */
 export function ecartsLivraison(inspection, approuvees) {
   const ecarts = { interdites: [], accessibilite: [], clair: [], liste: [] };
+  if (!declareDictaphone(inspection.manifeste)) ecarts.interdites.push("action RECORD_SOUND absente des requêtes du manifeste");
   for (const p of inspection.autorisations) if (INTERDITES.includes(p)) ecarts.interdites.push(`autorisation interdite : ${p}`);
   if (inspection.accessibilite) ecarts.accessibilite.push("le manifeste déclare un service d'accessibilité");
   if (inspection.reseauPersonnalise) ecarts.clair.push("le manifeste porte une configuration réseau personnalisée (networkSecurityConfig)");
