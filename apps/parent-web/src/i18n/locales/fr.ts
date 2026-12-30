@@ -1367,6 +1367,7 @@ const fr = {
         actionLabel: "Action (bloquer ou autoriser)",
         // Bouton icône (accessible) de retrait d'un domaine.
         remove: "Retirer {domain}",
+        ruleChangedError: "Cette règle a changé entre-temps : les listes ont été mises à jour, rien d’autre n’a été retiré.",
       },
 
       // Conflit : « Autoriser » un site qu'une règle « Bloquer » couvre encore sous une

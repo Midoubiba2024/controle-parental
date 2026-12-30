@@ -73,8 +73,13 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
    */
   async function allowSite(site: string, blockers: FilterRule[]) {
     if (blockers.length) {
-      const { error } = await supabase.from("filter_rules").delete().in("id", blockers.map((r) => r.id));
+      const { data, error } = await supabase.from("filter_rules")
+        .delete().in("id", blockers.map((r) => r.id)).eq("action", "block").select("id");
       if (error) return { error: errorMessage(error) };
+      if ((data?.length ?? 0) < blockers.length) {
+        void f.reloadSettings();
+        return { error: t("views.filtering.lists.ruleChangedError") };
+      }
     }
     const { error } = await supabase.from("filter_rules").upsert(
       { family_id: familyId, child_id: childId, domain: site, action: "allow" },
@@ -657,9 +662,15 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
       { onConflict: "child_id,domain" });
     return { error: error ? errorMessage(error) : null };
   }
-  async function removeRule(id: string) {
-    const { error } = await supabase.from("filter_rules").delete().eq("id", id);
-    return { error: error ? errorMessage(error) : null };
+  async function removeRule(id: string, expectedAction: FilterRuleAction) {
+    const { data, error } = await supabase.from("filter_rules")
+      .delete().eq("id", id).eq("action", expectedAction).select("id");
+    if (error) return { error: errorMessage(error) };
+    if ((data?.length ?? 0) < 1) {
+      void f.reloadSettings();
+      return { error: t("views.filtering.lists.ruleChangedError") };
+    }
+    return { error: null };
   }
 
   return (
@@ -681,12 +692,12 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
         <SiteListCard action="allow" rules={allow} allRules={f.rules} actions={actions}
           onSave={(d) => saveRule(d, "allow")}
           onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
-          onRemove={(id) => actions.run(id, () => removeRule(id), f.reloadSettings)}
+          onRemove={(id) => actions.run(id, () => removeRule(id, "allow"), f.reloadSettings)}
           reloadSettings={f.reloadSettings} />
         <SiteListCard action="block" rules={block} allRules={f.rules} actions={actions}
           onSave={(d) => saveRule(d, "block")}
           onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
-          onRemove={(id) => actions.run(id, () => removeRule(id), f.reloadSettings)}
+          onRemove={(id) => actions.run(id, () => removeRule(id, "block"), f.reloadSettings)}
           reloadSettings={f.reloadSettings} />
       </div>
     </div>
@@ -903,10 +914,16 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
     return { error: error ? errorMessage(error) : null };
   }
 
-  async function removeRules(ids: string[]) {
+  async function removeRules(ids: string[], expectedAction: FilterRuleAction = "allow") {
     if (ids.length === 0) return { error: null };
-    const { error } = await supabase.from("filter_rules").delete().in("id", ids);
-    return { error: error ? errorMessage(error) : null };
+    const { data, error } = await supabase.from("filter_rules")
+      .delete().in("id", ids).eq("action", expectedAction).select("id");
+    if (error) return { error: errorMessage(error) };
+    if ((data?.length ?? 0) < ids.length) {
+      void f.reloadSettings();
+      return { error: t("views.filtering.lists.ruleChangedError") };
+    }
+    return { error: null };
   }
 
   // Recherche et filtre ne servent qu'à la vue « Sites » : « Moteurs » et « Réseaux sociaux

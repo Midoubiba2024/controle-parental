@@ -241,6 +241,45 @@ try {
     await fermer15();
     console.log("✓ P15 — Listes de sites côte à côte, pastilles triées, recherche > 12, Tout afficher, tous les garde-fous");
   }
+  // ---- D01 : garde .eq("action", ...) lors du retrait de règle (autre parent a modifié la règle entre-temps) ----
+  {
+    const sD01 = creerServeur((t) => {
+      t.filter_policy[0].log_allowed = true;
+      t.filter_rules = [
+        { id: "r-flip-allow", family_id: FAM, child_id: CHILD, domain: "lumni.fr", action: "allow", note: null, created_at: il(60 * MIN) },
+        { id: "r-flip-block", family_id: FAM, child_id: CHILD, domain: "googlevideo.com", action: "block", note: null, created_at: il(60 * MIN) },
+      ];
+      t.domain_events = [
+        ev("ed1", "www.lumni.fr", "allowed", 5),
+        ev("ed2", "www.youtube.com", "blocked", 6),
+      ];
+    });
+    const { page: pD01, erreurs: errD01, fermer: fermerD01 } = await app.ouvrir(sD01, "filter", { taille: { width: 1280, height: 900 } });
+    const jD01 = pD01.locator("#filter-journal");
+    const rowOf = (site) => jD01.locator("tbody tr", { has: pD01.locator("code", { hasText: site }) }).first();
+
+    // 1) Autre parent change lumni.fr de allow -> block (même id via upsert) avant clic sur « Retirer de la liste blanche »
+    await rowOf("lumni.fr").getByRole("button", { name: "Bloquer lumni.fr" }).click();
+    sD01.tables.filter_rules.find((r) => r.id === "r-flip-allow").action = "block";
+    await jD01.getByRole("button", { name: "Retirer de la liste blanche" }).click();
+    await jD01.getByText(/Cette règle a changé entre-temps/).waitFor();
+    await repos(pD01);
+    assert.ok(sD01.tables.filter_rules.some((r) => r.id === "r-flip-allow" && r.action === "block"),
+      "D01 : le blocage posé par l'autre parent ne doit pas être supprimé");
+
+    // 2) Autre parent change googlevideo.com de block -> allow avant confirmation d'« Autoriser » sur youtube.com
+    await rowOf("youtube.com").getByRole("button", { name: "Autoriser youtube.com" }).click();
+    sD01.tables.filter_rules.find((r) => r.id === "r-flip-block").action = "allow";
+    await jD01.getByRole("button", { name: /Retirer la règle et autoriser/ }).click();
+    await jD01.getByText(/Cette règle a changé entre-temps/).waitFor();
+    await repos(pD01);
+    assert.ok(sD01.tables.filter_rules.some((r) => r.id === "r-flip-block" && r.action === "allow"),
+      "D01 : l'autorisation posée par l'autre parent ne doit pas être supprimée");
+
+    assert.deepEqual(errD01, []);
+    await fermerD01();
+    console.log("✓ D01 — Garde d'action lors du retrait de règle (liste blanche et déblocage)");
+  }
 } finally {
   await app.arreter();
 }
