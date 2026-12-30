@@ -110,7 +110,7 @@ export function useStepValue<T>(key: string, initial: T, mode: Mode = "detail"):
   }];
 }
 
-/** Une source absente, effacée ou hors filtre ne provoque aucune lecture supplémentaire. */
+/** La vue charge la source si nécessaire. Au montage de la ligne, la montrer une seule fois. */
 export function useAlertSource(table: "requests" | "app_inventory") {
   const source = useContext(NavigationContext)?.current.source;
   const id = source?.table === table ? source.id : null;

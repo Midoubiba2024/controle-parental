@@ -411,7 +411,11 @@ try {
   {
     const etat = serveur();
     const { context, page, erreurs, pastille } = await ouvrir(etat);
-    await avancer(page, etat, 9 * MIN);
+    for (let pas = 0; pas < 18; pas++) {
+      const avant = etat.battements.length;
+      await avancer(page, etat, 30 * S);
+      await attendre(() => etat.battements.length === avant + 1, `battement ${pas + 1} des 9 minutes`);
+    }
     const actif = etat.battements.length;
     assert.ok(actif >= 18, `${actif} battements en 9 min`);
     await avancer(page, etat, 2 * MIN);

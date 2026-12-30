@@ -829,8 +829,10 @@ try {
     await texte.click();
     await until(page, () => state.reads.has("demande"));
     await page.waitForFunction(() => localStorage.getItem("cp.view") === "requests");
-    await page.locator(".requests-pending .step-source").waitFor({ timeout: 5000 });
-    assert.match(await page.locator(".requests-pending .step-source").innerText(), /LEGO/i);
+    const demande = page.locator(".requests-pending .step-source");
+    await demande.waitFor({ timeout: 5000 });
+    await until(page, async () => /LEGO/i.test(await demande.innerText()));
+    assert.match(await demande.innerText(), /LEGO/i);
     await page.locator(".topbar").getByRole("button", { name: "Retour", exact: true }).click();
     await ligne.waitFor();
     ok("Texte sélectionné, appui long, sélection, ouverture de la demande et retour aux alertes");

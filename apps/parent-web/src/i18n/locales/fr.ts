@@ -823,14 +823,18 @@ const fr = {
         today: "Aujourd’hui",
         // {used} = durée déjà formatée (ex. « 1 h 05 »), {limit} = minutes.
         // {used} et {limit} = durées formatées (« 2 h 05 / 2 h 30 »).
+        mostUsed: "Appareil le plus avancé dans sa limite : {device}",
+        targetBonus: "+ {minutes} min pour {app}",
         usageOfLimit: "{used} / {limit}",
+        bonus: "+{minutes} min de bonus",
+        bonusDetail: "Limite de base : {base} + {minutes} min de bonus",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         bonusTodayDetail: "Limite de base : {base} + {minutes} min de bonus accordé aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère règle la limite de chaque jour (semaine et week-end) et celles des catégories conseillées.",
         // {usage} = « 45 min / 1 h 30 », ou la durée seule.
-        resume: "Aujourd’hui : {usage}",
-        resumeNone: "Aujourd’hui : {usage} · aucune limite",
+        resume: "{date} : {usage}",
+        resumeNone: "{date} : {usage} · aucune limite",
         choiceTitle: "Limite de temps : l’une ou l’autre",
         choiceHint: "Une seule des deux s’applique : celle que vous enregistrez en dernier. L’autre reste en réserve, prête à être remise.",
         choiceBoth: "En ce moment les deux jouent : chaque jour montre la limite qui s’y applique. Touchez « Enregistrer » sous celle que vous voulez garder seule.",
@@ -1153,9 +1157,12 @@ const fr = {
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
       emptyHistory: "Aucune décision sur cette période.",
+      sourceMissing: "La demande de cette alerte n’est plus disponible.",
+      recentPlusSource: "L’historique inclut les 100 dernières demandes et celle de l’alerte.",
       recentOnly: "L’historique porte sur les 100 dernières demandes.",
       summary: "Aujourd’hui en famille",
-      global: "Bonus pour tout · {minutes} min",
+      grantsError: "Impossible de charger les bonus du jour.",
+      global: "Bonus sur toutes les limites · {minutes} min",
       targeted: "{name} · {app} · + {minutes} min",
       unblocked: "Déblocages · applications ({apps}) · sites ({sites})",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
@@ -1181,8 +1188,9 @@ const fr = {
 
       grantBonus: {
         childLabel: "Enfant qui reçoit le bonus",
-        title: "Octroyer un bonus",
+        title: "Offrir un bonus",
         for: "Pour",
+        duration: "Durée",
         all: "Tout",
         apps: "Des applications",
         category: "Une catégorie",
@@ -1190,6 +1198,7 @@ const fr = {
         appsHint: "Chaque application cochée reçoit ces minutes en plus sur ses limites. Le temps affiché est celui d’aujourd’hui.",
         categoryHint: "Chaque application actuellement installée de cette catégorie reçoit ces minutes. Les installations futures ne sont pas incluses.",
         review: "+ {minutes} min pour {recipients} aujourd’hui",
+        reviewAll: "+ {minutes} min sur toutes les limites aujourd’hui",
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
@@ -3389,6 +3398,7 @@ const fr = {
     overview: {
       tiles: {
         exempt: "+ {duration} hors limite",
+        screenTimeDate: "Temps d’écran du {date}",
         screenTimeToday: "Temps d’écran aujourd’hui",
         installedApps: "Applications installées",
         battery: "Batterie",
@@ -3453,9 +3463,10 @@ const fr = {
       // <l>…</l> = mot mis sur sa propre ligne, au-dessus de la valeur.
       limitLabel: "<l>Limite</l> {value}",
       limitExceeded: {
-        one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
-        other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
+        one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus compris).",
+        other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus compris).",
       },
+      mostUsedDaily: "Pour chaque jour, seul le temps compté sur l’appareil le plus utilisé est affiché.",
       limitNeverExceeded: "Aucun jour au-delà de la limite actuelle sur ces 7 jours.",
       // Tendance : aujourd'hui (jusqu'ici) par rapport à hier (journée entière).
       trend: {
@@ -3670,6 +3681,7 @@ const fr = {
         month: "Ce mois",
         sinceMonth: "Depuis 1 mois",
       },
+      recentOnly: "Seuls les {count} appels les plus récents sont chargés. Les compteurs et les durées de la période peuvent être incomplets.",
       emptyPeriod: "Aucun appel sur cette période.",
       stats: {
         night: { one: "{count} appel de nuit (22 h – 7 h)", other: "{count} appels de nuit (22 h – 7 h)" },
