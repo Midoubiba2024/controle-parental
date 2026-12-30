@@ -1921,6 +1921,7 @@ const fr = {
         traceDotLabel: "{date} · ±{accuracy} m",
         requestedDotLabel: "Position demandée · {date} · ±{accuracy} m",
         positionLabel: "Position · {date} · ±{accuracy} m",
+        currentPositionLabel: "Position actuelle · {date} · ±{accuracy} m",
         sosPositionLabel: "SOS — Position · {date} · ±{accuracy} m",
       },
       events: {

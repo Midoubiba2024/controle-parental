@@ -26,8 +26,8 @@ export interface MapMarker {
   color: string;        // token CSS ("var(--series-1)") ou couleur littérale
   /** Texte BRUT du popup (jamais du HTML : peut contenir une saisie utilisateur). */
   label: string;
-  /** stop : arrêt d'un trajet ; focus : anneau autour du lieu désigné dans la liste. */
-  kind?: "dot" | "position" | "sos" | "stop" | "focus";
+  /** stop : arrêt d'un trajet ; current : position actuelle hors du tracé affiché ; focus : anneau autour du lieu désigné. */
+  kind?: "dot" | "position" | "current" | "sos" | "stop" | "focus";
   radiusPx?: number;
 }
 
@@ -239,12 +239,15 @@ export function MapCanvas({
     for (const m of markers) {
       const r = m.radiusPx ?? MARKER_RADIUS[m.kind ?? "dot"];
       const ring = m.kind === "focus";
+      const isCurrent = m.kind === "current";
       const mark = L.circleMarker([m.lat, m.lng], {
         radius: r,
-        color: resolveColor(ring ? m.color : "var(--c-map-marker-ring)"),
-        weight: m.kind === "sos" || ring ? 3 : 2,
-        fillColor: resolveColor(m.color),
-        fillOpacity: ring ? 0.15 : m.kind === "dot" ? 0.7 : 1,
+        color: resolveColor(ring || isCurrent ? m.color : "var(--c-map-marker-ring)"),
+        weight: m.kind === "sos" || ring || isCurrent ? 3 : 2,
+        dashArray: isCurrent ? "4 3" : undefined,
+        fillColor: resolveColor(isCurrent ? "var(--c-surface)" : m.color),
+        fillOpacity: ring ? 0.15 : isCurrent ? 0.92 : m.kind === "dot" ? 0.7 : 1,
+        className: isCurrent ? "map-marker-current" : undefined,
         // L'anneau entoure un lieu déjà marqué : il ne prend ni son clic ni son popup.
         interactive: !ring,
       }).addTo(group);
@@ -252,7 +255,7 @@ export function MapCanvas({
       mark.bindPopup(textContent(m.label));
       const ll = L.latLng(m.lat, m.lng);
       allPts.push(ll);
-      trackPts.push(ll);
+      if (!isCurrent) trackPts.push(ll);
     }
 
     if (followPoint) allPts.push(L.latLng(followPoint.lat, followPoint.lng));
@@ -278,7 +281,7 @@ export function MapCanvas({
       return;
     }
 
-    const framed = markers.filter((m) => m.kind !== "focus");
+    const framed = markers.filter((m) => m.kind !== "focus" && m.kind !== "current");
     const linePoints = lines.flat();
     if (framing === "fitTrack" && trackPts.length > 0) {
       const sig = JSON.stringify({
@@ -394,4 +397,4 @@ function textContent(label: string): HTMLElement {
 function round(v: number): number { return Math.round(v * 1e5) / 1e5; }
 
 /** Rayon en pixels de chaque sorte de marqueur (l'identité ne repose jamais sur la couleur seule : libellé du popup). */
-const MARKER_RADIUS: Record<NonNullable<MapMarker["kind"]>, number> = { dot: 5, stop: 8, position: 9, sos: 11, focus: 15 };
+const MARKER_RADIUS: Record<NonNullable<MapMarker["kind"]>, number> = { dot: 5, stop: 8, position: 9, current: 10, sos: 11, focus: 15 };

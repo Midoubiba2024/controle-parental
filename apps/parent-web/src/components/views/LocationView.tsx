@@ -206,6 +206,33 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     label: t("views.location.map.zoneLabel", { type: GEOFENCE_TYPE_LABEL[g.type], name: g.name, radius: g.radius_m }),
   })), [loc.geofences, locale]);
 
+  // P16 — Cadrage de la carte : position actuelle au centre (vue récente et jour), trajet sur plusieurs jours.
+  const isMultiDay = period != null && period.from !== period.to;
+  const periodLastPoint = useMemo(() => {
+    let best: { lat: number; lng: number; ms: number } | null = null;
+    for (const g of periodView?.groups ?? []) {
+      const p = g.points[g.points.length - 1];
+      if (p && (!best || p.ms > best.ms)) best = { lat: p.lat, lng: p.lng, ms: p.ms };
+    }
+    return best;
+  }, [periodView]);
+  const currentPos = useMemo(() => (last ? { lat: last.latitude, lng: last.longitude } : null), [last]);
+  const followPoint = useMemo(() => {
+    if (isMultiDay) return currentPos ?? (periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : null);
+    if (period) {
+      if (periodIsLive(period, today) && last && localDayKey(last.captured_at) === today) {
+        const lastMs = Date.parse(last.captured_at);
+        if (!periodLastPoint || lastMs >= periodLastPoint.ms) return currentPos;
+      }
+      return periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : (periodIsLive(period, today) ? currentPos : null);
+    }
+    if (selectedDay) {
+      const head = shown[shown.length - 1];
+      return head ? { lat: head.latitude, lng: head.longitude } : null;
+    }
+    return currentPos;
+  }, [isMultiDay, period, periodLastPoint, currentPos, last, today, selectedDay, shown]);
+
   const markers: MapMarker[] = useMemo(() => {
     const out: MapMarker[] = [];
     const spot = (date: string, accuracy: number | null) => ({ date: fmtDateTime(date), accuracy: Math.round(accuracy ?? 0) });
@@ -229,6 +256,28 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         });
         for (const s of g.steps) {
           if (s.kind === "stop") out.push({ id: s.key, lat: s.lat, lng: s.lng, color: "var(--series-5)", kind: "stop", label: texts.label(s) });
+        }
+      }
+      // D09 : repère « position actuelle » distinct et daté quand le point visé n'est pas
+      // dans le tracé affiché (ex. avant la relecture de 30 s, ou recentrage depuis une période passée),
+      // jamais relié au trajet.
+      if (last && followPoint === currentPos) {
+        const lastMs = Date.parse(last.captured_at);
+        const inTrack = (periodView?.groups ?? []).some((g) =>
+          g.points.some((p) => Math.abs(p.ms - lastMs) <= 1000
+            && Math.abs(p.lat - last.latitude) < 1e-5
+            && Math.abs(p.lng - last.longitude) < 1e-5),
+        );
+        if (!inTrack) {
+          const isSos = sos != null && isSosFixOf(sos, last);
+          out.push({
+            id: `current-${last.id}`,
+            lat: last.latitude,
+            lng: last.longitude,
+            color: isSos ? "var(--danger)" : "var(--c-accent)",
+            kind: "current",
+            label: t(isSos ? "views.location.map.sosPositionLabel" : "views.location.map.currentPositionLabel", spot(last.captured_at, last.accuracy_m)),
+          });
         }
       }
     } else {
@@ -260,7 +309,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         label: focus.step ? texts.label(focus.step) : answer ?? "" });
     }
     return out;
-  }, [shown, last, selectedDay, sos, locale, period, periodView, focus, answer]);
+  }, [shown, last, selectedDay, sos, locale, period, periodView, focus, answer, followPoint, currentPos]);
 
   // --- P18 : Historique des trajets (positions déjà gardées, sans appel extérieur) ---------
   const tripsRange = useMemo(() => periodRange(tripsPeriod, today), [tripsPeriod, today]);
@@ -331,33 +380,6 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))];
     return selectedTrip ? [...base, selectedTrip.path] : base;
   }, [period, periodView, shown, selectedTrip]);
-
-  // P16 — Cadrage de la carte : position actuelle au centre (vue récente et jour), trajet sur plusieurs jours.
-  const isMultiDay = period != null && period.from !== period.to;
-  const periodLastPoint = useMemo(() => {
-    let best: { lat: number; lng: number; ms: number } | null = null;
-    for (const g of periodView?.groups ?? []) {
-      const p = g.points[g.points.length - 1];
-      if (p && (!best || p.ms > best.ms)) best = { lat: p.lat, lng: p.lng, ms: p.ms };
-    }
-    return best;
-  }, [periodView]);
-  const currentPos = useMemo(() => (last ? { lat: last.latitude, lng: last.longitude } : null), [last]);
-  const followPoint = useMemo(() => {
-    if (isMultiDay) return currentPos ?? (periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : null);
-    if (period) {
-      if (periodIsLive(period, today) && last && localDayKey(last.captured_at) === today) {
-        const lastMs = Date.parse(last.captured_at);
-        if (!periodLastPoint || lastMs >= periodLastPoint.ms) return currentPos;
-      }
-      return periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : (periodIsLive(period, today) ? currentPos : null);
-    }
-    if (selectedDay) {
-      const head = shown[shown.length - 1];
-      return head ? { lat: head.latitude, lng: head.longitude } : null;
-    }
-    return currentPos;
-  }, [isMultiDay, period, periodLastPoint, currentPos, last, today, selectedDay, shown]);
 
   // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernier point
   // réellement affiché). D07 : jamais la position actuelle quand elle n'est pas dans la période ou

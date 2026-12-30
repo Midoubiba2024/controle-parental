@@ -659,6 +659,64 @@ cas("D11 — L'historique des trajets se rafraîchit quand sa période contient 
   await jusquA(async () => (await carteTrajets.locator(".trip-history-item").count()) === 3, "D11 : le nouveau trajet d'aujourd'hui apparaît dans l'historique");
 });
 
+cas("D09 — Un repère distinct et daté marque la position actuelle hors du tracé affiché, jamais relié au trajet", "location", hierEtAujourdhui, async ({ s, page }) => {
+  const quatorzeH = new Date(a(0, 14, 0));
+  const expSimule = Math.floor(quatorzeH.getTime() / 1000) + 7200;
+  await page.evaluate((exp) => {
+    const cle = "sb-demo-cocon-auth-token";
+    const brut = localStorage.getItem(cle);
+    if (!brut) return;
+    const sess = JSON.parse(brut);
+    sess.expires_at = exp;
+    localStorage.setItem(cle, JSON.stringify(sess));
+  }, expSimule);
+  await page.route("**/auth/v1/token*", async (route) => {
+    const raw = await page.evaluate(() => localStorage.getItem("sb-demo-cocon-auth-token"));
+    const sess = raw ? JSON.parse(raw) : {};
+    sess.expires_at = expSimule;
+    sess.expires_in = 7200;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify(sess),
+    });
+  });
+  await page.clock.install({ time: quatorzeH });
+  await page.clock.pauseAt(quatorzeH);
+
+  // 1) Aujourd'hui : avant la relecture (30 s), la nouvelle position a son repère « Position actuelle » distinct et daté, non relié au tracé.
+  await choisir(page, "Hier");
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  await choisir(page, "Aujourd’hui");
+  await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
+  const repere = page.locator(".map-frame .map-marker-current");
+  egal(await repere.count(), 0, "la position actuelle est déjà dans le tracé d'aujourd'hui");
+
+  await positionArrive(s, page, ECOLE, a(0, 14, 0), { figee: true });
+  await jusquA(async () => (await repere.count()) === 1, "D09 : repère distinct de la position actuelle avant la relecture des 30 s");
+  egal(await traits(page), 0, "D09 : la position actuelle hors tracé n'est pas reliée au trajet");
+  await repere.click();
+  const popup = page.locator(".map-frame .leaflet-popup-content");
+  await popup.waitFor();
+  const textePopup = propre(await popup.innerText());
+  verifier(/Position actuelle/i.test(textePopup) && /14:00/.test(textePopup),
+    `D09 : le repère doit être daté (« Position actuelle » + heure), lu « ${textePopup} »`);
+
+  // Après la relecture (31 s), la position fait partie du tracé : le repère séparé s'efface.
+  await page.clock.fastForward(31_000);
+  await resultat(page).getByText(/^2 positions · /).waitFor();
+  await jusquA(async () => (await repere.count()) === 0, "une fois la position intégrée au tracé, plus de repère séparé");
+
+  // 2) Période passée multi-jours (« Semaine précédente ») : recentrer sur la position actuelle affiche aussi le repère distinct, jamais relié.
+  await choisir(page, "Semaine");
+  await page.getByRole("button", { name: "Semaine précédente" }).click();
+  await page.clock.fastForward(1_000);
+  await page.getByTestId("map-recenter").click();
+  await jusquA(async () => (await repere.count()) === 1, "D09 : repère distinct en recentrant sur la position actuelle depuis une période passée");
+  egal(await traits(page), 0, "D09 : jamais relié au tracé d'une période passée");
+});
+
 cas("Écran de 320 px, texte agrandi à 200 % : la période, ses dates et la liste des arrêts ne dépassent pas", "location", hierEtAujourdhui, async ({ page }) => {
   const depasse = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   await fleche(page, "Jour précédent").click();
