@@ -451,6 +451,48 @@ cas("D06 — Effacer un jour vide la sélection d'arrêt, son anneau sur la cart
     "l'arrêt effacé ne doit plus être la cible de l'adresse exacte");
 });
 
+/** Hier, aujourd'hui, et deux jours plus anciens pour déclencher une relecture de la période affichée. */
+const avecJoursAnciens = (t) => {
+  hierEtAujourdhui(t);
+  t.location_fixes.push(position(a(2, 9, 0), MAISON), position(a(3, 9, 0), MAISON));
+};
+cas("D08 — Recentrer et Tout voir retirent la sélection d'arrêt ; une relecture ne ramène pas la carte sur l'ancien arrêt", "location", avecJoursAnciens, async ({ page }) => {
+  await page.getByRole("button", { name: "Jour précédent" }).click();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  const ecole = page.getByRole("button", { name: /Arrêt — École des Tilleuls de 08:45/ });
+  const effacerJour = async (n) => {
+    await joursAEffacer(page).filter({ hasText: jourEtMois(n) }).locator("input.row-check").check();
+    const outils = page.locator('.erase-bar[data-erase="locations"]');
+    await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
+    const confirmer = outils.getByRole("button", { name: /^Effacer définitivement/ });
+    await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
+    await confirmer.click();
+    await jusquA(async () => (await joursAEffacer(page).filter({ hasText: jourEtMois(n) }).count()) === 0, `jour ${n} effacé`);
+    await repos(page);
+  };
+
+  // « Recentrer » retire la sélection ; la relecture de la période ne la ramène pas.
+  await ecole.click();
+  egal(await ecole.getAttribute("aria-pressed"), "true", "arrêt désigné");
+  await jusquA(async () => (await anneaux(page)) === 1, "arrêt entouré sur la carte");
+  await page.getByTestId("map-recenter").click();
+  await repos(page);
+  egal(await ecole.getAttribute("aria-pressed"), "false", "« Recentrer » retire la sélection d'arrêt");
+  await effacerJour(2);
+  egal(await ecole.getAttribute("aria-pressed"), "false", "une relecture ne resélectionne pas l'arrêt après « Recentrer »");
+  egal(await anneaux(page), 0, "une relecture ne remet pas l'anneau de l'arrêt après « Recentrer »");
+
+  // Même chose avec « Tout voir ».
+  await ecole.click();
+  await jusquA(async () => (await anneaux(page)) === 1, "arrêt entouré sur la carte");
+  await page.getByTestId("map-fit-all").click();
+  await repos(page);
+  egal(await ecole.getAttribute("aria-pressed"), "false", "« Tout voir » retire la sélection d'arrêt");
+  await effacerJour(3);
+  egal(await ecole.getAttribute("aria-pressed"), "false", "une relecture ne resélectionne pas l'arrêt après « Tout voir »");
+  egal(await anneaux(page), 0, "une relecture ne remet pas l'anneau de l'arrêt après « Tout voir »");
+});
+
 cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul trait", "location", (t) => {
   hierEtAujourdhui(t);
   t.devices.push({ ...t.devices[0], id: AUTRE_APPAREIL, label: "Téléphone de Léa", model: "Téléphone" });

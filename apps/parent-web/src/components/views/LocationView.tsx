@@ -377,15 +377,26 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
 
   // Chaque appui replace la carte, même sur la ligne déjà désignée (la carte a pu être déplacée).
   const shows = useRef(0);
+  const prevSelectedStepRef = useRef<string | null>(selectedStepKey);
   const showStep = (step: Step) => {
     shows.current += 1;
+    prevSelectedStepRef.current = step.key;
     setSelectedStepKey(step.key);
     setFocus({ key: `${step.key}#${shows.current}`, points: stepPoints(step), step });
     // Petit écran : la carte est plus haut que la liste.
     mapBox.current?.scrollIntoView({ block: "nearest" });
   };
+  // D08 : un recadrage explicite (« Recentrer » / « Tout voir ») retire toute sélection
+  // d'arrêt ou de trajet afin qu'une relecture ultérieure ne ramène jamais sur l'ancien arrêt.
+  const clearSelection = () => {
+    prevSelectedStepRef.current = null;
+    setFocus(null);
+    setSelectedStepKey(null);
+    setSelectedTripKey(null);
+  };
   useEffect(() => {
     if (selectedStepKey === null) {
+      prevSelectedStepRef.current = null;
       setFocus((cur) => (cur?.step ? null : cur));
       return;
     }
@@ -394,11 +405,16 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       // D06 : la relecture confirme que l'étape n'existe plus (jour effacé) : on vide la
       // sélection, son anneau et la cible d'adresse exacte. Jamais pendant une lecture.
       if (period && !track.loading && track.track !== null && !track.error) {
+        prevSelectedStepRef.current = null;
         setSelectedStepKey(null);
         setFocus((cur) => (cur?.step ? null : cur));
       }
       return;
     }
+    // D08 : ne recadrer sur une étape que sur un choix explicite du parent (ou navigation d'historique),
+    // jamais lors d'une simple relecture alors que la carte a été déplacée ou recadrée.
+    if (prevSelectedStepRef.current === selectedStepKey) return;
+    prevSelectedStepRef.current = selectedStepKey;
     setFocus((cur) => {
       if (cur?.step?.key === found.key) return cur;
       shows.current += 1;
@@ -512,18 +528,18 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
             <div className="map-controls">
               {!isMultiDay && mapMoved && followPoint && (
                 <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter"
-                  onClick={() => { setFocus(null); setRecenterSeq((n) => n + 1); }}>
+                  onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
                   <LocateFixed {...ic} size={17} />{t("views.location.map.recenter")}
                 </button>
               )}
               {isMultiDay && followPoint && (
                 <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter_current"
-                  onClick={() => { setFocus(null); setRecenterSeq((n) => n + 1); }}>
+                  onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
                   <LocateFixed {...ic} size={17} />{t("views.location.map.recenterCurrent")}
                 </button>
               )}
               <button type="button" className="ghost" data-testid="map-fit-all" data-help="map_fit_all"
-                onClick={() => { setFocus(null); setFitAllSeq((n) => n + 1); }}>
+                onClick={() => { clearSelection(); setFitAllSeq((n) => n + 1); }}>
                 <Maximize2 {...ic} size={17} />{t("views.location.map.fitAll")}
               </button>
             </div>
