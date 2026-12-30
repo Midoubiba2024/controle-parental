@@ -17,22 +17,27 @@ import org.junit.Test
 class Urgence112RetientLesMessagesTest {
 
     @Test fun `le 112 de l'écran de pause retient les messages avant d'ouvrir le composeur`() =
-        retientAvantDOuvrir("enforce/PauseScreenController.kt", "override fun onEmergency(", "start(dial)")
+        retientAvantDOuvrir("enforce/PauseScreenController.kt", "override fun onEmergency(", "DialerIntent.open(")
 
     @Test fun `le 112 de l'appli retient les messages avant d'ouvrir le composeur`() =
-        retientAvantDOuvrir("ui/MyDataScreen.kt", "private fun openDialer(", "context.startActivity(")
+        retientAvantDOuvrir("ui/MyDataScreen.kt", "private fun openDialer(", "DialerIntent.open(")
 
     @Test fun `« Appeler papa ou maman » pendant un SOS retient les messages avant d'ouvrir le composeur`() =
-        retientAvantDOuvrir("location/SosExtrasCard.kt", "private fun dial(", "context.startActivity(")
+        retientAvantDOuvrir("location/SosExtrasCard.kt", "private fun dial(", "DialerIntent.open(")
 
-    @Test fun `aucun autre endroit de l'appli n'ouvre le composeur`() {
-        val ouverture = Regex("Intent\\((Intent\\.ACTION_DIAL|SosCall\\.ACTION)")
-        val trouves = File(RepoFiles.root, CODE).walkTopDown()
-            .filter { it.extension == "kt" && ouverture.containsMatchIn(it.readText()) }.map { it.name }.toSortedSet()
-        // AttentionCoordinator : le 112 de la carte et de l'écran de sonnerie, retenu dans emergencyPlan.
+    @Test fun `aucun autre endroit de l'appli ne fabrique un intent de composeur`() {
+        val ouverture = Regex(
+            """Intent\.ACTION_DIAL|SosCall\.ACTION|"android\.intent\.action\.DIAL"|Intent\s*\(\s*"com\.android\.phone\.EmergencyDialer\.DIAL"""",
+        )
+        val trouves = File(RepoFiles.root, CODE).walkTopDown().filter { it.extension == "kt" }.filter { fichier ->
+            val code = fichier.readText()
+                .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+                .replace(Regex("//.*"), "")
+            ouverture.containsMatchIn(code)
+        }.map { it.name }.toSortedSet()
         assertEquals(
-            "un nouveau bouton qui ouvre le composeur doit d'abord appeler AttentionCoordinator.onDialerOpening()",
-            sortedSetOf("AttentionCoordinator.kt", "MyDataScreen.kt", "PauseScreenController.kt", "SosExtrasCard.kt"), trouves,
+            "tout nouvel intent de composeur doit passer par DialerIntent.open()",
+            sortedSetOf("DialerIntent.kt"), trouves,
         )
     }
 
