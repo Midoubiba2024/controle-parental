@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { errorMessage, useI18n } from "../../i18n";
 import { supabase } from "../../lib/supabase";
@@ -186,6 +186,17 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   }, [periodMessages, searchOpen, searchQuery]);
 
   const decorated = useMemo(() => decorateMessages(visibleMessages), [visibleMessages]);
+  const dayGroups = useMemo(() => {
+    const groups: { day: string; items: typeof decorated }[] = [];
+    for (const item of decorated) {
+      if (item.daySeparator || groups.length === 0) {
+        groups.push({ day: item.daySeparator ?? localDayKey(item.msg.created_at), items: [item] });
+      } else {
+        groups[groups.length - 1].items.push(item);
+      }
+    }
+    return groups;
+  }, [decorated]);
   const sentCount = useMemo(() => visibleMessages.filter((m) => m.sender === "parent").length, [visibleMessages]);
   const receivedCount = visibleMessages.length - sentCount;
   const sel = useEraseSelection(useMemo(() => visibleMessages.map((m) => m.id), [visibleMessages]));
@@ -499,52 +510,52 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                 title={searchOpen && searchQuery.trim() ? t("views.messages.searchEmpty") : t("views.messages.emptyPeriod")} />
             )}
 
-            {decorated.map(({ msg: m, daySeparator, groupedWithPrev, groupedWithNext, emojiOnly }, idx) => {
-              const mine = m.sender === "parent";
-              const atts = attachmentsByMsg.get(m.id) ?? [];
-              const bigEmoji = emojiOnly && atts.length === 0;
-              const nextMsg = decorated[idx + 1]?.msg;
-              const receiptDiffers = mine && groupedWithNext && Boolean(m.read_at) !== Boolean(nextMsg?.read_at);
-              return (
-                <Fragment key={m.id}>
-                  {daySeparator && (
-                    <div className="chat-day-sep" role="separator">
-                      <span>{daySepLabel(daySeparator)}</span>
-                    </div>
-                  )}
-                  <div className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
-                    <div className={`bubble${bigEmoji ? " is-emoji-only" : ""}`}>
-                      {m.body}
-                      {atts.length > 0 && <MessageAttachmentsList items={atts} />}
-                    </div>
-                    {(!groupedWithNext || selecting || m.source_command_id || receiptDiffers) && (
-                      <div className="bubble-meta">
-                        {selecting && (
-                          <RowCheck sel={sel} id={m.id} label={`${firstGraphemes(m.body, 40)} — ${fmtDateTime(m.created_at)}`} />
-                        )}
-                        {m.source_command_id && (
-                          <span className="badge" style={{ marginInlineEnd: 6 }}>{t("views.messages.screenMirrorBadge")}</span>
-                        )}
-                        <span>{fmt.time(m.created_at)}</span>
-                        {mine && (
-                          m.read_at ? (
-                            <span className="chat-receipt is-read" data-receipt="read"
-                              title={t("views.messages.receiptRead")} aria-label={t("views.messages.receiptRead")}>
-                              <CheckCheck {...icSm} size={15} />
-                            </span>
-                          ) : (
-                            <span className="chat-receipt" data-receipt="sent"
-                              title={t("views.messages.receiptSent")} aria-label={t("views.messages.receiptSent")}>
-                              <Check {...icSm} size={15} />
-                            </span>
-                          )
-                        )}
+            {dayGroups.map((group) => (
+              <div key={group.day} className="chat-day-group">
+                <div className="chat-day-sep" role="separator">
+                  <span>{daySepLabel(group.day)}</span>
+                </div>
+                {group.items.map(({ msg: m, groupedWithPrev, groupedWithNext, emojiOnly }, idx) => {
+                  const mine = m.sender === "parent";
+                  const atts = attachmentsByMsg.get(m.id) ?? [];
+                  const bigEmoji = emojiOnly && atts.length === 0;
+                  const nextMsg = group.items[idx + 1]?.msg;
+                  const receiptDiffers = mine && groupedWithNext && Boolean(m.read_at) !== Boolean(nextMsg?.read_at);
+                  return (
+                    <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
+                      <div className={`bubble${bigEmoji ? " is-emoji-only" : ""}`}>
+                        {m.body}
+                        {atts.length > 0 && <MessageAttachmentsList items={atts} />}
                       </div>
-                    )}
-                  </div>
-                </Fragment>
-              );
-            })}
+                      {(!groupedWithNext || selecting || m.source_command_id || receiptDiffers) && (
+                        <div className="bubble-meta">
+                          {selecting && (
+                            <RowCheck sel={sel} id={m.id} label={`${firstGraphemes(m.body, 40)} — ${fmtDateTime(m.created_at)}`} />
+                          )}
+                          {m.source_command_id && (
+                            <span className="badge" style={{ marginInlineEnd: 6 }}>{t("views.messages.screenMirrorBadge")}</span>
+                          )}
+                          <span>{fmt.time(m.created_at)}</span>
+                          {mine && (
+                            m.read_at ? (
+                              <span className="chat-receipt is-read" data-receipt="read"
+                                title={t("views.messages.receiptRead")} aria-label={t("views.messages.receiptRead")}>
+                                <CheckCheck {...icSm} size={15} />
+                              </span>
+                            ) : (
+                              <span className="chat-receipt" data-receipt="sent"
+                                title={t("views.messages.receiptSent")} aria-label={t("views.messages.receiptSent")}>
+                                <Check {...icSm} size={15} />
+                              </span>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
 
           {newBelow > 0 && (

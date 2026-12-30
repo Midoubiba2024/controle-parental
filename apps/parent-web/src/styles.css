@@ -3161,9 +3161,12 @@ table.tbl.journal-tbl td.t-actions { text-align: end; }
 }
 .chat-thread {
   flex: 1 1 auto; min-height: 260px; max-height: min(56vh, 520px);
-  padding: 14px 12px; border-radius: var(--r-panel);
+  padding: 6px 12px 14px; border-radius: var(--r-panel);
   border: 1px solid var(--c-border);
   background: var(--c-sunken);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.chat-day-group {
   display: flex; flex-direction: column; gap: 10px;
 }
 .chat-shell[data-chat-theme="warm"] .chat-thread {
@@ -3178,7 +3181,9 @@ table.tbl.journal-tbl td.t-actions { text-align: end; }
 .chat-older-wrap { display: flex; justify-content: center; margin-bottom: 4px; }
 .chat-older-btn { min-height: 40px; border-radius: var(--r-pill); font-size: var(--fs-small); }
 .chat-day-sep {
-  display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 2px;
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  margin: 0; padding: 8px 0 4px; pointer-events: none;
 }
 .chat-day-sep::before, .chat-day-sep::after {
   content: ""; flex: 1; height: 1px; background: var(--c-divider);

@@ -144,11 +144,20 @@ try {
     // Aucun appel extérieur
     assert.deepEqual(exterieurs, []);
 
+    const chatThread = conv.locator(".chat-thread");
+    const todaySepPill = conv.locator(".chat-day-sep > span", { hasText: "Aujourd’hui" });
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await repos(page);
-      const [mBox, sBox] = await Promise.all([modeBtn.boundingBox(), sendBtn.boundingBox()]);
+      const [mBox, sBox, tBox, thBox, sepBox] = await Promise.all([
+        modeBtn.boundingBox(), sendBtn.boundingBox(), chatThread.boundingBox(),
+        themePicker.boundingBox(), todaySepPill.boundingBox(),
+      ]);
       assert.ok(mBox && sBox && Math.abs(mBox.y - sBox.y) <= 6, `bouton mode à côté d'Envoyer (${width} px)`);
+      assert.ok(tBox && sepBox && sepBox.y >= tBox.y + 4 && sepBox.y + sepBox.height <= tBox.y + tBox.height,
+        `D-2 : séparateur « Aujourd’hui » mangé par le haut de la conversation (${width} px) : ${JSON.stringify({ sepBox, tBox })}`);
+      assert.ok(thBox && sepBox && sepBox.y >= thBox.y + thBox.height - 1,
+        `D-2 : séparateur « Aujourd’hui » chevauche la rangée des thèmes (${width} px) : ${JSON.stringify({ sepBox, thBox })}`);
       if (width === 1280 || width === 390) {
         await capturerPage(page, join(app.captures, `p21-messagerie-${width}.png`));
       }
