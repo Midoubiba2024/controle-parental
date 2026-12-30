@@ -685,6 +685,13 @@ test("D02 : allowingRulesFor et rulesAllowingBlock repèrent les sous-domaines, 
   assert.deepEqual(ids(m.rulesAllowingBlock("exemple.fr", [rule("exemple.fr", "allow")])), [],
     "règle exacte remplacée par l'upsert : pas un conflit");
   assert.deepEqual(ids(m.allowingRulesFor("youtube.com", ["www.youtube.com"], [rule("googlevideo.com", "allow")])), ["googlevideo.com"]);
+  assert.deepEqual(ids(m.rulesAllowingBlock("youtube.com", [rule("googlevideo.com", "allow")])), ["googlevideo.com"],
+    "adresse annexe sous youtube.com : conflit à retirer");
+  // Autorisation sur un domaine parent plus large : PAS un conflit (la liste noire passe avant la liste blanche).
+  assert.deepEqual(m.rulesAllowingBlock("chat.exemple.fr", [rule("exemple.fr", "allow")]), [],
+    "autorisation du parent exemple.fr gardée lors du blocage de chat.exemple.fr");
+  assert.deepEqual(m.rulesAllowingBlock("m.youtube.com", [rule("youtube.com", "allow")]), [],
+    "autorisation du parent youtube.com gardée lors du blocage de m.youtube.com");
 });
 
 // --- D03 : honnêteté de la légende et de l'effet de la liste noire (fr.ts) ---------------------

@@ -264,7 +264,7 @@ try {
     await rowOf("lumni.fr").getByRole("button", { name: "Bloquer lumni.fr" }).click();
     sD01.tables.filter_rules.find((r) => r.id === "r-flip-allow").action = "block";
     await jD01.getByRole("button", { name: "Retirer de la liste blanche" }).click();
-    await jD01.getByText(/Cette règle a changé entre-temps/).waitFor();
+    await rowOf("lumni.fr").getByText(/Cette règle a changé entre-temps/).waitFor();
     await repos(pD01);
     assert.ok(sD01.tables.filter_rules.some((r) => r.id === "r-flip-allow" && r.action === "block"),
       "D01 : le blocage posé par l'autre parent ne doit pas être supprimé");
@@ -273,7 +273,7 @@ try {
     await rowOf("youtube.com").getByRole("button", { name: "Autoriser youtube.com" }).click();
     sD01.tables.filter_rules.find((r) => r.id === "r-flip-block").action = "allow";
     await jD01.getByRole("button", { name: /Retirer la règle et autoriser/ }).click();
-    await jD01.getByText(/Cette règle a changé entre-temps/).waitFor();
+    await rowOf("youtube.com").getByText(/Cette règle a changé entre-temps/).waitFor();
     await repos(pD01);
     assert.ok(sD01.tables.filter_rules.some((r) => r.id === "r-flip-block" && r.action === "allow"),
       "D01 : l'autorisation posée par l'autre parent ne doit pas être supprimée");
@@ -315,6 +315,30 @@ try {
     assert.deepEqual(errD02, []);
     await fermerD02();
     console.log("✓ D02 — Autorisations d'hôtes / www. détectées, nommées et retirées lors du blocage");
+  }
+
+  // ---- D02 (suite) : bloquer un sous-domaine garde l'autorisation du site parent en un seul geste ----
+  {
+    const sD02Sub = creerServeur((t) => {
+      t.filter_rules = [
+        { id: "r-parent-allow", family_id: FAM, child_id: CHILD, domain: "exemple.fr", action: "allow", note: null, created_at: il(60 * MIN) },
+      ];
+    });
+    const { page: pSub, erreurs: errSub, fermer: fermerSub } = await app.ouvrir(sD02Sub, "filter", { taille: { width: 1280, height: 900 } });
+    const blocNoire = pSub.getByTestId("site-list-block");
+    await blocNoire.getByRole("textbox").fill("chat.exemple.fr");
+    await blocNoire.getByRole("button", { name: "Bloquer", exact: true }).click();
+    // Aucune boîte de confirmation de conflit : ajouté en un seul geste, et exemple.fr reste autorisé.
+    await jusquA(() => sD02Sub.tables.filter_rules.some((r) => r.domain === "chat.exemple.fr" && r.action === "block"),
+      "chat.exemple.fr ajouté en liste noire en un seul geste");
+    await repos(pSub);
+    assert.equal(await blocNoire.locator(".confirm-box").count(), 0,
+      "aucune demande de retrait de l'autorisation parentale exemple.fr");
+    assert.ok(sD02Sub.tables.filter_rules.some((r) => r.domain === "exemple.fr" && r.action === "allow"),
+      "l'autorisation parentale exemple.fr reste en liste blanche");
+    assert.deepEqual(errSub, []);
+    await fermerSub();
+    console.log("✓ D02 — Bloquer un sous-domaine garde l'autorisation du domaine parent en un geste");
   }
 } finally {
   await app.arreter();

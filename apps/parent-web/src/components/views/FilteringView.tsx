@@ -1203,7 +1203,7 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
             const prot = touchesProtected(s.site);
             const blockers = blockingRulesFor(s.site, s.hosts, rules);
             const allowRules = allowingRulesFor(s.site, s.hosts, rules);
-            const allowConflicts = allowRules.filter((r) => r.domain !== ruleDomain(s.site));
+            const allowConflicts = rulesAllowingBlock(s.site, rules);
             const allowedByRule = rulesCovering(s.site, rules, "allow").length > 0;
             const blockedByRule = rulesCovering(s.site, rules, "block").length > 0;
             // « Autoriser » masqué seulement si une règle l'autorise ET qu'aucune ne le bloque encore.

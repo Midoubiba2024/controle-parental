@@ -351,13 +351,21 @@ export function allowingRulesFor<R extends RuleLike>(site: string, hosts: readon
 }
 
 /**
- * « Bloquer » [site] : règles « Autoriser » qui contrediraient le blocage sans
- * être remplacées par l'upsert sur le nom normalisé (sous-domaine, ancien « www. »,
- * adresse annexe de youtube.com).
+ * « Bloquer » [site] : règles « Autoriser » situées SUR ce site ou EN DESSOUS qui
+ * contrediraient le blocage sans être remplacées par l'upsert sur le nom normalisé
+ * (ancien « www. », sous-domaine, adresse annexe de youtube.com quand on bloque
+ * youtube.com). Une autorisation sur un domaine PLUS LARGE (ex. exemple.fr quand on
+ * bloque chat.exemple.fr) reste valide et n'est pas un conflit : la liste noire passe
+ * avant la liste blanche sur le téléphone.
  */
 export function rulesAllowingBlock<R extends RuleLike>(site: string, rules: readonly R[]): R[] {
   const s = ruleDomain(site);
-  return allowingRulesFor(s, [s], rules).filter((r) => r.domain !== s);
+  const ytCompanions = s === "youtube.com" ? companionsOf("youtube.com") : [];
+  return rules.filter((r) => {
+    if (r.action !== "allow" || r.domain === s) return false;
+    const rd = ruleDomain(r.domain);
+    return coversHost(s, rd) || ytCompanions.some((c) => coversHost(c, rd));
+  });
 }
 
 /**
