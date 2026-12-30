@@ -166,6 +166,9 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     });
   };
 
+  const [loaded, setLoaded] = useState(false);
+  const markingReadRef = useRef<Set<string>>(new Set());
+  const pendingScrollToIdRef = useRef<string | null>(null);
   const today = dayKey(0);
   const yesterday = shiftDay(today, -1);
 
@@ -184,6 +187,16 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     const q = searchOpen ? searchQuery.trim() : "";
     return q ? periodMessages.filter((m) => matchesChatQuery(m.body, q)) : periodMessages;
   }, [periodMessages, searchOpen, searchQuery]);
+
+  const visibleIds = useMemo(() => new Set(visibleMessages.map((m) => m.id)), [visibleMessages]);
+  const hiddenUnread = useMemo(
+    () => messages.filter((m) => m.sender === "child" && !m.read_at && !visibleIds.has(m.id)),
+    [messages, visibleIds],
+  );
+  const totalUnread = useMemo(
+    () => messages.filter((m) => m.sender === "child" && !m.read_at).length,
+    [messages],
+  );
 
   const decorated = useMemo(() => decorateMessages(visibleMessages), [visibleMessages]);
   const dayGroups = useMemo(() => {
@@ -241,13 +254,10 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       const list = received.current.reduce(withRow, latestMessages((data ?? []) as Message[]));
       setMessages(list);
       loadedRef.current = true;
+      setLoaded(true);
       void loadAttachmentsByMessage(childId).then((m) => {
         if (childRef.current === childId) setAttachmentsByMsg(m);
       });
-      const unread = list.filter((m) => m.sender === "child" && !m.read_at).map((m) => m.id);
-      if (unread.length > 0) {
-        void supabase.from("messages").update({ read_at: new Date().toISOString() }).in("id", unread).then();
-      }
       return true;
     });
   }, [childId, reads]);
@@ -258,11 +268,34 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   }, [onMessagesErased, familyId, childId]);
 
   useEffect(() => {
-    childRef.current = childId; loadedRef.current = false; setAnnounce("");
+    childRef.current = childId; loadedRef.current = false; setLoaded(false); setAnnounce("");
+    markingReadRef.current.clear();
+    pendingScrollToIdRef.current = null;
     setPendingFiles((prev) => { prev.forEach((p) => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); }); return []; });
     void load();
     void purgeExpiredAttachments(familyId, childId);
   }, [load, childId, familyId]);
+
+  // D04 — Ne marquer lus que les messages de l'enfant réellement affichés (chargement, direct, filtre levé).
+  useEffect(() => {
+    if (!loaded) return;
+    const toMark = visibleMessages
+      .filter((m) => m.sender === "child" && !m.read_at && !markingReadRef.current.has(m.id))
+      .map((m) => m.id);
+    if (toMark.length === 0) return;
+    for (const id of toMark) markingReadRef.current.add(id);
+    const readAt = new Date().toISOString();
+    const forChild = childId;
+    void supabase.from("messages").update({ read_at: readAt }).in("id", toMark).then(({ error }) => {
+      if (childRef.current !== forChild) return;
+      if (error) {
+        for (const id of toMark) markingReadRef.current.delete(id);
+        return;
+      }
+      const marked = new Set(toMark);
+      setMessages((cur) => cur.map((m) => (marked.has(m.id) && !m.read_at ? { ...m, read_at: readAt } : m)));
+    });
+  }, [loaded, childId, visibleMessages]);
 
   // Défilement automatique vers le dernier message + pastille « nouveaux messages » si le parent est remonté.
   const atBottomRef = useRef(true);
@@ -278,6 +311,21 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
+    const targetId = pendingScrollToIdRef.current;
+    if (targetId && visibleIds.has(targetId)) {
+      pendingScrollToIdRef.current = null;
+      prevScrollScopeRef.current = scrollScope;
+      prevLastIdRef.current = lastVisibleId;
+      prevCountRef.current = visibleMessages.length;
+      const node = el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(targetId)}"]`);
+      if (node) {
+        const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 48;
+        el.scrollTop = Math.max(0, top);
+        atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+        setNewBelow(0);
+        return;
+      }
+    }
     const scopeChanged = prevScrollScopeRef.current !== scrollScope;
     const firstItems = prevLastIdRef.current === undefined && visibleMessages.length > 0;
     if (scopeChanged || firstItems) {
@@ -302,7 +350,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     }
     prevLastIdRef.current = lastVisibleId;
     prevCountRef.current = visibleMessages.length;
-  }, [lastVisibleId, visibleMessages.length, scrollScope, thread]);
+  }, [lastVisibleId, visibleMessages.length, visibleIds, scrollScope, thread]);
 
   const onThreadScroll = () => {
     const el = thread.current;
@@ -423,6 +471,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
             extraMenuItems={() => (
               <div className="chat-menu-stats" data-testid="chat-menu-stats">
                 {t("views.messages.historyStats", { total: visibleMessages.length, sent: sentCount, received: receivedCount })}
+                {totalUnread > 0 && ` · ${t("views.messages.historyStatsUnread", { count: totalUnread })}`}
               </div>
             )}
             heading={
@@ -494,6 +543,19 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
         <p className="visually-hidden" aria-live="polite">{announce}</p>
         <div className="thread-shell">
           <div className="scroll thread chat-thread" ref={thread} onScroll={onThreadScroll}>
+            {hiddenUnread.length > 0 && (
+              <div className="chat-unread-banner" data-testid="chat-unread-banner" role="status">
+                <span>{t("views.messages.hiddenUnread", { count: hiddenUnread.length })}</span>
+                <button type="button" className="soft chat-unread-btn" data-help="chat_show_unread"
+                  onClick={() => {
+                    pendingScrollToIdRef.current = hiddenUnread[0].id;
+                    setHistoryPeriod("all");
+                    if (searchOpen) { setSearchQuery(""); setSearchOpen(false); }
+                  }}>
+                  {t("views.messages.showHiddenUnread")}
+                </button>
+              </div>
+            )}
             {olderHiddenCount > 0 && (
               <div className="chat-older-wrap">
                 <button type="button" className="ghost chat-older-btn" data-testid="chat-show-older" data-help="period"
@@ -522,7 +584,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                   const nextMsg = group.items[idx + 1]?.msg;
                   const receiptDiffers = mine && groupedWithNext && Boolean(m.read_at) !== Boolean(nextMsg?.read_at);
                   return (
-                    <div key={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
+                    <div key={m.id} data-msg-id={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
                       <div className={`bubble${bigEmoji ? " is-emoji-only" : ""}`}>
                         {m.body}
                         {atts.length > 0 && <MessageAttachmentsList items={atts} />}

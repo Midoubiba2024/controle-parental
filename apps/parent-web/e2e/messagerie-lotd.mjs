@@ -203,6 +203,58 @@ try {
     await fermer();
     console.log("✓ P21 — Pastille « Nouveaux messages » quand on est remonté dans le fil");
   }
+
+  // ---- 3. D04 : ne marquer lus que les messages affichés (dont direct) + bandeau non lus plus anciens ----
+  {
+    const auj = dayKey(0);
+    const hier = dayKey(1);
+    const s3 = creerServeur((t) => {
+      t.messages = [
+        { id: "m-d04-hier-1", family_id: FAM, child_id: CHILD, sender: "child", body: "Message non lu d’hier soir", read_at: null, created_at: aParis(hier, 21, 10) },
+        { id: "m-d04-hier-2", family_id: FAM, child_id: CHILD, sender: "child", body: "Deuxième non lu d’hier", read_at: null, created_at: aParis(hier, 21, 15) },
+        { id: "m-d04-auj-1", family_id: FAM, child_id: CHILD, sender: "child", body: "Bonjour aujourd’hui", read_at: null, created_at: aParis(auj, 0, 5) },
+      ];
+    });
+    s3.tempsReel = true;
+    const { page, erreurs, fermer } = await app.ouvrir(s3, "messages", { taille: { width: 1280, height: 800 } });
+    await page.getByText("Bonjour aujourd’hui").waitFor();
+    await jusquA(() => Boolean(s3.tables.messages.find((m) => m.id === "m-d04-auj-1")?.read_at),
+      "message du jour affiché marqué lu");
+    // Les deux messages d'hier (masqués par « Aujourd'hui ») ne doivent PAS être marqués lus !
+    assert.equal(s3.tables.messages.find((m) => m.id === "m-d04-hier-1")?.read_at, null,
+      "D04 : message non lu d'hier caché par Aujourd'hui ne doit pas être marqué lu");
+    assert.equal(s3.tables.messages.find((m) => m.id === "m-d04-hier-2")?.read_at, null,
+      "D04 : deuxième message non lu d'hier caché ne doit pas être marqué lu");
+
+    // Bandeau « 2 messages non lus plus anciens » avec bouton « Les afficher »
+    const banner = page.getByTestId("chat-unread-banner");
+    await banner.waitFor();
+    assert.match(await banner.innerText(), /2 messages non lus plus anciens/i);
+
+    // Un message reçu en direct et affiché dans « Aujourd'hui » EST marqué lu
+    const liveRow = {
+      id: "m-d04-live", family_id: FAM, child_id: CHILD, sender: "child",
+      body: "Reçu en direct !", read_at: null, created_at: il(0),
+    };
+    s3.tables.messages.push(liveRow);
+    s3.diffuser("INSERT", "messages", liveRow);
+    await page.locator(".bubble", { hasText: "Reçu en direct !" }).waitFor();
+    await jusquA(() => Boolean(s3.tables.messages.find((m) => m.id === "m-d04-live")?.read_at),
+      "D04 : message reçu en direct et affiché marqué lu");
+    // Les anciens cachés restent non lus
+    assert.equal(s3.tables.messages.find((m) => m.id === "m-d04-hier-1")?.read_at, null);
+
+    // Cliquer « Les afficher » passe sur « Tout », affiche les anciens et les marque lus
+    await banner.getByRole("button", { name: "Les afficher" }).click();
+    await page.getByText("Message non lu d’hier soir").waitFor();
+    await jusquA(() => Boolean(s3.tables.messages.find((m) => m.id === "m-d04-hier-1")?.read_at)
+      && Boolean(s3.tables.messages.find((m) => m.id === "m-d04-hier-2")?.read_at),
+      "D04 : messages d'hier marqués lus une fois affichés");
+    await banner.waitFor({ state: "detached" });
+    assert.deepEqual(erreurs, []);
+    await fermer();
+    console.log("✓ D04 — Accusés de lecture limités aux messages affichés (dont direct) + bandeau non lus plus anciens");
+  }
 } finally {
   await app.arreter();
 }

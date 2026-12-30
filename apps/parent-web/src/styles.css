@@ -3180,6 +3180,13 @@ table.tbl.journal-tbl td.t-actions { text-align: end; }
 }
 .chat-older-wrap { display: flex; justify-content: center; margin-bottom: 4px; }
 .chat-older-btn { min-height: 40px; border-radius: var(--r-pill); font-size: var(--fs-small); }
+.chat-unread-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 8px 12px; border-radius: var(--r-ctl);
+  background: var(--c-accent-soft); border: 1px solid color-mix(in srgb, var(--c-accent) 40%, var(--c-border));
+  color: var(--c-ink); font-size: var(--fs-small); font-weight: 600;
+}
+.chat-unread-btn { min-height: 44px; padding: 0 12px; }
 .chat-day-sep {
   position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; justify-content: center; gap: 10px;
