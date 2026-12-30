@@ -36,6 +36,12 @@ class RecepteurEssaiFiltre : BroadcastReceiver() {
             "erreur-lecture" -> intent.getIntExtra("nombre", 3).let { crochets.erreursDeLecture(it); "OK $it erreur(s) de lecture à venir" }
             "gel-lecture" -> { crochets.figerLecture(); "OK prochaine lecture figée" }
             "remise-a-zero" -> { crochets.remettreAZero(); "OK" }
+            "suivre-retour" -> {
+                crochets.mesure?.fermer()
+                crochets.mesure = MesureRetour(context.applicationContext, requireNotNull(intent.getStringExtra("nom")))
+                "OK"
+            }
+            "mesure-retour" -> crochets.mesure?.etat() ?: "ECHEC mesure absente"
             "etat" -> etat()
             "resoudre" -> { resoudre(intent.getStringExtra("nom").orEmpty()); return }
             else -> "ECHEC ordre inconnu : $ordre"

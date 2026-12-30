@@ -19,6 +19,9 @@ interface FilterTestHooks {
     /** Appelé avant chaque lecture du tunnel [generation] : peut lever une erreur simulée ou figer le fil. */
     fun beforeRead(generation: Int) {}
 
+    /** L'essai chronomètre la première réponse bloquée par sa règle fictive. */
+    fun onRuleBlocked(rule: String) {}
+
     companion object {
         private const val E2E_CLASS = "fr.controleparental.child.e2e.CrochetsFiltreEssai"
 

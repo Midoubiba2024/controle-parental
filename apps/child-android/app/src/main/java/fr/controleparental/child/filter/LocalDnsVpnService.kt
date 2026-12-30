@@ -497,7 +497,10 @@ class LocalDnsVpnService : VpnService() {
         if (dg.dstPort != 53) return                          // uniquement DNS
         val outcome = core.handle(dg.payload)
         outcome.response?.let { writeResponse(dg, it) }
-        outcome.event?.let { record(it) }
+        outcome.event?.let { event ->
+            event.block?.rule?.let { hooks.onRuleBlocked(it) }
+            record(event)
+        }
     }
 
     /** Suites d'une décision : journal (métadonnées), derniers sites bloqués, notification. */
