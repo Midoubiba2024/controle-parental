@@ -125,11 +125,13 @@ try {
     assert.equal(await champ.inputValue(), "Ligne 1\nLigne 2");
     await page.keyboard.press("Enter");
     await jusquA(() => s.tables.messages.some((m) => m.body === "Ligne 1\nLigne 2"), "Entrée envoie le message multiligne");
+    await conv.getByText("Ligne 1").waitFor();
+    await repos(page);
 
-    // Bouton « À l'écran, tout de suite » à côté d'« Envoyer »
+    // Bouton « À l'écran, tout de suite » à côté d'« Envoyer » (ordinateur et petits écrans)
     const modeBtn = page.getByTestId("composer-mode-toggle");
     const sendBtn = page.locator("button.composer-send-btn");
-    const [bm, bs] = [await modeBtn.boundingBox(), await sendBtn.boundingBox()];
+    const [bm, bs] = await Promise.all([modeBtn.boundingBox(), sendBtn.boundingBox()]);
     assert.ok(bm && bs && Math.abs(bm.y - bs.y) <= 6, "bouton mode à côté d'Envoyer");
     await modeBtn.click();
     await page.getByTestId("composer-screen-options").waitFor();
@@ -142,10 +144,14 @@ try {
     // Aucun appel extérieur
     assert.deepEqual(exterieurs, []);
 
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await repos(page);
-      await capturerPage(page, join(app.captures, `p21-messagerie-${width}.png`));
+      const [mBox, sBox] = await Promise.all([modeBtn.boundingBox(), sendBtn.boundingBox()]);
+      assert.ok(mBox && sBox && Math.abs(mBox.y - sBox.y) <= 6, `bouton mode à côté d'Envoyer (${width} px)`);
+      if (width === 1280 || width === 390) {
+        await capturerPage(page, join(app.captures, `p21-messagerie-${width}.png`));
+      }
     }
     assert.deepEqual(erreurs, []);
     await fermer();

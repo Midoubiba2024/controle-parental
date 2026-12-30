@@ -539,19 +539,33 @@ une demande envoyée ne peut plus être réécrite (elle reste annulable).
   pas de chaque requête. Les nombres affichés sont donc des « contacté N fois »,
   pas des visites (un navigateur contacte aussi Google tout seul).
 - Côté console : regroupement par site et par jour (les adresses techniques de
-  YouTube sont rangées sous `youtube.com`), recherche et filtre bloqués/autorisés
+  YouTube sont rangées sous `youtube.com`), filtre par période partagé (« Aujourd’hui » par
+  défaut, avec choix « Tout », Lot D / P1), recherche et filtre bloqués/autorisés
   **côté serveur**, pagination par curseur (date, identifiant) par pages de 500
   sans plafond, période réellement couverte affichée ; vues « moteurs de
   recherche » et « réseaux sociaux et vidéo » (adresses contactées par le
   téléphone, y compris en arrière-plan — jamais les mots recherchés, les pages ni
   les vidéos ; détail au § 7.9). Le motif d'un blocage sans catégorie (liste
   noire ou hors liste blanche) est déduit des règles actuelles, appliquées comme
-  sur le téléphone.
-- « Autoriser » / « Bloquer » depuis le journal : jamais en un clic sur un domaine
-  qui couvre des adresses protégées (miroir `PROTECTED_DOMAINS` de
+  sur le téléphone ; une légende courte sous le journal (reprise dans l'aide) en
+  précise le sens (Lot D / P14).
+- « Autoriser » / « Bloquer » depuis le journal (Lot D / P14) : face à un site
+  ordinaire autorisé, « Bloquer » propose « Bloquer toujours (liste noire) » et,
+  s'il est couvert par une règle `allow`, « Retirer de la liste blanche » ; un
+  site à la fois bloqué et contacté propose les deux boutons ; jamais en un clic
+  sur un domaine qui couvre des adresses protégées (« Bloquer… » ouvre la même
+  confirmation détaillée que « Listes de sites », miroir `PROTECTED_DOMAINS` de
   `DomainLists`, gardé en phase par `check:filter`, qui relit le fichier Kotlin) ;
-  un conflit avec une règle « Bloquer » plus précise (sous-domaine, ancien
-  « www. », adresse annexe) est montré et peut être levé après confirmation.
+  les adresses inviolables (connectivité, heure, notre serveur) n'ont pas de
+  bouton et disent pourquoi ; un conflit avec une règle « Bloquer » plus précise
+  (sous-domaine, ancien « www. », adresse annexe) est montré et peut être levé
+  après confirmation.
+- **Listes de sites** (Lot D / P15 et P2) : deux cartes côte à côte (liste blanche
+  verte, liste noire rouge), chacune avec son champ d'ajout, son compteur et son
+  effet résumé ; pastilles multi-colonnes triées alphabétiquement, recherche au-delà
+  de 12 sites, zone défilable ou « Tout afficher » branché sur le retour d'étape
+  (`useStepValue`), avec conservation de tous les garde-fous (adresses protégées,
+  conflit liste noire / liste blanche, retrait annoncé de `www.`).
 
 ### 7.7 Listes de sites par catégorie
 

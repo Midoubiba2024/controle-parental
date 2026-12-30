@@ -27,8 +27,14 @@
   [`17-ALERTES-PARENT.md`](17-ALERTES-PARENT.md).
 
 ### Console parent
-- Onglet **Messages** : fil de discussion (bulles), envoi, accusé de lecture des
-  messages de l'enfant. `typecheck` + `build` OK.
+- Onglet **Messages** : fil de discussion (bulles regroupées par auteur, séparateurs par jour,
+  émojis seuls en grand, coches envoyé/lu, 4 thèmes locaux sur les jetons du thème, recherche
+  branchée sur le retour d'étape `useStepValue`, son discret après premier geste utilisateur,
+  Entrée pour envoyer / Maj+Entrée pour aller à la ligne, sélecteur d'émojis, pièces jointes
+  Lot B, bascule « À l'écran, tout de suite » à côté d'« Envoyer », période « Aujourd’hui » par
+  défaut via le modèle partagé avec accès aux messages plus anciens — Lot D, P21/P1/P2) et carte
+  « Applications de messagerie » (« Aujourd’hui » par défaut, jour sélectionné sur `useStepValue`).
+  Aucun micro/caméra, aucun GIF/aperçu externe, aucun appel réseau hors Supabase. `typecheck` + `build` OK.
 
 ### Application enfant (relue, non compilable ici)
 - `SupervisionService` récupère les nouveaux messages du parent au même rythme que

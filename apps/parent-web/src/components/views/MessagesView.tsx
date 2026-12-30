@@ -650,22 +650,24 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
           <ChatComposerField ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")}
             value={body} max={mode === "screen" ? MESSAGE_MAX : MESSAGE_BODY_MAX}
             onText={setBody} onSubmitKey={() => void submitMessage()}>
-            <button type="button"
-              className={`composer-mode-btn${mode === "screen" ? " on" : " ghost"}`}
-              data-testid="composer-mode-toggle" data-help="message_mode"
-              aria-pressed={mode === "screen"}
-              aria-label={t("views.messages.modeScreen")}
-              title={t(mode === "screen" ? "views.messages.modeScreen" : "views.messages.modeConversation")}
-              onClick={() => setMode((m) => (m === "screen" ? "conversation" : "screen"))}>
-              <Smartphone {...ic} size={18} />
-              <span className="composer-mode-label">{t("views.messages.modeScreenShort")}</span>
-            </button>
-            <button type="submit" className="composer-send-btn"
-              disabled={(!body.trim() && (mode === "screen" || pendingFiles.length === 0)) || (mode === "screen" && (target == null || sameWaits))}
-              aria-busy={busy || screenFlight != null}>
-              <Send {...ic} size={18} className="flip-rtl" />
-              <span className="send-label">{busy || screenFlight ? t("common.busy") : t("views.messages.send")}</span>
-            </button>
+            <div className="chat-composer-actions">
+              <button type="button"
+                className={`composer-mode-btn${mode === "screen" ? " on" : " ghost"}`}
+                data-testid="composer-mode-toggle" data-help="message_mode"
+                aria-pressed={mode === "screen"}
+                aria-label={t("views.messages.modeScreen")}
+                title={t(mode === "screen" ? "views.messages.modeScreen" : "views.messages.modeConversation")}
+                onClick={() => setMode((m) => (m === "screen" ? "conversation" : "screen"))}>
+                <Smartphone {...ic} size={18} />
+                <span className="composer-mode-label">{t("views.messages.modeScreenShort")}</span>
+              </button>
+              <button type="submit" className="composer-send-btn"
+                disabled={(!body.trim() && (mode === "screen" || pendingFiles.length === 0)) || (mode === "screen" && (target == null || sameWaits))}
+                aria-busy={busy || screenFlight != null}>
+                <Send {...ic} size={18} className="flip-rtl" />
+                <span className="send-label">{busy || screenFlight ? t("common.busy") : t("views.messages.send")}</span>
+              </button>
+            </div>
           </ChatComposerField>
           <p className="muted small chat-compose-hint">{t("views.messages.composeHint")}</p>
         </form>
