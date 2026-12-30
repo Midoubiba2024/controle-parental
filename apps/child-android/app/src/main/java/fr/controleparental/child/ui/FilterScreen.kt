@@ -54,6 +54,8 @@ import fr.controleparental.child.filter.FilterConfig
 import fr.controleparental.child.filter.FilterDisclosure
 import fr.controleparental.child.filter.FilterNotifications
 import fr.controleparental.child.filter.FilterPolicyData
+import fr.controleparental.child.filter.FilterQueue
+import fr.controleparental.child.filter.FilterReason
 import fr.controleparental.child.filter.FilterRuntime
 import fr.controleparental.child.filter.FilterState
 import fr.controleparental.child.filter.LocalDnsVpnService
@@ -81,6 +83,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     val liveBypass by FilterRuntime.bypass.collectAsState()
     var probedBypass by remember { mutableStateOf(runCatching { PrivateDnsProbe.detect(context) }.getOrNull()) }
     var suspended by remember { mutableStateOf(runCatching { cache.suspendedPrivateDns }.getOrDefault(false)) }
+    var reason by remember { mutableStateOf<FilterReason?>(null) }
     var otherVpn by remember { mutableStateOf(false) }
     // LOT 23 : filtrage suspendu faute d'amont (le service réessaie seul).
     var suspendedUpstream by remember { mutableStateOf(LocalDnsVpnService.suspendedForUpstream) }
@@ -96,6 +99,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
         FilterRuntime.markBlocksSeen()
         FilterNotifications.clearBlocked(context)
         while (true) {
+            reason = FilterQueue(cache.reports, deviceId).reason
             running = LocalDnsVpnService.isRunning
             suspendedUpstream = LocalDnsVpnService.suspendedForUpstream
             probedBypass = runCatching { PrivateDnsProbe.detect(context) }.getOrNull()
@@ -164,7 +168,8 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                 (if (p.whitelistOnly) R.string.filter_state_active_whitelist_text else R.string.filter_state_active_text)
             FilterState.BYPASSED -> R.string.filter_state_bypassed_title to R.string.filter_bypassed_text
             FilterState.SUSPENDED_PRIVATE_DNS -> R.string.filter_state_suspended_title to R.string.filter_suspended_text
-            FilterState.SUSPENDED_UPSTREAM -> R.string.filter_state_suspended_upstream_title to R.string.filter_suspended_upstream_text
+            FilterState.SUSPENDED_UPSTREAM -> R.string.filter_state_suspended_upstream_title to
+                (if (reason == FilterReason.LOOP) R.string.filter_loop_text else R.string.filter_suspended_upstream_text)
             FilterState.OTHER_VPN -> R.string.filter_state_other_vpn_title to R.string.filter_state_other_vpn_text
             FilterState.OFF -> R.string.filter_state_off_title to R.string.filter_state_off_text
         }
@@ -183,6 +188,10 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 Spacer(Modifier.height(6.dp))
+                if (state == FilterState.OFF && desired) {
+                    val known = reason?.takeIf { it in listOf(FilterReason.REVOKED, FilterReason.RESTART, FilterReason.UPDATE) }
+                    Text(stringResource((known ?: FilterReason.UNKNOWN).label))
+                }
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
                 if (state == FilterState.BYPASSED || state == FilterState.SUSPENDED_PRIVATE_DNS) {
                     bypass?.host?.let {

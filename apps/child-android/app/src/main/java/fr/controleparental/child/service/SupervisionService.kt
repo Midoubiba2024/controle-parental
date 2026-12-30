@@ -195,6 +195,9 @@ class SupervisionService : Service() {
         }
         foregroundActive = true
         reachedForeground = true
+        if (origin == FgsPolicy.Origin.BOOT || origin == FgsPolicy.Origin.UPDATE) {
+            FilterWatchdog.afterRestart(this, origin == FgsPolicy.Origin.UPDATE)
+        }
         // S5 — accès EFFECTIF à la position app fermée, d'après le type RÉELLEMENT
         // obtenu (sous Android 11–13, `location` est accepté en arrière-plan mais
         // sans accès). Lu par LocationCoordinator : sans accès, « Localiser » répond
@@ -811,10 +814,10 @@ class SupervisionService : Service() {
          * (rien n'est mis en file pour plus tard). Résultat gardé 5 s (appelé par
          * paquet DNS et par notification reçue).
          */
-        fun supervisionVisible(context: Context): Boolean {
+        fun supervisionVisible(context: Context, fresh: Boolean = false): Boolean {
             if (!foregroundActive) return false
             val now = System.currentTimeMillis()
-            if (now - visibleCheckedAt < VISIBLE_TTL_MS) return visibleCached
+            if (!fresh && now - visibleCheckedAt in 0 until VISIBLE_TTL_MS) return visibleCached
             val visible = runCatching { notificationShown(context) && notificationsAllowed(context) }
                 .getOrDefault(false)
             visibleCached = visible

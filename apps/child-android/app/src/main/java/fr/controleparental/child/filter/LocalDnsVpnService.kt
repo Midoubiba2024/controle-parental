@@ -132,6 +132,9 @@ class LocalDnsVpnService : VpnService() {
     private val primaryUpstream: InetAddress? by lazy { runCatching { InetAddress.getByName(Config.dnsUpstream) }.getOrNull() }
     private val secondaryUpstream: InetAddress? by lazy { runCatching { InetAddress.getByName(UPSTREAM_FALLBACK) }.getOrNull() }
 
+    private var reportingDevice: String? = null
+    @Volatile private var unstableLoop = false
+    private var recovery = "unknown"
     private lateinit var store: SupervisionStore
     private lateinit var filterClient: FilterClient
     private lateinit var cache: FilterCache
@@ -209,6 +212,7 @@ class LocalDnsVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         store = SupervisionStore(this)
+        reportingDevice = store.load()?.deviceId
         filterClient = FilterClient(store)
         cache = FilterCache(this)
         // Démarrage avec la dernière config connue (hors ligne OK).
@@ -275,6 +279,7 @@ class LocalDnsVpnService : VpnService() {
                 suspendForPrivateDns()
                 return START_NOT_STICKY
             }
+            recovery = if (intent?.getBooleanExtra("manual", false) == true) "manual" else "automatic"
             establish()
         }
         return START_STICKY
@@ -336,8 +341,7 @@ class LocalDnsVpnService : VpnService() {
     private fun establish() {
         val pfd = openTunnel()
         if (pfd == null) {
-            // Consentement non accordé (prepare non appelé) ou échec : on s'arrête
-            // proprement. L'écran de filtrage propose de l'activer.
+            if (store.filterDesired && !paused) FilterNotifications.showOff(this, askedByParent = false)
             stopVpn(reportInactive = false)
             return
         }
@@ -725,7 +729,7 @@ class LocalDnsVpnService : VpnService() {
                 rebuild("amont muet alors qu'Internet marche")
             }
             TunnelHealthPolicy.Action.SUSPEND -> suspendForUpstream(
-                if (TunnelHealthPolicy.loopHealthy(facts)) "amont muet malgré la reconstruction" else "tunnel impossible à maintenir",
+                loop = !TunnelHealthPolicy.loopHealthy(facts),
             )
         }
     }
@@ -768,7 +772,9 @@ class LocalDnsVpnService : VpnService() {
      * « suspendu » (filter_status.vpn_active = false, bypass_reason =
      * « upstream_unreachable »). Le service reste là et réessaie de lui-même.
      */
-    private fun suspendForUpstream(reason: String) {
+    private fun suspendForUpstream(loop: Boolean) {
+        unstableLoop = loop
+        val reason = FilterReason.of(FilterState.SUSPENDED_UPSTREAM, loop)
         Log.w(TAG, "filtrage SUSPENDU : $reason (réessai dans ${SuspensionRetry.delayMs(0) / 1000} s)")
         val old: Tunnel?
         synchronized(tunnelLock) {
@@ -784,8 +790,8 @@ class LocalDnsVpnService : VpnService() {
         upstreamOrder.forget()
         state = FilterState.SUSPENDED_UPSTREAM
         FilterNotifications.updateStatus(this, state)
-        if (store.isEnrolled) FilterNotifications.showSuspendedUpstream(this)
-        scope.launch { runCatching { report(state) } }
+        if (store.isEnrolled) FilterNotifications.showSuspendedUpstream(this, loop)
+        report(state)
     }
 
     private fun retryFromSuspension(now: Long) {
@@ -814,6 +820,7 @@ class LocalDnsVpnService : VpnService() {
         }
         startTunnel(pfd, freshEpisode = true)
         FilterNotifications.clearAlert(this)
+        recovery = "automatic"
         refreshState(report = true, force = true)
     }
 
@@ -892,8 +899,10 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
-    private suspend fun report(s: FilterState, revokedNow: Boolean = false) {
-        filterClient.reportStatus(s, notificationsBlocked = !FilterNotifications.canAlert(this), revokedNow = revokedNow)
+    private fun report(s: FilterState, reason: FilterReason = FilterReason.of(s, unstableLoop)) {
+        FilterReports.observe(this, reportingDevice, s, reason, recovery)
+        if (s == FilterState.ACTIVE) recovery = "unknown"
+        else if (s == FilterState.BYPASSED) recovery = "automatic"
     }
 
     /**
@@ -919,7 +928,7 @@ class LocalDnsVpnService : VpnService() {
         state = next
         FilterNotifications.updateStatus(this, next)
         if (next == FilterState.BYPASSED) FilterNotifications.showBypassed(this) else FilterNotifications.clearAlert(this)
-        if (report) scope.launch { runCatching { report(next) } }
+        if (report) report(next)
         return true
     }
 
@@ -931,12 +940,7 @@ class LocalDnsVpnService : VpnService() {
     private fun suspendForPrivateDns() {
         runCatching { cache.suspendedPrivateDns = true }
         state = FilterState.SUSPENDED_PRIVATE_DNS
-        val client = filterClient
-        val blocked = !FilterNotifications.canAlert(this)
-        // Hors du scope du service (annulé à l'arrêt) : l'état doit remonter.
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { client.reportStatus(FilterState.SUSPENDED_PRIVATE_DNS, notificationsBlocked = blocked) }
-        }
+        report(state)
         if (store.isEnrolled) FilterNotifications.showSuspendedPrivateDns(this)
         stopVpn(reportInactive = false)
     }
@@ -960,21 +964,16 @@ class LocalDnsVpnService : VpnService() {
         // filterDesired RESTE vrai : le filtrage est toujours voulu, il repartira au
         // prochain redémarrage si le consentement VPN d'Android existe encore, ou dès
         // que l'enfant touche « Réactiver ».
-        onTunnelLost()
+        onTunnelLost(revoked = true)
         super.onRevoke()
     }
 
-    /** Tunnel coupé (onRevoke) ou impossible à rétablir (consentement retiré) : signalé. */
-    private fun onTunnelLost() {
+    /** Seul le rappel Android établit le retrait du droit VPN. */
+    private fun onTunnelLost(revoked: Boolean = false) {
         runCatching { cache.revoked = true }
-        val client = filterClient
-        val blocked = !FilterNotifications.canAlert(this)
-        // Hors du scope du service (annulé juste après) : la coupure doit remonter.
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { client.reportStatus(FilterState.OFF, notificationsBlocked = blocked, revokedNow = true) }
-        }
-        // Filtrage mis en pause par le parent : « Réactiver » n'aurait pas de sens.
-        if (store.isEnrolled && !paused) FilterNotifications.showOff(this, askedByParent = false)
+        val reason = if (revoked) FilterReason.REVOKED else FilterReason.UNKNOWN
+        report(FilterState.OFF, reason)
+        if (store.isEnrolled && !paused) FilterNotifications.showOff(this, askedByParent = false, reason = reason)
         stopVpn(reportInactive = false)
     }
 
@@ -995,10 +994,7 @@ class LocalDnsVpnService : VpnService() {
 
     private fun stopVpn(reportInactive: Boolean) {
         activeRefresh.compareAndSet(refresh, null)
-        if (reportInactive) {
-            val client = filterClient
-            CoroutineScope(Dispatchers.IO).launch { runCatching { client.reportStatus(FilterState.OFF) } }
-        }
+        if (reportInactive) report(FilterState.OFF)
         val t: Tunnel?
         synchronized(tunnelLock) {
             t = tunnel
@@ -1105,8 +1101,8 @@ class LocalDnsVpnService : VpnService() {
         val suspendedForUpstream: Boolean get() = phase == Phase.SUSPENDED_UPSTREAM
 
         /** Démarre le service (le consentement VpnService.prepare doit être accordé). */
-        fun start(context: Context): Boolean = runCatching {
-            val intent = Intent(context, LocalDnsVpnService::class.java)
+        fun start(context: Context, automatic: Boolean = false): Boolean = runCatching {
+            val intent = Intent(context, LocalDnsVpnService::class.java).putExtra("manual", !automatic)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
         }.isSuccess
@@ -1122,42 +1118,14 @@ class LocalDnsVpnService : VpnService() {
             context.startService(Intent(context, LocalDnsVpnService::class.java).setAction(ACTION_HEAL))
         }.isSuccess
 
-        /**
-         * Le consentement VPN d'Android existe encore : le tunnel peut repartir sans geste.
-         * ATTENTION : VpnService.prepare() n'est pas une simple lecture ; si un autre VPN
-         * tourne et que notre appli a déjà le consentement, Android le remplace. À
-         * n'appeler que si aucun autre VPN n'est actif (WatchdogPolicy, restartIfDesired).
-         */
-        fun hasConsent(context: Context): Boolean =
-            runCatching { VpnService.prepare(context) }.getOrNull() == null
-
-        /**
-         * Relance le filtrage après un redémarrage ou une mise à jour de l'app, s'il
-         * est toujours VOULU (il a été activé, et n'a pas été arrêté par un
-         * désenrôlement — une coupure par l'enfant ou par un autre VPN ne retire pas
-         * cette volonté). En device owner, le VPN permanent du système a déjà relancé
-         * le tunnel ; cet appel sert le mode Standard.
-         *
-         * Android ne permet de démarrer un VPN sans geste de l'utilisateur QUE si son
-         * consentement existe encore (prepare == null). Sinon on ne peut rien forcer :
-         * l'enfant reçoit la notification « Réactiver » (sauf si le parent a mis le
-         * filtrage en pause), et le parent voit « coupé ».
-         * Tout est best-effort : ne doit jamais faire planter l'appelant.
-         */
+        /** Une vraie tentative de reprise, sans sonder ni remplacer un autre VPN. */
         fun restartIfDesired(context: Context) {
             val store = SupervisionStore(context)
             if (!store.isEnrolled || !store.filterDesired) return
             // Un autre VPN tourne déjà : prepare() le remplacerait sans geste de l'enfant.
             // On ne touche à rien ; la veille signale « autre VPN ».
             if (PrivateDnsProbe.otherVpnActive(context)) return
-            if (!hasConsent(context)) {
-                val paused = runCatching {
-                    FilterClient(store).fromCache(FilterCache(context))?.policy?.enabled == false
-                }.getOrDefault(false)
-                if (!paused) runCatching { FilterNotifications.showOff(context, askedByParent = false) }
-                return
-            }
-            start(context)
+            start(context, automatic = true)
         }
 
         private fun threads(name: String): ThreadFactory {

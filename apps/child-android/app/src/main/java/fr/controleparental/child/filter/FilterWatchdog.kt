@@ -8,8 +8,8 @@ import fr.controleparental.child.service.Unenrollment
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * LOT 13b — Veille du filtrage quand le tunnel NE TOURNE PAS (coupé par
- * l'enfant, remplacé par un autre VPN, suspendu à cause du DNS privé, ou jamais
+ * LOT 13b — Veille du filtrage quand le tunnel NE TOURNE PAS (coupé,
+ * remplacé par un autre VPN, suspendu à cause du DNS privé, ou jamais
  * activé). Lancée par la boucle de supervision dans sa PROPRE coroutine (jamais
  * sur le chemin de l'écran de pause) ; elle borne elle-même sa cadence et ne se
  * chevauche jamais. Les décisions sont pures : [WatchdogPolicy].
@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *     notification « Réactiver » ; l'accusé n'est envoyé que si Android a
  *     RÉELLEMENT pu l'afficher (sinon le parent apprend que les alertes sont coupées).
  *
- * Elle ne relance JAMAIS le tunnel toute seule après une coupure par l'enfant :
+ * Elle ne relance JAMAIS le tunnel toute seule après une révocation :
  * Android exige son geste, et une coupure reste signalée.
  *
  * LOT 23 — Quand le service de filtrage est EN VIE (tunnel en service, ou suspendu
@@ -41,11 +41,24 @@ object FilterWatchdog {
     private val attempts = ResumeAttempts()
     @Volatile private var lastPoll = 0L
     @Volatile private var lastHeartbeat = 0L
-    @Volatile private var lastReported: Pair<FilterState, Boolean>? = null
+    @Volatile private var lastReported: Triple<String, FilterReason, Boolean>? = null
+
+    fun afterRestart(context: Context, update: Boolean) {
+        val device = SupervisionStore.current.value?.deviceId ?: return
+        if (!Config.featureNetworkFilter || LocalDnsVpnService.isActive) return
+        runCatching {
+            val store = SupervisionStore(context)
+            if (store.filterDesired && FilterQueue(FilterCache(context).reports, device).reason == FilterReason.ACTIVE) {
+                FilterReports.observe(context, device, FilterState.OFF,
+                    if (update) FilterReason.UPDATE else FilterReason.RESTART)
+            }
+        }
+    }
 
     suspend fun tick(context: Context) {
         if (!Config.featureNetworkFilter) return
         if (LocalDnsVpnService.isActive) {
+            lastReported = null
             // Le tunnel tourne : tout épisode de suspension « DNS privé » est clos, ses essais aussi.
             if (LocalDnsVpnService.isRunning) attempts.onTunnelRunning()
             // Le service se surveille lui-même ; on vérifie seulement que sa veille passe encore.
@@ -84,14 +97,9 @@ object FilterWatchdog {
             WatchdogPolicy.Resume.NONE -> Unit
             WatchdogPolicy.Resume.CLEAR -> Unenrollment.ifStillEnrolled(deviceId) { cache.suspendedPrivateDns = false }
             WatchdogPolicy.Resume.TRY_SILENT -> {
-                // Pas d'autre VPN (garanti par WatchdogPolicy) : tester le consentement
-                // avec prepare() ne remplace rien.
-                if (LocalDnsVpnService.hasConsent(context)) {
-                    attempts.recordAttempt()
-                    if (LocalDnsVpnService.start(context)) return
-                } else {
-                    askChild(context, deviceId, cache, paused, otherVpn = false)
-                }
+                attempts.recordAttempt()
+                if (LocalDnsVpnService.start(context, automatic = true)) return
+                askChild(context, deviceId, cache, paused, otherVpn = false)
             }
             WatchdogPolicy.Resume.ASK_CHILD -> askChild(context, deviceId, cache, paused, otherVpn = false)
             WatchdogPolicy.Resume.ASK_CHILD_OTHER_VPN -> askChild(context, deviceId, cache, paused, otherVpn = true)
@@ -102,9 +110,10 @@ object FilterWatchdog {
             suspendedForPrivateDns = cache.suspendedPrivateDns, otherVpn = otherVpn, desired = desired,
         )
         val canAlert = FilterNotifications.canAlert(context)
-        val snapshot = state to canAlert
+        val reason = if (paused) FilterReason.PAUSE else FilterReason.of(state)
+        val snapshot = Triple(deviceId, reason, canAlert)
         if (snapshot != lastReported || lastHeartbeat == 0L || now - lastHeartbeat >= HEARTBEAT_MS) {
-            if (client.reportStatus(state, notificationsBlocked = !canAlert)) {
+            if (!LocalDnsVpnService.isActive && FilterReports.observe(context, deviceId, state, reason)) {
                 lastHeartbeat = now
                 lastReported = snapshot
             }
