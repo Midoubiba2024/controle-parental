@@ -2987,3 +2987,64 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .journal-legend dt { font-weight: 700; color: var(--c-ink); }
 .journal-legend dt::after { content: " :"; }
 .journal-legend dd { margin: 0; color: var(--c-ink-2); flex: 1 1 220px; }
+
+.site-lists-help { margin-bottom: 14px; }
+.site-lists-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start;
+}
+@media (max-width: 860px) {
+  .site-lists-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.site-list-card {
+  padding: 16px; border-radius: var(--r-panel); border: 1px solid var(--c-border);
+  background: var(--c-surface); min-width: 0;
+}
+.site-list-card.is-allow {
+  border-top: 3px solid var(--c-good);
+  background: color-mix(in srgb, var(--c-good-soft) 24%, var(--c-surface));
+}
+.site-list-card.is-block {
+  border-top: 3px solid var(--c-danger);
+  background: color-mix(in srgb, var(--c-danger-soft) 24%, var(--c-surface));
+}
+.site-list-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.site-list-head h3 {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 16px;
+}
+.site-list-form {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch;
+}
+.site-list-form input { flex: 1 1 160px; min-width: 0; min-height: 44px; }
+.site-list-form button { min-height: 44px; flex: none; }
+.site-list-search {
+  position: relative; margin-top: 10px;
+}
+.site-list-search > svg {
+  position: absolute; inset-inline-start: 12px; inset-block-start: 50%; transform: translateY(-50%);
+  color: var(--c-muted); pointer-events: none;
+}
+.site-list-search > input {
+  width: 100%; min-height: 44px; padding-inline-start: 36px;
+}
+.site-pills-wrap { margin-top: 12px; }
+.site-pills-wrap.is-scrollable {
+  max-height: 280px; overflow-y: auto; padding-inline-end: 4px;
+}
+.site-pills-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr)); gap: 8px;
+}
+.site-pill {
+  padding: 4px 6px 4px 10px; border-radius: var(--r-ctl);
+  border: 1px solid var(--c-border); background: var(--c-surface); min-width: 0;
+}
+.site-pill-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;
+}
+.site-pill-row code {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto;
+  font-size: var(--fs-small);
+}
+.site-list-expand { margin-top: 8px; min-height: 44px; }

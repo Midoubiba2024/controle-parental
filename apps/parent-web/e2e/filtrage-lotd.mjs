@@ -115,6 +115,89 @@ try {
   assert.deepEqual(erreurs, []);
   await fermer();
   console.log("✓ P14 — Journal : Bloquer (liste noire / retirer liste blanche), adresse protégée avec confirmation, inviolables, mixte, légende");
+
+  // ---- P15 : Listes de sites côte à côte ----
+  {
+    const allowDomains = [
+      "zebra.example", "alpha.example", "musique.example", "lecture.example", "ecole.example",
+      "bricolage.example", "calcul.example", "dessin.example", "espace.example", "foret.example",
+      "geographie.example", "histoire.example", "informatique.example", "jardin.example", "kiosque.example",
+    ];
+    const s15 = creerServeur((t) => {
+      t.filter_rules = [
+        ...allowDomains.map((d, i) => ({
+          id: `ra-${i}`, family_id: FAM, child_id: CHILD, domain: d, action: "allow", note: null, created_at: il((i + 1) * MIN),
+        })),
+        { id: "rb-1", family_id: FAM, child_id: CHILD, domain: "reseau.example", action: "block", note: null, created_at: il(10 * MIN) },
+        { id: "rb-2", family_id: FAM, child_id: CHILD, domain: "googlevideo.com", action: "block", note: null, created_at: il(11 * MIN) },
+      ];
+    });
+    const { page: p15, erreurs: err15, fermer: fermer15 } = await app.ouvrir(s15, "filter", { taille: { width: 1280, height: 900 } });
+    const allowCard = p15.getByTestId("site-list-allow");
+    const blockCard = p15.getByTestId("site-list-block");
+    await allowCard.waitFor();
+    await blockCard.waitFor();
+
+    // Deux cartes côte à côte sur ordinateur
+    const [bA, bB] = [await allowCard.boundingBox(), await blockCard.boundingBox()];
+    assert.ok(bA && bB && bA.x < bB.x && Math.abs(bA.y - bB.y) < 12, `cartes pas côte à côte : ${JSON.stringify({ bA, bB })}`);
+
+    // Titres complets, compteurs et effets
+    await allowCard.getByRole("heading", { name: /Liste blanche — sites autorisés/ }).waitFor();
+    await blockCard.getByRole("heading", { name: /Liste noire — sites interdits/ }).waitFor();
+    assert.equal(await p15.locator("#filter-lists").getByRole("button", { name: /Afficher les \d+ autres/ }).count(), 0);
+
+    // Ordre alphabétique en pastilles
+    const allowCodes = await allowCard.locator(".site-pill code").allInnerTexts();
+    assert.deepEqual(allowCodes, [...allowDomains].sort((a, b) => a.localeCompare(b, "fr")), "tri alphabétique");
+
+    // Recherche présente au-delà de 12 sites, absente en dessous
+    const searchAllow = allowCard.locator('input[type="search"]');
+    await searchAllow.waitFor();
+    assert.equal(await blockCard.locator('input[type="search"]').count(), 0, "pas de recherche sous 13 sites");
+    await searchAllow.fill("musique");
+    assert.deepEqual(await allowCard.locator(".site-pill code").allInnerTexts(), ["musique.example"]);
+    await searchAllow.fill("");
+
+    // Zone scrollable + bouton « Tout afficher »
+    const toggleAll = allowCard.getByRole("button", { name: "Tout afficher" });
+    await toggleAll.waitFor();
+    await toggleAll.click();
+    assert.equal(await allowCard.getByRole("button", { name: "Réduire la liste" }).count(), 1);
+
+    // Garde-fou 1 : www. retiré et annoncé
+    const inputAllow = allowCard.locator('input[type="text"]');
+    await inputAllow.fill("www.nouveau.example");
+    await allowCard.getByRole("button", { name: "Autoriser" }).click();
+    await allowCard.getByText(/« www\. » retiré.*nouveau\.example/).waitFor();
+    await jusquA(() => s15.tables.filter_rules.some((r) => r.domain === "nouveau.example" && r.action === "allow"), "nouveau.example ajouté");
+
+    // Garde-fou 2 : conflit liste noire / liste blanche (youtube.com vs googlevideo.com)
+    await inputAllow.fill("youtube.com");
+    await allowCard.getByRole("button", { name: "Autoriser" }).click();
+    await allowCard.getByText(/Votre liste noire bloque encore youtube\.com/).waitFor();
+    await allowCard.getByRole("button", { name: /Retirer la règle et autoriser/ }).click();
+    await jusquA(() => s15.tables.filter_rules.some((r) => r.domain === "youtube.com" && r.action === "allow")
+      && !s15.tables.filter_rules.some((r) => r.domain === "googlevideo.com"), "conflit résolu");
+
+    // Garde-fou 3 : adresse protégée dans la liste noire → confirmation obligatoire
+    const inputBlock = blockCard.locator('input[type="text"]');
+    await inputBlock.fill("google.com");
+    await blockCard.getByRole("button", { name: "Bloquer" }).click();
+    await blockCard.getByText(/Bloquer google\.com toucherait des adresses/).waitFor();
+    assert.equal(s15.tables.filter_rules.some((r) => r.domain === "google.com"), false, "pas bloqué avant confirmation");
+    await blockCard.getByRole("button", { name: "Bloquer quand même" }).click();
+    await jusquA(() => s15.tables.filter_rules.some((r) => r.domain === "google.com" && r.action === "block"), "bloqué après confirmation");
+
+    for (const width of [1280, 390]) {
+      await p15.setViewportSize({ width, height: 844 });
+      await repos(p15);
+      await capturerPage(p15, join(app.captures, `p15-listes-${width}.png`));
+    }
+    assert.deepEqual(err15, []);
+    await fermer15();
+    console.log("✓ P15 — Listes de sites côte à côte, pastilles triées, recherche > 12, Tout afficher, tous les garde-fous");
+  }
 } finally {
   await app.arreter();
 }

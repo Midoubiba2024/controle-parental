@@ -7,7 +7,7 @@ import {
   filterCategoryColor, normalizeDomainInput, reasonLabel, useFilter,
   type FilterDeviceStatus,
 } from "../../lib/filter";
-import { clearSent, markSaved, useActions, useErased } from "../../lib/pageActions";
+import { clearSent, useActions, useErased } from "../../lib/pageActions";
 import { answerRequest } from "../../lib/rules";
 import type { RequestAnswerChoice } from "../../lib/requestAnswer";
 import { RequestAnswer } from "../RequestAnswer";
@@ -21,7 +21,7 @@ import {
 } from "../../lib/filterJournal";
 import { FILTER_LIST_SIZES } from "../../lib/filterLists";
 import { fmtAgo, fmtAt, fmtDateTime, localDayKey } from "../../lib/format";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { CSSProperties, RefObject } from "react";
 import {
   Ban, BellRing, CircleCheck, CirclePause, FolderOpen, Hand, Info, Plus, Search, ShieldAlert, ShieldCheck,
   ShieldOff, ShieldX, TriangleAlert, Video, X,
@@ -637,70 +637,24 @@ function ProtectedBlockConfirm({ id, domain, impact, onConfirm, onCancel }: {
   );
 }
 
-/* ------------------------- Listes blanche / noire (C2) ------------------- */
+/* ------------------------- Listes blanche / noire (C2, P15) --------------- */
+const LIST_SEARCH_THRESHOLD = 12;
+
 function ListsCard({ f, familyId, childId, allowSite }: Base & {
   familyId: string; childId: string; allowSite: AllowSiteFn;
 }) {
   const { t } = useI18n();
   const actions = useActions();
-  const [sent, setSent] = useState("");   // clé du dernier envoi du formulaire
-  const addressField = useRef<HTMLInputElement>(null);
-  const actionField = useRef<HTMLSelectElement>(null);
-  const [domain, setDomain] = useState("");
-  const [action, setAction] = useState<FilterRuleAction>("block");
-  const [inputErr, setInputErr] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  // Blocage d'un domaine qui touche des adresses protégées : en attente de confirmation.
-  const [pending, setPending] = useState<{ domain: string; impact: ProtectedImpact } | null>(null);
-  // « Autoriser » un site qu'une règle « Bloquer » bloquerait encore : en attente de confirmation.
-  const [conflict, setConflict] = useState<{ domain: string; blockers: FilterRule[] } | null>(null);
+  const allow = useMemo(() => f.rules.filter((r) => r.action === "allow"), [f.rules]);
+  const block = useMemo(() => f.rules.filter((r) => r.action === "block"), [f.rules]);
 
-  const allow = f.rules.filter((r) => r.action === "allow");
-  const block = f.rules.filter((r) => r.action === "block");
-
-  function submit() {
-    // Valide AVANT d'appeler run (un domaine invalide ne doit pas déclencher de reload).
-    const n = normalizeDomainInput(domain);
-    setPending(null); setConflict(null);
-    if (!n) { setInputErr(t("views.filtering.lists.invalidDomain")); setNotice(null); return; }
-    const d = n.domain;
-    setInputErr(null);
-    // « www. » retiré : on le DIT (la règle couvre tout le site, pas une seule adresse).
-    setNotice(n.strippedWww ? t("views.filtering.lists.wwwStripped", { domain: d }) : null);
-    // Bloquer googleapis.com, google.com… couperait notifications, Play Store, connexion :
-    // jamais sans une confirmation qui dit ce qui casserait.
-    if (action === "block" && touchesProtected(d)) { setPending({ domain: d, impact: protectedImpact(d) }); return; }
-    // Autoriser alors qu'une règle « Bloquer » plus précise (m.exemple.fr) ou une adresse
-    // annexe (googlevideo.com) le bloque encore : on MONTRE ces règles, retrait après confirmation.
-    if (action === "allow") {
-      const blockers = rulesBlockingAllow(d, f.rules);
-      if (blockers.length) { setConflict({ domain: d, blockers }); return; }
-    }
-    save(d, action);
+  async function saveRule(d: string, a: FilterRuleAction) {
+    const { error } = await supabase.from("filter_rules").upsert(
+      { family_id: familyId, child_id: childId, domain: d, action: a },
+      { onConflict: "child_id,domain" });
+    return { error: error ? errorMessage(error) : null };
   }
-  /** Envoie une règle. Le champ n'est vidé que s'il montre toujours ce site : un autre a pu être saisi. */
-  function send(d: string, a: FilterRuleAction, write: () => Promise<{ error: string | null }>) {
-    const [key, typed, address, field] = [`${a} ${d}`, domain, addressField.current, actionField.current];
-    setPending(null); setConflict(null);
-    setSent(key);
-    void actions.run(key, async () => {
-      const res = await write();
-      if (!res.error) {
-        clearSent(address, () => setDomain((cur) => (cur === typed ? "" : cur)));
-        if (field) markSaved(field, a);
-      }
-      return res;
-    }, f.reloadSettings);
-  }
-  function save(d: string, a: FilterRuleAction) {
-    send(d, a, async () => {
-      const { error } = await supabase.from("filter_rules").upsert(
-        { family_id: familyId, child_id: childId, domain: d, action: a },
-        { onConflict: "child_id,domain" });
-      return { error: error ? errorMessage(error) : null };
-    });
-  }
-  async function remove(id: string) {
+  async function removeRule(id: string) {
     const { error } = await supabase.from("filter_rules").delete().eq("id", id);
     return { error: error ? errorMessage(error) : null };
   }
@@ -708,75 +662,186 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
       <h2>{t("views.filtering.lists.title")}</h2>
-      <p className="muted small" style={{ marginTop: -8 }}>
-        <Trans k="views.filtering.lists.intro" tags={{ b: (c) => <b>{c}</b> }} />
+      <p className="muted small" style={{ marginTop: -8, marginBottom: 10 }}>
+        {t("views.filtering.lists.introShort")}
       </p>
-      <form className="inline" onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ marginBottom: 6 }}>
-        <input ref={addressField} aria-label={t("views.filtering.lists.domainLabel")} placeholder={t("views.filtering.lists.domainPlaceholder")} value={domain}
-          onChange={(e) => { setDomain(e.target.value); setPending(null); setConflict(null); }}
-          style={{ flex: 1, minWidth: "min(100%, 200px)" }} />
-        <select ref={actionField} aria-label={t("views.filtering.lists.actionLabel")} value={action}
-          onChange={(e) => { setAction(e.target.value as FilterRuleAction); setPending(null); setConflict(null); }}>
-          <option value="block">{t("views.filtering.lists.actionBlock")}</option>
-          <option value="allow">{t("views.filtering.lists.actionAllow")}</option>
-        </select>
-        <button disabled={!domain.trim()} aria-busy={actions.busy(sent)} type="submit"><Plus {...ic} size={18} strokeWidth={2} />{t("views.filtering.lists.addButton")}</button>
-      </form>
-      <ActionError text={actions.errorOf(sent)} />
-      {inputErr && <p className="msg error" style={{ marginTop: 0 }}>{inputErr}</p>}
-      {notice && <p className="msg ok" role="status" style={{ marginTop: 0 }}>{notice}</p>}
-      {pending && (
-        <ProtectedBlockConfirm domain={pending.domain} impact={pending.impact}
-          onConfirm={() => save(pending.domain, "block")} onCancel={() => setPending(null)} />
-      )}
-      {conflict && (
-        <ConflictBox site={conflict.domain} blockers={conflict.blockers}
-          onConfirm={() => send(conflict.domain, "allow", () => allowSite(conflict.domain, conflict.blockers))}
-          onCancel={() => setConflict(null)} />
-      )}
+      <details className="repli site-lists-help">
+        <summary>{t("views.filtering.lists.helpToggle")}</summary>
+        <div className="repli-corps">
+          <p className="muted small">
+            <Trans k="views.filtering.lists.intro" tags={{ b: (c) => <b>{c}</b> }} />
+          </p>
+        </div>
+      </details>
 
-      <div className="grid cols-2" style={{ gap: 16, marginTop: 10 }}>
-        <DomainList title={t("views.filtering.lists.allowTitle")} icon={<CircleCheck {...ic} size={18} style={{ color: "var(--c-good)" }} />} rules={allow} actions={actions}
-          onRemove={(id) => actions.run(id, () => remove(id), f.reloadSettings)} empty={t("views.filtering.lists.allowEmpty")} />
-        <DomainList title={t("views.filtering.lists.blockTitle")} icon={<Ban {...ic} size={18} style={{ color: "var(--c-danger)" }} />} rules={block} actions={actions}
-          onRemove={(id) => actions.run(id, () => remove(id), f.reloadSettings)} empty={t("views.filtering.lists.blockEmpty")} />
+      <div className="site-lists-grid">
+        <SiteListCard action="allow" rules={allow} allRules={f.rules} actions={actions}
+          onSave={(d) => saveRule(d, "allow")}
+          onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
+          onRemove={(id) => actions.run(id, () => removeRule(id), f.reloadSettings)}
+          reloadSettings={f.reloadSettings} />
+        <SiteListCard action="block" rules={block} allRules={f.rules} actions={actions}
+          onSave={(d) => saveRule(d, "block")}
+          onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
+          onRemove={(id) => actions.run(id, () => removeRule(id), f.reloadSettings)}
+          reloadSettings={f.reloadSettings} />
       </div>
     </div>
   );
 }
 
-function DomainList({ title, icon, rules, actions, onRemove, empty }: {
-  title: string; icon: ReactNode; rules: ReturnType<typeof useFilter>["rules"];
-  actions: Actions; onRemove: (id: string) => void; empty: string;
+function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithConflict, onRemove, reloadSettings }: {
+  action: FilterRuleAction;
+  rules: FilterRule[];
+  allRules: FilterRule[];
+  actions: Actions;
+  onSave: (domain: string) => Promise<{ error: string | null }>;
+  onAllowWithConflict: AllowSiteFn;
+  onRemove: (id: string) => void;
+  reloadSettings: () => Promise<unknown>;
 }) {
-  const { t } = useI18n();
-  const { visible, button, truncated } = useShowMore(rules);
+  const { t, locale } = useI18n();
+  const listId = useId();
+  const isAllow = action === "allow";
+  const addressField = useRef<HTMLInputElement>(null);
+  const [domain, setDomain] = useState("");
+  const [sent, setSent] = useState("");
+  const [inputErr, setInputErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ domain: string; impact: ProtectedImpact } | null>(null);
+  const [conflict, setConflict] = useState<{ domain: string; blockers: FilterRule[] } | null>(null);
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
+
+  const sorted = useMemo(
+    () => [...rules].sort((a, b) => a.domain.localeCompare(b.domain, locale)),
+    [rules, locale],
+  );
+  const showSearch = rules.length > LIST_SEARCH_THRESHOLD;
+  const filtered = useMemo(() => {
+    const q = showSearch ? query.trim().toLowerCase() : "";
+    return q ? sorted.filter((r) => r.domain.toLowerCase().includes(q)) : sorted;
+  }, [sorted, query, showSearch]);
+  const canExpand = filtered.length > LIST_SEARCH_THRESHOLD;
+
+  function submit() {
+    const n = normalizeDomainInput(domain);
+    setPending(null); setConflict(null);
+    if (!n) { setInputErr(t("views.filtering.lists.invalidDomain")); setNotice(null); return; }
+    const d = n.domain;
+    setInputErr(null);
+    setNotice(n.strippedWww ? t("views.filtering.lists.wwwStripped", { domain: d }) : null);
+    if (!isAllow && touchesProtected(d)) { setPending({ domain: d, impact: protectedImpact(d) }); return; }
+    if (isAllow) {
+      const blockers = rulesBlockingAllow(d, allRules);
+      if (blockers.length) { setConflict({ domain: d, blockers }); return; }
+    }
+    send(d, () => onSave(d));
+  }
+
+  function send(d: string, write: () => Promise<{ error: string | null }>) {
+    const [key, typed, address] = [`${action} ${d}`, domain, addressField.current];
+    setPending(null); setConflict(null);
+    setSent(key);
+    void actions.run(key, async () => {
+      const res = await write();
+      if (!res.error) clearSent(address, () => setDomain((cur) => (cur === typed ? "" : cur)));
+      return res;
+    }, reloadSettings);
+  }
+
+  const title = t(isAllow ? "views.filtering.lists.allowCardTitle" : "views.filtering.lists.blockCardTitle");
+  const effect = t(isAllow ? "views.filtering.lists.allowEffect" : "views.filtering.lists.blockEffect");
+  const empty = t(isAllow ? "views.filtering.lists.allowEmpty" : "views.filtering.lists.blockEmpty");
+
   return (
-    <div>
-      <h3 className="row" style={{ gap: 8 }}>{icon} {title} <span className="muted small">{t("views.filtering.lists.count", { count: rules.length })}</span></h3>
-      {rules.length === 0 ? <p className="muted small">{empty}</p> : (
+    <section className={`site-list-card ${isAllow ? "is-allow" : "is-block"}`} data-testid={`site-list-${action}`}>
+      <div className="site-list-head">
+        <h3>
+          {isAllow
+            ? <CircleCheck {...ic} size={18} style={{ color: "var(--c-good)" }} />
+            : <Ban {...ic} size={18} style={{ color: "var(--c-danger)" }} />}
+          <span>{title}</span>
+        </h3>
+        <span className={`badge ${isAllow ? "good" : "danger"}`} aria-label={t("views.filtering.lists.count", { count: rules.length })}>
+          {rules.length}
+        </span>
+      </div>
+      <p className="muted small" style={{ margin: "4px 0 10px" }}>{effect}</p>
+
+      <form className="site-list-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <input ref={addressField} type="text"
+          aria-label={`${t("views.filtering.lists.domainLabel")} — ${title}`}
+          placeholder={t("views.filtering.lists.domainPlaceholder")}
+          value={domain}
+          onChange={(e) => { setDomain(e.target.value); setPending(null); setConflict(null); }} />
+        <button type="submit" disabled={!domain.trim()} aria-busy={actions.busy(sent)}
+          data-help={isAllow ? "site_list_add_allow" : "site_list_add_block"}
+          className={isAllow ? "" : "btn-danger solid"}>
+          <Plus {...ic} size={17} strokeWidth={2} />
+          {t(isAllow ? "views.filtering.lists.addAllowButton" : "views.filtering.lists.addBlockButton")}
+        </button>
+      </form>
+      <ActionError text={actions.errorOf(sent)} />
+      {inputErr && <p className="msg error" style={{ marginTop: 6 }}>{inputErr}</p>}
+      {notice && <p className="msg ok" role="status" style={{ marginTop: 6 }}>{notice}</p>}
+
+      {pending && (
+        <ProtectedBlockConfirm domain={pending.domain} impact={pending.impact}
+          onConfirm={() => send(pending.domain, () => onSave(pending.domain))}
+          onCancel={() => setPending(null)} />
+      )}
+      {conflict && (
+        <ConflictBox site={conflict.domain} blockers={conflict.blockers}
+          onConfirm={() => send(conflict.domain, () => onAllowWithConflict(conflict.domain, conflict.blockers))}
+          onCancel={() => setConflict(null)} />
+      )}
+
+      {showSearch && (
+        <div className="site-list-search">
+          <Search {...icSm} size={16} aria-hidden="true" />
+          <input type="search" value={query}
+            aria-label={t("views.filtering.lists.searchLabel", { list: title })}
+            placeholder={t("views.filtering.lists.searchPlaceholder")}
+            onChange={(e) => setQuery(e.target.value)} />
+        </div>
+      )}
+
+      {rules.length === 0 ? (
+        <p className="muted small" style={{ marginTop: 10, marginBottom: 0 }}>{empty}</p>
+      ) : filtered.length === 0 ? (
+        <p className="muted small" role="status" style={{ marginTop: 10, marginBottom: 0 }}>{t("views.filtering.lists.searchEmpty")}</p>
+      ) : (
         <>
-        <ul className={truncated ? "truncated" : undefined} style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {visible.map((r) => (
-            <li key={r.id} style={{ borderBottom: "1px solid var(--c-divider)" }}>
-              <div className="row" style={{ gap: 8, padding: "4px 0", justifyContent: "space-between", flexWrap: "nowrap" }}>
-                <code style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{r.domain}</code>
-                <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
-                  {r.note === "ask_to_browse" && <span className="muted small" style={{ marginInlineEnd: 8 }}>{t("views.filtering.lists.requested")}</span>}
-                  <button type="button" className="icon-btn sm" aria-busy={actions.busy(r.id)} onClick={() => onRemove(r.id)}
-                    aria-label={t("views.filtering.lists.remove", { domain: r.domain })} title={t("views.filtering.lists.remove", { domain: r.domain })}>
-                    <X {...ic} size={18} />
-                  </button>
-                </span>
-              </div>
-              <ActionError text={actions.errorOf(r.id)} />
-            </li>
-          ))}
-        </ul>
-        {button}
+          <div id={listId} className={`site-pills-wrap${canExpand && !expanded ? " is-scrollable" : ""}`}>
+            <ul className="site-pills-grid">
+              {filtered.map((r) => (
+                <li key={r.id} className="site-pill">
+                  <div className="site-pill-row">
+                    <code title={r.domain}>{r.domain}</code>
+                    {r.note === "ask_to_browse" && <span className="muted small">{t("views.filtering.lists.requested")}</span>}
+                    <button type="button" className="icon-btn sm" data-help="delete" aria-busy={actions.busy(r.id)}
+                      onClick={() => onRemove(r.id)}
+                      aria-label={t("views.filtering.lists.remove", { domain: r.domain })}
+                      title={t("views.filtering.lists.remove", { domain: r.domain })}>
+                      <X {...ic} size={16} />
+                    </button>
+                  </div>
+                  <ActionError text={actions.errorOf(r.id)} />
+                </li>
+              ))}
+            </ul>
+          </div>
+          {canExpand && (
+            <button type="button" className="link site-list-expand" data-help="site_list_expand"
+              aria-expanded={expanded} aria-controls={listId}
+              onClick={() => setExpanded((v) => !v)}>
+              {t(expanded ? "views.filtering.lists.collapseList" : "views.filtering.lists.expandAll")}
+            </button>
+          )}
         </>
       )}
-    </div>
+    </section>
   );
 }
 

@@ -1326,7 +1326,20 @@ const fr = {
       // Listes blanche / noire
       lists: {
         title: "Listes de sites",
+        introShort: "Ajoutez un site dans la liste blanche pour l’autoriser, ou dans la liste noire pour le bloquer en toutes circonstances.",
+        helpToggle: "Comment fonctionnent ces listes ?",
         intro: "Une règle s’applique au site <b>entier</b> : « exemple.com » couvre aussi www.exemple.com et m.exemple.com (inutile de saisir « www. »). « Autoriser » passe avant un blocage de catégorie. « Bloquer » passe avant « Autoriser » et avant les services du téléphone : seules quelques adresses indispensables (connexion à Internet, heure, supervision) passent quoi qu’il arrive.",
+        allowCardTitle: "Liste blanche — sites autorisés",
+        blockCardTitle: "Liste noire — sites interdits",
+        allowEffect: "Ces sites restent autorisés même si leur catégorie est bloquée ou si « Liste blanche stricte » est activée.",
+        blockEffect: "Ces sites restent bloqués quoi qu’il arrive, avant la liste blanche et les services du téléphone.",
+        addAllowButton: "Autoriser",
+        addBlockButton: "Bloquer",
+        searchPlaceholder: "Rechercher un site dans cette liste…",
+        searchLabel: "Rechercher dans {list}",
+        searchEmpty: "Aucun site ne correspond à votre recherche.",
+        expandAll: "Tout afficher",
+        collapseList: "Réduire la liste",
         wwwStripped: "« www. » retiré : la règle couvre tout le site {domain}.",
         // Confirmation avant de bloquer un domaine qui touche des adresses protégées.
         // {domain} = domaine saisi, {list} = adresses protégées concernées
@@ -3879,6 +3892,9 @@ const fr = {
       journal_block_protected: "Ouvre la confirmation détaillée avant de bloquer une adresse protégée : effets sur le téléphone, les services publics et les adresses vitales.",
       journal_block_always: "Ajoute ce site dans vos sites interdits (liste noire) : il reste bloqué quoi qu’il arrive.",
       journal_remove_whitelist: "Retire ce site de la liste blanche sans le mettre en liste noire : hors liste blanche, il n’est bloqué que si « Liste blanche stricte » est activée.",
+      site_list_add_allow: "Ajoute ce site à la liste blanche : il reste autorisé même si sa catégorie est bloquée ou en mode « Liste blanche stricte ».",
+      site_list_add_block: "Ajoute ce site à la liste noire : il reste bloqué quoi qu’il arrive. Demande confirmation pour une adresse protégée.",
+      site_list_expand: "Affiche toute la liste sans zone de défilement, ou la réduit.",
       step_back: "Revient à l’étape précédente, comme le bouton Retour du navigateur.",
       period: "Change la période affichée sur la page ou la carte (lecture seule).",
       send_message: "Envoie votre message à l’enfant (dans la conversation ou affiché à l’écran selon votre choix).",
