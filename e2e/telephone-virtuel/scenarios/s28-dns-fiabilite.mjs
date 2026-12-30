@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, dormir, lancer } from "../lib/outils.mjs";
+import { boutonsDUrgence, ouvrirComposeur } from "./s20-sos-onglets.mjs";
 import { exiger, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, egal } from "../lib/textes.mjs";
 
@@ -23,6 +24,72 @@ const NOMS_NEUFS = [
   "www.w3.org", "w3.org", "www.icann.org", "icann.org", "www.example.net", "www.example.edu",
 ];
 
+// Un nom neuf à chaque sonde évite les caches. Seule la règle reconnue par le
+// VPN prouve le blocage, jamais l'échec de résolution d'un nom fictif.
+export async function mesurerRetour({ tel, parent, cible, ordre, journal, verifierInternet, verifierUrgence }) {
+  // Une règle qui serait restée après une interruption ne peut pas suffire.
+  const domaine = `retour-s28-${Date.now()}.example.com`;
+  const etat = () => ordre("mesure-retour");
+  const erreurs = [];
+  let mesure = "";
+  let ajout = false;
+  const controler = async (action) => {
+    try { await action(); } catch (e) { erreurs.push(e.message); }
+  };
+  await controler(async () => {
+    exiger(await tel.tunnelVpn() && /^OK phase=RUNNING enService=true/.test(await ordre("etat")),
+      "Filtre inactif avant la coupure.");
+    exiger(await ordre("suivre-retour", `--es nom ${domaine}`) === "OK", "Chronomètre indisponible.");
+    await jusqua(async () => await etat() === "CONNECTE", { quoi: "le réseau d'origine avant la coupure" });
+    try {
+      await tel.shell("svc wifi disable && svc data disable");
+      await jusqua(async () => await etat() === "COUPE", { pas: 250, quoi: "la perte de tous les réseaux hors VPN" });
+      await parent.regleSite(cible, domaine, "block");
+      ajout = true;
+      exiger(await etat() === "COUPE", "Le réseau est revenu avant la fin du changement de règle.");
+    } finally {
+      // Même si l'un des deux ordres échoue, essayer aussi l'autre.
+      try { await tel.shell("svc wifi enable"); } finally { await tel.shell("svc data enable"); }
+    }
+
+    let lecture = await jusqua(async () => {
+      const retour = await etat();
+      return /^RETOUR \d+$/.test(retour) && retour;
+    }, { delai: 30_000, pas: 150, quoi: "le retour d'un réseau hors VPN" });
+    let numero = 0;
+    // Une résolution lancée trop tôt peut attendre l'amont. Continuer à
+    // sonder sans attendre son expiration, avec trois requêtes au maximum.
+    let enCours = 0;
+    const fin = Date.now() + 20_000;
+    while (/^RETOUR \d+$/.test(lecture) && Number(lecture.slice(7)) <= 15_000) {
+      exiger(Date.now() < fin, `Chronomètre sans progression : ${lecture}.`);
+      if (enCours < 3) {
+        enCours++;
+        void tel.resoudreCommeAppli(`sonde-${++numero}.${domaine}`)
+          .catch((e) => journal(`      Sonde DNS sans réponse : ${e.message}`))
+          .finally(() => { enCours--; });
+      }
+      await dormir(200);
+      lecture = await etat();
+    }
+    const resultat = /^(BLOQUE|RETOUR) (\d+)$/.exec(lecture);
+    exiger(resultat, `Chronomètre illisible : ${lecture}`);
+    const ms = Number(resultat[2]);
+    const bloque = resultat[1] === "BLOQUE";
+    mesure = bloque ? `Premier blocage après ${ms} ms${ms > 5_000 ? " (objectif de 5 s dépassé)" : ""}.`
+      : `Aucun blocage après ${ms} ms.`;
+    journal(`      ${mesure}`);
+    exiger(bloque && ms <= 15_000, "Limite de 15 s dépassée.");
+    exiger(await tel.tunnelVpn(), "Le tunnel a disparu après le retour du réseau.");
+  });
+  // Exécuter les deux vérifications même si la mesure ou le nettoyage échoue.
+  if (ajout) await controler(() => parent.supprimer("filter_rules", `child_id=eq.${cible.enfantId}&domain=eq.${domaine}`));
+  await controler(verifierInternet);
+  await controler(verifierUrgence);
+  exiger(!erreurs.length, [mesure, ...erreurs].filter(Boolean).join(" "));
+  return `${mesure} Internet fonctionne. Composeur ouvert sur le 112 puis refermé sans appel.`;
+}
+
 export default {
   id: "S28",
   titre: "Fiabilité du filtre DNS (LOT 23)",
@@ -32,6 +99,7 @@ export default {
     "S28.3": "L'amont revient : le filtrage repart tout seul, sans geste ni redémarrage",
     "S28.4": "Erreurs de lecture du tunnel : la boucle continue, le filtre sert toujours, sans redémarrage",
     "S28.5": "Boucle de lecture figée : la veille la relance toute seule, sur le même tunnel, sans redémarrage",
+    "S28.6": "Règle ajoutée hors ligne : délai entre le retour du réseau et le premier blocage, Internet et bouton 112 utilisables",
   },
 
   async executer({ tel, base, verifier, etat, etape, journal }) {
@@ -201,6 +269,22 @@ export default {
         await sauverJournal("reconstruction");
         return `Boucle figée détectée et relancée par la veille sur le même tunnel, sans redémarrage (pid ${pid}) : ${nom} résolu, ${SITE_INTERDIT} bloqué, le parent voit toujours « actif ».`;
       });
+
+      await verifierS28("S28.6", () => mesurerRetour({
+        tel, parent, cible, ordre, journal,
+        verifierInternet: () => jusqua(() => resolu(neuf()), {
+          delai: 15_000, pas: 3_000, quoi: "la résolution d'un nom neuf après la reconnexion",
+        }),
+        verifierUrgence: async () => {
+          await tel.lancerAppli();
+          await ouvrirOnglet(tel, "nav_home");
+          const bouton = await jusqua(async () => {
+            const { urgence } = await boutonsDUrgence(tel);
+            return urgence?.actif && urgence;
+          }, { quoi: "le bouton d'appel d'urgence après la reconnexion" });
+          await ouvrirComposeur(tel, bouton, "retour-112", "Après la reconnexion, le 112 est prérempli sans appel.");
+        },
+      }));
     } finally {
       await ordre("remise-a-zero").catch(() => null);
       await sauverJournal("complet").catch(() => null);

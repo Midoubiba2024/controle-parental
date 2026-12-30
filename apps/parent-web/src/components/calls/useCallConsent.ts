@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../i18n";
 import { summarizeCallConsent, type CallConsentState, type CallConsentSummary } from "../../lib/callConsent";
+import { LEGAL_FULL_CALLS_VERSION } from "../../lib/legal";
 import { supabase } from "../../lib/supabase";
 import type { Child } from "../../lib/types";
 
@@ -14,6 +15,7 @@ export interface CallConsent {
   summary: CallConsentSummary | null;
   /** Rien à demander : serveur plus ancien que la console, ou supervision terminée. */
   absent: boolean;
+  pendingFullNumber: boolean;
   readError: string | null;
   actionError: string | null;
   busy: boolean;
@@ -27,7 +29,8 @@ export interface CallConsent {
  * d'accord, et la raison d'une liste vide). `refreshKey` change à chaque relecture de la page.
  */
 export function useCallConsent(child: Child, refreshKey: number | null): CallConsent {
-  const [state, setState] = useState<CallConsentState | null>(null);
+  const [answer, setAnswer] = useState<{ childId: string; state: CallConsentState | null } | null>(null);
+  const state = answer?.childId === child.id ? answer.state : null;
   const [absent, setAbsent] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -41,7 +44,7 @@ export function useCallConsent(child: Child, refreshKey: number | null): CallCon
     const { data, error: e } = await supabase.rpc(fn, { p_child_id: child.id });
     if (mine !== last.current) return null;
     if (e) return e;
-    setState(data as CallConsentState | null);
+    setAnswer({ childId: child.id, state: data as CallConsentState | null });
     // Pas de réponse utile : serveur plus ancien que la console, la page reste comme avant.
     setAbsent(data === null);
     return null;
@@ -69,6 +72,31 @@ export function useCallConsent(child: Child, refreshKey: number | null): CallCon
     return false;
   }
 
+  // terms_version dans la réponse RPC indique le seuil du serveur, pas le texte
+  // accepté. Seule call_sharing donne cette version, par téléphone (0097, 0114).
+  // Conserver la dernière version connue pendant une relecture, même si elle
+  // échoue. L'identité de l'objet renvoyé par la RPC change à chaque réponse.
+  const [oldAgreement, setOldAgreement] = useState<{ childId: string; devices: string[] } | null>(null);
+  useEffect(() => {
+    const active = state?.phones.filter((p) => p.sharing === "on" && p.decision === "accepted");
+    if (!active?.length || absent || child.supervision_ended_at) {
+      setOldAgreement(null);
+      return;
+    }
+    let cancelled = false;
+    void supabase.from("call_sharing").select("device_id,text_version")
+      .eq("child_id", child.id).eq("active", true).eq("decision", "accepted")
+      .then(({ data, error }) => {
+        if (cancelled || error || !data) return;
+        const devices = data.filter((row) => active.some((p) => p.device_id === row.device_id)
+          && /^\d{4}-\d{2}-\d{2}$/.test(row.text_version) && row.text_version < LEGAL_FULL_CALLS_VERSION)
+          .map((row) => row.device_id);
+        setOldAgreement({ childId: child.id, devices });
+      });
+    return () => { cancelled = true; };
+  }, [state, child.id, child.supervision_ended_at, absent]);
+  const pendingFullNumber = !absent && !child.supervision_ended_at && oldAgreement?.childId === child.id
+    && !!state?.phones.some((p) => p.sharing === "on" && p.decision === "accepted" && oldAgreement.devices.includes(p.device_id));
   const summary = state && summarizeCallConsent(state);
   const waiting = summary !== null && (summary.pending !== null || summary.badge === "waiting");
   useEffect(() => {
@@ -77,5 +105,5 @@ export function useCallConsent(child: Child, refreshKey: number | null): CallCon
     return () => window.clearInterval(id);
   }, [waiting, refresh]);
 
-  return { state, summary, absent: absent || !!child.supervision_ended_at, readError, actionError, busy, refresh, act };
+  return { state, summary, pendingFullNumber, absent: absent || !!child.supervision_ended_at, readError, actionError, busy, refresh, act };
 }

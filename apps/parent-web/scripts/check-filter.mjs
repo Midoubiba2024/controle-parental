@@ -88,6 +88,32 @@ test("motif d'un blocage : catégorie, liste noire, hors liste blanche", () => {
   assert.deepEqual(m.eventReason(ev("inconnu.org", "blocked", at(1, 10)), { rules, whitelistOnly: false }), { kind: "parentRule" });
 });
 
+test("un seul dernier état, daté par instant, pour les sites et les services", () => {
+  const avant = "2026-12-29T13:00:00+02:00", apres = "2026-12-29T12:00:00Z";
+  const memeInstant = "2026-12-29T13:00:00+01:00";
+  for (const [host, lire] of [["google.fr", m.searchEnginesUsed], ["youtube.com", m.socialVideoUsed]]) {
+    for (const [debut, fin, attendu, autre, quand = avant] of [
+      ["allowed", "blocked", "blocked", avant],
+      ["blocked", "allowed", "allowed", avant],
+      ["allowed", "allowed", "allowed", null],
+      ["blocked", "blocked", "blocked", null],
+      ["blocked", "rewritten", "rewritten", avant],
+      ["rewritten", "allowed", "allowed", null],
+      ["blocked", "allowed", "blocked", apres, memeInstant],
+      ["rewritten", "blocked", "blocked", memeInstant, memeInstant],
+    ]) {
+      const lignes = [ev(host, debut, quand), ev(host, fin, apres)];
+      for (const ordre of [lignes, [...lignes].reverse()]) {
+        for (const r of [lire(ordre)[0], m.groupJournal(ordre, noRules)[0].sites[0]]) {
+          assert.equal(r.lastAction, attendu);
+          assert.equal(Date.parse(r.lastAt), Date.parse(apres));
+          assert.equal(attendu === "blocked" ? r.lastAllowedAt : r.lastBlockedAt, autre);
+        }
+      }
+    }
+  }
+});
+
 // --- Regroupement par site et par jour ----------------------------------------------
 const journal = [
   ev("www.exemple.fr", "blocked", at(2, 9, 0), "social"),
@@ -145,7 +171,7 @@ test("vue « moteurs de recherche » : quel moteur, combien de jours, jamais les
   assert.deepEqual({ days: used[0].days, safe: used[0].safe, opened: used[0].opened, blocked: used[0].blocked },
     { days: 2, safe: true, opened: true, blocked: false });
   assert.deepEqual({ opened: used[1].opened, blocked: used[1].blocked }, { opened: false, blocked: true });
-  assert.deepEqual(Object.keys(used[0]).sort(), ["blocked", "days", "key", "label", "lastAt", "opened", "safe"]);
+  assert.deepEqual(Object.keys(used[0]).sort(), ["blocked", "days", "key", "label", "lastAction", "lastAllowedAt", "lastAt", "lastBlockedAt", "opened", "safe"]);
 });
 test("vue « vidéo » : l'appli YouTube et ses adresses techniques comptent pour YouTube", () => {
   for (const h of ["www.youtube.com", "youtubei.googleapis.com", "rr1---sn-xyz.googlevideo.com", "youtu.be"]) {
@@ -184,7 +210,7 @@ test("vue « réseaux sociaux et vidéo » : services connus, détail par jour, 
     { day: "2026-11-01", hosts: ["www.youtube.com"], blocked: 0, opened: 1, lastAt: at(1, 8, 0) },
   ], "jours du plus récent au plus ancien ; nom de site en minuscules, sans point final");
   // Rien d'autre que ce que le journal contient déjà : pas d'adresse complète, pas de titre.
-  assert.deepEqual(Object.keys(insta).sort(), ["blocked", "byDay", "days", "key", "kinds", "label", "lastAt", "opened", "safe"]);
+  assert.deepEqual(Object.keys(insta).sort(), ["blocked", "byDay", "days", "key", "kinds", "label", "lastAction", "lastAllowedAt", "lastAt", "lastBlockedAt", "opened", "safe"]);
   assert.deepEqual(Object.keys(insta.byDay[0]).sort(), ["blocked", "day", "hosts", "lastAt", "opened"]);
   assert.deepEqual(m.socialVideoUsed([]), []);
 });

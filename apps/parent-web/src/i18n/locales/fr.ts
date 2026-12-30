@@ -1483,7 +1483,10 @@ const fr = {
         serviceSeen: { one: "relevé sur {count} jour — dernière fois {when}", other: "relevé sur {count} jours — dernière fois {when}" },
         safeBadgeSearch: "recherche sécurisée",
         safeBadgeVideo: "mode restreint",
-        blockedBadge: "bloqué",
+        blockedBadge: "Bloqué",
+        lastAllowed: "Dernier passage autorisé : {when}",
+        lastBlocked: "Dernier blocage : {when}",
+        blockReasons: "Motifs de blocage : {reasons}",
       },
 
       // Observation n° 14 — encadré et guide montrés sous la vue « Réseaux sociaux et vidéo »
@@ -3634,6 +3637,8 @@ const fr = {
     calls: {
       // Lot A8 : explication complète repliée tout en bas, texte intégral conservé.
       noticeTitle: "Ce qui est partagé (et ce qui ne l’est jamais)",
+      fullNumberPending: "Numéro complet : en attente du nouvel accord de {name}.",
+      fullNumberHelp: "Après cet accord, le numéro entier s’affichera pour les nouveaux appels. Les anciens garderont leurs 4 derniers chiffres.",
       shortcutOff: "Le partage des appels de {name} n’est pas actif.",
       shortcutAction: "Voir l’accord",
       // Bandeau de transparence : <b>…</b> = en gras, <muted>…</muted> = texte atténué.

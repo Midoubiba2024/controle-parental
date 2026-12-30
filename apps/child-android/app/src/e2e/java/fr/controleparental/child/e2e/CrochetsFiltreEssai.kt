@@ -45,7 +45,15 @@ object CrochetsFiltreEssai : FilterTestHooks {
 
     fun figerLecture() = gel.set(true)
 
+    @Volatile var mesure: MesureRetour? = null
+
+    override fun onRuleBlocked(rule: String) {
+        mesure?.blocage(rule)
+    }
+
     fun remettreAZero() {
+        mesure?.fermer()
+        mesure = null
         amontMuet = false
         erreurs.set(0)
         gel.set(false)

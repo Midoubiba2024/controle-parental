@@ -130,6 +130,11 @@ async function simulerReseau(context, etat) {
       if (req.method() !== "GET" && req.method() !== "HEAD") return json([], 201);
       let rows = TABLES[table] ?? [];
       if (table === "children") rows = [{ ...rows[0], supervision_ended_at: etat.fin ?? null }, { ...rows[0], id: HUGO, display_name: "Hugo", birth_date: `${new Date().getFullYear() - 12}-01-10`, age_profile: "preteen" }];
+      if (table === "call_sharing") {
+        await etat.avantPartages?.();
+        if (etat.pannePartages) return json({ message: "Erreur simulée" }, 403);
+        rows = etat.partages ?? [];
+      }
       if (table === "consents") rows = etat.consents;
       if (table === "comm_events") rows = etat.journal;
       if (table === "sos_events") rows = [];
@@ -196,6 +201,66 @@ const defautsDeListe = (liste) => liste.evaluate((carte) => {
 const PAS_ENCORE = "Léa n’a pas encore accepté de partager ses appels : aucun n’arrive ici.";
 
 try {
+  for (const [cas, phone, version, visible] of [
+    ["ancien accord", partage(), "2026-12-26", true],
+    ["nouvel accord", partage(), "2026-12-29", false],
+    ["refus", telephone({ decision: "refused", decided_at: iso() }), "2026-12-26", false],
+    ["sans accord", telephone(), null, false],
+    ["version inconnue", partage(), null, false],
+  ]) {
+    const etat = serveur({ partages: [
+      { child_id: LEA, device_id: phone.device_id, active: phone.sharing === "on", decision: phone.decision, text_version: version },
+      { child_id: LEA, device_id: "ancien-telephone", active: true, decision: "accepted", text_version: "2026-12-26" },
+    ] });
+    etat.accords[LEA].phones = [phone];
+    const c = await ouvrir(etat);
+    await c.statut.waitFor();
+    await c.page.waitForLoadState("networkidle");
+    const note = c.page.getByTestId("calls-full-number");
+    assert.equal(await note.isVisible(), visible, cas);
+    if (visible) {
+      assert.equal((await note.locator("strong").innerText()).replace(/\s+/g, " "), "Numéro complet : en attente du nouvel accord de Léa.");
+      assert.match(await note.innerText(), /nouveaux appels.*anciens garderont leurs 4 derniers chiffres/s);
+    }
+    await c.fermer();
+    ok(`numéro complet — ${cas}`);
+  }
+  {
+    const phone = partage();
+    const ligne = { child_id: LEA, device_id: phone.device_id, active: true, decision: "accepted", text_version: "2026-12-26" };
+    const etat = serveur({ partages: [ligne] });
+    etat.accords[LEA].phones = [phone];
+    const c = await ouvrir(etat);
+    const note = c.page.getByTestId("calls-full-number");
+    await note.waitFor();
+    let liberer;
+    const attente = new Promise((resolve) => { liberer = resolve; });
+    etat.avantPartages = () => attente;
+    etat.pannePartages = true;
+    const version = (r) => new URL(r.url()).pathname === "/rest/v1/call_sharing";
+    const requete = c.page.waitForRequest(version);
+    const reponse = c.page.waitForResponse(version);
+    await c.relire();
+    await requete;
+    try {
+      assert.ok(await note.isVisible(), "La note reste visible pendant la relecture.");
+    } finally { liberer(); }
+    assert.equal((await reponse).status(), 403);
+    await c.page.waitForLoadState("networkidle");
+    assert.ok(await note.isVisible(), "Une panne ne change pas la dernière version connue.");
+    etat.pannePartages = false;
+    ligne.text_version = "2026-12-29";
+    await c.relire();
+    await note.waitFor({ state: "hidden" });
+    ligne.text_version = "2026-12-26";
+    await c.relire();
+    await note.waitFor();
+    etat.accords[LEA].phones = [telephone({ decision: "refused", decided_at: iso() })];
+    await c.relire();
+    await note.waitFor({ state: "hidden" });
+    await c.fermer();
+    ok("numéro complet — note stable pendant une relecture lente ou en échec, retrait au nouvel accord ou au refus");
+  }
   // --- 1. Serveur plus ancien que la console, ou en panne ----------------------------
   {
     const etat = serveur({ absente: true });
