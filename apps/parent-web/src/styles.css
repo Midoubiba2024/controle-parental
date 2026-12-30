@@ -323,51 +323,74 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .header-version { display: none; font-variant-numeric: tabular-nums; }
 .header-date .date-courte { display: none; }
 .header-actions { display: flex; flex: none; gap: 8px; }
-/* Ordinateur : la barre porte tout, sur toutes les pages. À gauche la famille et l'enfant, la date dessous ;
-   à droite les boutons, et sous « Actualiser » (le premier) la ligne du relevé. */
-.header-top.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 20px; align-items: center; }
-.header-top.wide .header-ctl { grid-area: 1 / 1; flex-wrap: nowrap; min-width: 0; }
-.header-top.wide .header-actions { grid-area: 1 / 2; }
-.header-top.wide .family-tag { flex: 0 1 auto; min-width: 0; min-height: 40px; gap: 10px; padding-inline: 0 10px; }
-.header-top.wide .family-tag .ic { width: 30px; height: 30px; }
-.header-top.wide .family-tag .name { font-size: clamp(17px, 0.6rem + 0.7vw, 20px); }
-/* Petit ordinateur, tablette couchée : un nom en deux mots passe sur deux lignes au lieu d'être coupé. */
-@media (max-width: 1140px) {
-  .header-top.wide .family-tag .name {
-    font-size: 14px; letter-spacing: 0.06em; white-space: normal; overflow-wrap: anywhere;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+/* La largeur change avant le rappel de matchMedia. Pendant cette image,
+   ranger les sélecteurs sous le titre avec le même écart que l’en-tête mobile. */
+.header-profile { display: contents; }
+@media not all and (min-width: 1024px) and (min-height: 501px) {
+  .header-top.wide { flex-wrap: wrap; row-gap: 5px; }
+  .header-top.wide .header-profile {
+    order: 2; flex: 1 1 100%; margin-block-start: calc(var(--ecart) - 5px);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   }
-}
-.header-top.wide .picker { flex: none; min-height: 40px; }
-.header-top.wide .picker select { min-height: 38px; }
-.header-top.wide .picker .avatar { width: 30px; height: 30px; font-size: 14px; }
-.header-top.wide .header-where { grid-area: 2 / 1; display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-.header-top.wide h1 { order: 0; flex: 0 1 auto; font-size: 24px; line-height: 1.2; }
-.header-top.wide .header-date { flex: none; }
-.header-top.wide .header-date > *::after { content: none; }
-@media (max-width: 1240px) { .header-top.wide h1 { font-size: 19px; } }
-/* Petit ordinateur : la date courte, pour que le nom de la page reste sur une ligne. */
-@media (max-width: 1140px) {
-  .header-top.wide { gap: 5px 10px; }
-  .header-top.wide .header-actions { gap: 5px; }
-  .header-top.wide .icon-btn { width: 36px; }
-  .header-top.wide .ghost { padding: 0 9px; gap: 5px; font-size: 13px; }
-  .header-top.wide h1 { font-size: 17px; }
-  .header-top.wide .header-date .date-longue { display: none; }
-  .header-top.wide .header-date .date-courte { display: inline; }
+  .header-profile .header-ctl { display: contents; }
+  @media (max-width: 580px) { .header-top.wide .header-profile { row-gap: 8px; } }
 }
 @media (min-width: 901px) and (max-width: 1080px) {
   .main { --marge-debut: 16px; --marge-fin: 18px; }
-  .header-top.wide { gap: 5px 8px; }
-  .header-top.wide .header-where { gap: 6px; }
-  .header-top.wide .header-date { font-size: 11px; }
-  .header-top.wide .header-actions { gap: 4px; }
-  .header-top.wide .icon-btn { width: 36px; }
-  .header-top.wide .ghost { padding: 0 6px; gap: 4px; font-size: 12px; }
-  .header-top.wide h1 { font-size: 14.5px; white-space: nowrap; }
 }
-@media (min-width: 901px) and (max-width: 960px) {
-  .header-top.wide h1 { font-size: 13px; letter-spacing: -0.02em; }
+@media (min-width: 1024px) and (min-height: 501px) {
+  /* Dans l’autre sens, le relevé encore sous la barre réserve déjà la hauteur
+     de la seconde ligne de la grille, jusqu’au déplacement des sélecteurs. */
+  .main { --hauteur-releve: calc(2.7 * var(--fs-small) + 4px); }
+  .main > .header:has(.report-line) .header-ctl {
+    margin-block-start: calc(5px - var(--ecart));
+    flex-wrap: nowrap; block-size: var(--hauteur-releve);
+  }
+  /* Ordinateur : la barre porte tout, sur toutes les pages. À gauche la famille et l'enfant, la date dessous ;
+     à droite les boutons, et sous « Actualiser » (le premier) la ligne du relevé. */
+  .header-top.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 20px; align-items: center; }
+  .header-top.wide .header-ctl { grid-area: 1 / 1; flex-wrap: nowrap; min-width: 0; }
+  .header-top.wide .header-actions { grid-area: 1 / 2; }
+  .header-top.wide .family-tag { flex: 0 1 auto; min-width: 0; min-height: 40px; gap: 10px; padding-inline: 0 10px; }
+  .header-top.wide .family-tag .ic { width: 30px; height: 30px; }
+  .header-top.wide .family-tag .name { font-size: clamp(17px, 0.6rem + 0.7vw, 20px); }
+  /* Petit ordinateur, tablette couchée : un nom en deux mots passe sur deux lignes au lieu d'être coupé. */
+  @media (max-width: 1140px) {
+    .header-top.wide .family-tag .name {
+      font-size: 14px; letter-spacing: 0.06em; white-space: normal; overflow-wrap: anywhere;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    }
+  }
+  .header-top.wide .picker { flex: none; min-height: 40px; }
+  .header-top.wide .picker select { min-height: 38px; }
+  .header-top.wide .picker .avatar { width: 30px; height: 30px; font-size: 14px; }
+  .header-top.wide .header-where { grid-area: 2 / 1; display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+  .header-top.wide h1 { order: 0; flex: 0 1 auto; font-size: 24px; line-height: 1.2; }
+  .header-top.wide .header-date { flex: none; }
+  .header-top.wide .header-date > *::after { content: none; }
+  @media (max-width: 1240px) { .header-top.wide h1 { font-size: 19px; } }
+  /* Petit ordinateur : la date courte, pour que le nom de la page reste sur une ligne. */
+  @media (max-width: 1140px) {
+    .header-top.wide { gap: 5px 10px; }
+    .header-top.wide .header-actions { gap: 5px; }
+    .header-top.wide .icon-btn { width: 36px; }
+    .header-top.wide .ghost { padding: 0 9px; gap: 5px; font-size: 13px; }
+    .header-top.wide h1 { font-size: 17px; }
+    .header-top.wide .header-date .date-longue { display: none; }
+    .header-top.wide .header-date .date-courte { display: inline; }
+  }
+  @media (min-width: 901px) and (max-width: 1080px) {
+    .header-top.wide { gap: 5px 8px; }
+    .header-top.wide .header-where { gap: 6px; }
+    .header-top.wide .header-date { font-size: 11px; }
+    .header-top.wide .header-actions { gap: 4px; }
+    .header-top.wide .icon-btn { width: 36px; }
+    .header-top.wide .ghost { padding: 0 6px; gap: 4px; font-size: 12px; }
+    .header-top.wide h1 { font-size: 14.5px; white-space: nowrap; }
+  }
+  /* Largeur 0 : une longue phrase ne pousse pas les boutons, elle se coupe. */
+  .header-top.wide .report-line { grid-area: 2 / 2; width: 0; min-width: 100%; margin: 0; justify-content: flex-start; }
+  .header-top.wide .status-pill { min-height: var(--hauteur-releve); padding-block: 2px; max-width: 100%; }
 }
 @media (min-width: 660px) and (max-width: 1023px) {
   .header-top:not(.wide) { gap: 8px; }
@@ -378,9 +401,6 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 @media (min-width: 901px) and (max-width: 1023px) {
   .header-top:not(.wide) h1 { font-size: 14.5px; }
 }
-/* Largeur 0 : une longue phrase ne pousse pas les boutons, elle se coupe. */
-.header-top.wide .report-line { grid-area: 2 / 2; width: 0; min-width: 100%; margin: 0; justify-content: flex-start; }
-.header-top.wide .status-pill { min-height: calc(2.7em + 4px); padding-block: 2px; max-width: 100%; }
 .menu-btn { display: none; }
 /* Nom de la page, dans le bandeau. Téléphone : une ligne fine sous les boutons. Tablette et téléphone
    couché : à côté du menu. Ordinateur : sous la famille, avec la date. */

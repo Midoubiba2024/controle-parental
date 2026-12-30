@@ -118,7 +118,12 @@ repasser_recentes() {
 # --- 2) Stubs + 3) migrations -------------------------------------------------
 "${PSQL[@]}" -d postgres -f "$HERE/stubs.sql" >/dev/null
 for f in "$MIGRATIONS"/*.sql; do
-  "${PSQL[@]}" -d postgres -f "$f" >/dev/null 2>"$PGDIR/migration.err" || {
+  if [[ "$(basename "$f")" == 0118_* ]]; then
+    "${PSQL[@]}" -d postgres -f "$HERE/migrations/role_0118.sql" -f "$f" -c rollback >/dev/null 2>"$PGDIR/migration.err" || {
+      echo "!! 0118 exige des droits supplémentaires"; cat "$PGDIR/migration.err"; exit 1; }
+    echo "== 0118 appliquée sans superutilisateur (essai annulé)"
+  fi
+  "${PSQL[@]}" -d postgres -f "$f" -f "$HERE/migrations/check_function_settings.sql" >/dev/null 2>"$PGDIR/migration.err" || {
     echo "!! Échec de la migration $(basename "$f")"; cat "$PGDIR/migration.err"; exit 1; }
   # Les NOTICE (ex. « relation existe déjà ») ne sont pas des erreurs.
 done

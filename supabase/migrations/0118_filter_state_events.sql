@@ -91,18 +91,18 @@ end $$;
 revoke all on function app.filter_transition(public.devices,uuid,bigint,timestamptz,text,text,text)
   from public, anon, authenticated, service_role;
 
--- État instantané et événement dans la même transaction. Le marqueur est
--- local à la fonction, restauré même en cas d'erreur (compatibilité 530).
+-- Le marqueur ne couvre que l’écriture de l’état instantané. Le doublon
+-- sort avant sa pose. Si l’écriture échoue, PostgreSQL annule le SET LOCAL.
 create or replace function public.report_filter_state(
   p_device uuid, p_event uuid, p_seq bigint, p_observed timestamptz,
   p_vpn boolean, p_reason text, p_blocked boolean, p_recovery text)
-returns void language plpgsql security definer set search_path = ''
-set app.reporting_filter = 'on' as $$
+returns void language plpgsql security definer set search_path = '' as $$
 declare
   d public.devices;
   bypass text;
   previous public.filter_status;
   mode text;
+  previous_marker text;
 begin
   select * into d from public.devices where id = p_device and auth_user_id = auth.uid()
     and revoked_at is null and enrolled_at is not null for share;
@@ -127,6 +127,8 @@ begin
 
   select * into previous from public.filter_status where device_id = p_device for update;
   bypass := case when p_reason in ('other_vpn','private_dns','upstream_unreachable','unstable_loop') then p_reason end;
+  previous_marker := current_setting('app.reporting_filter', true);
+  perform set_config('app.reporting_filter','on',true);
   insert into public.filter_status(family_id,child_id,device_id,vpn_active,bypass_reason,
     notifications_blocked,last_active_at,last_revoked_at)
   values(d.family_id,d.child_id,d.id,p_vpn,bypass,p_blocked,
@@ -135,6 +137,7 @@ begin
     bypass_reason = excluded.bypass_reason, notifications_blocked = excluded.notifications_blocked,
     last_active_at = coalesce(excluded.last_active_at, filter_status.last_active_at),
     last_revoked_at = coalesce(excluded.last_revoked_at, filter_status.last_revoked_at);
+  perform set_config('app.reporting_filter',previous_marker,true);
 
   -- Un appareil jamais protégé n'a pas subi une coupure.
   if p_reason = 'unspecified' and previous.last_active_at is null and previous.vpn_active is not true then return; end if;
@@ -161,8 +164,14 @@ grant execute on function app.export_filter_state_events(uuid) to authenticated;
 insert into app.rgpd_export_parts(key,fn,note) values
   ('filter_state_events','app.export_filter_state_events','Interruptions et reprises du filtre sur 30 jours')
   on conflict(key) do update set fn = excluded.fn, note = excluded.note;
-select app.apply_mfa_policies();
-select app.apply_family_guards();
+-- Mêmes protections que 0045 et 0046, limitées à la nouvelle table.
+-- Ne pas devoir recréer les règles de toutes les tables du schéma public.
+drop policy if exists mfa_required on public.filter_state_events;
+create policy mfa_required on public.filter_state_events as restrictive for all to authenticated
+  using ((select app.mfa_ok())) with check ((select app.mfa_ok()));
+create or replace trigger zz_family_consistency
+  before insert or update of child_id, device_id, family_id on public.filter_state_events
+  for each row execute function app.family_consistency_guard();
 
 -- E5. Adaptateur pour les téléphones 530 : le même épisode, sans inventer
 -- de motif ni déduire une révocation d'un ancien last_revoked_at.
@@ -259,7 +268,12 @@ create or replace trigger trg_finish_filter_alert
 
 do $$ begin
   if exists (select from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('alerts-filter','30 seconds','select app.alerts_scan_filter();');
+    -- L’extension appartient à la plateforme. Ne pas l’installer ni changer ses droits.
+    begin
+      perform cron.schedule('alerts-filter','30 seconds','select app.alerts_scan_filter();');
+    exception when insufficient_privilege then
+      raise warning 'Accès à pg_cron refusé. Planifier select app.alerts_scan_filter() toutes les 30 secondes avec le propriétaire de la fonction.';
+    end;
   else
     raise notice 'Sans pg_cron, planifier select app.alerts_scan_filter() toutes les 30 secondes.';
   end if;

@@ -688,7 +688,8 @@ export function deviceReportBadge(
 export function deviceModeState(
   mode: DeviceMode | string, isDeviceOwner: boolean | null | undefined,
 ): "standard" | "reinforced" | "reinforced_inactive" | "unknown" {
-  if (isDeviceOwner == null) return "unknown";
+  // Sans constat, seul un appairage Standard permet d’afficher un mode.
+  if (isDeviceOwner == null) return mode === "standard" ? "standard" : "unknown";
   if (isDeviceOwner) return "reinforced";
   return mode === "reinforced" ? "reinforced_inactive" : "standard";
 }

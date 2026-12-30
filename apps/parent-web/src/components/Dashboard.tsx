@@ -679,7 +679,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               <Menu {...ic} />
               {pendingCount > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(pendingCount)}</span>}
             </button>
-            {wide && <div className="header-ctl">{identity}</div>}
+            {wide && <div className="header-profile"><div className="header-ctl">{identity}</div>{reportLine}</div>}
             <div className="header-where">
               {/* Lot A9 : le nom de la page reprend la couleur de son groupe (PC et mobile). */}
               {steps.canGoBack && (
@@ -726,7 +726,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 <span className="signout-label">{t("dashboard.signOut")}</span>
               </button>
             </div>
-            {wide && reportLine}
           </div>
         </div>
         <SosAlarm userId={session.user.id} obscured={drawerOpen}

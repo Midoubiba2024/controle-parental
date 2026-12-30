@@ -101,7 +101,28 @@ select t.ok((select count(*)=1 and bool_and(detail->>'restored'='true' and sever
 -- Le client 530 ne connaît que filter_status.
 select t.act(:'A',true); set role authenticated;
 insert into public.filter_status(family_id,child_id,device_id,vpn_active) values(:'f',:'c',:'a1',true);
+-- Une seule transaction et la même session pour les deux versions de l’application.
+-- Une valeur témoin détecte aussi une remise à zéro au lieu d'une restauration.
+select set_config('app.reporting_filter','temoin',true);
+select gen_random_uuid() as ev530 \gset
+select public.report_filter_state(:'a1',:'ev530',1,now(),true,'active',false,'unknown');
 update public.filter_status set vpn_active=false where device_id=:'a1';
+select t.ok(current_setting('app.reporting_filter')='temoin' and (select count(*)=1
+  from public.filter_state_events where device_id=:'a1' and state='interrupted' and seq is null),
+  'E5 écriture 530 après le succès de la RPC');
+update public.filter_status set vpn_active=true where device_id=:'a1';
+select public.report_filter_state(:'a1',:'ev530',1,now(),true,'active',false,'unknown');
+update public.filter_status set vpn_active=false where device_id=:'a1';
+select t.ok(current_setting('app.reporting_filter')='temoin' and (select count(*)=2
+  from public.filter_state_events where device_id=:'a1' and state='interrupted' and seq is null),
+  'E5 écriture 530 après un doublon de la RPC');
+update public.filter_status set vpn_active=true where device_id=:'a1';
+select t.errstate(format($q$select public.report_filter_state(%L,gen_random_uuid(),2,now(),false,'active',false,'unknown')$q$,:'a1'),
+  '22023','E5 la RPC refuse un état contradictoire');
+update public.filter_status set vpn_active=false where device_id=:'a1';
+select t.ok(current_setting('app.reporting_filter')='temoin' and (select count(*)=3
+  from public.filter_state_events where device_id=:'a1' and state='interrupted' and seq is null),
+  'E5 écriture 530 après un refus de la RPC');
 reset role;
 update public.filter_state_events set received_at=clock_timestamp()-interval '100 seconds'
   where device_id=:'a1' and duration_seconds is null;
