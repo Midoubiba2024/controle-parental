@@ -74,6 +74,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const [fitAllSeq, setFitAllSeq] = useState(0);
   // P18 / P2 — Historique des trajets et étapes sur la carte (retour d'étape).
   const [tripsPeriod, setTripsPeriod] = useStepValue<SharedPeriod>("location.tripsPeriod", "today", "filter");
+  const [tripsTrackVersion, setTripsTrackVersion] = useState(0);
   const [selectedTripKey, setSelectedTripKey] = useStepValue<string | null>("location.trip", null);
   const [selectedStepKey, setSelectedStepKey] = useStepValue<string | null>("location.step", null);
   // Lot B4 : adresse exacte cherchée UNIQUEMENT sur clic explicite du parent (« Afficher l'adresse exacte »).
@@ -274,7 +275,30 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     if (!byPeriod || todayCoveredLocally || sameAsMapPeriod) return null;
     return { kind: "custom", from: tripsRange.from, to: tripsRange.to };
   }, [byPeriod, todayCoveredLocally, sameAsMapPeriod, tripsRange.from, tripsRange.to]);
-  const tripsTrackRpc = useLocationTrack(child.id, tripsRpcPeriod, trackVersion);
+  const tripsTrackRpc = useLocationTrack(child.id, tripsRpcPeriod, trackVersion + tripsTrackVersion);
+  // D11 : l'historique des trajets se rafraîchit selon SA propre période si elle contient
+  // aujourd'hui, même quand la carte affiche une période passée ou « Récent » (délai ≥ 30 s).
+  const tripsPeriodKey = tripsRpcPeriod ? `${tripsRpcPeriod.from}|${tripsRpcPeriod.to}` : null;
+  const tripsLive = tripsRpcPeriod != null && periodIsLive(tripsRpcPeriod, today);
+  const tripsLiveStep = tripsTrackRpc.track ? tripsTrackRpc.track.stepSec : null;
+  const tripsLiveRef = useRef({ seen: newestId, readAt: 0, timer: 0 });
+  useEffect(() => {
+    const s = tripsLiveRef.current;
+    s.readAt = Date.now();
+    return () => { window.clearTimeout(s.timer); s.timer = 0; };
+  }, [child.id, tripsPeriodKey]);
+  useEffect(() => {
+    const s = tripsLiveRef.current;
+    if (!tripsLive) { s.seen = newestId; return; }
+    if (tripsLiveStep === null || newestId === s.seen) return;
+    s.seen = newestId;
+    if (newestId === null || s.timer) return;
+    s.timer = window.setTimeout(() => {
+      s.timer = 0;
+      s.readAt = Date.now();
+      setTripsTrackVersion((n) => n + 1);
+    }, liveRereadDelayMs(tripsLiveStep, s.readAt, Date.now()));
+  }, [tripsLive, tripsLiveStep, newestId]);
   const tripsSourceTrack = useMemo(() => {
     if (sameAsMapPeriod && track.track) return track.track;
     if (tripsRpcPeriod && !tripsTrackRpc.absent) return tripsTrackRpc.track;

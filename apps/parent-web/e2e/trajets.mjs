@@ -613,6 +613,52 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   await aucuneErreur(page, "journée d'aujourd'hui");
 });
 
+cas("D11 — L'historique des trajets se rafraîchit quand sa période contient aujourd'hui, même si la carte affiche Hier ou Récent", "location", hierEtAujourdhui, async ({ s, page }) => {
+  const quatorzeH = new Date(a(0, 14, 0));
+  const expSimule = Math.floor(quatorzeH.getTime() / 1000) + 7200;
+  await page.evaluate((exp) => {
+    const cle = "sb-demo-cocon-auth-token";
+    const brut = localStorage.getItem(cle);
+    if (!brut) return;
+    const sess = JSON.parse(brut);
+    sess.expires_at = exp;
+    localStorage.setItem(cle, JSON.stringify(sess));
+  }, expSimule);
+  await page.route("**/auth/v1/token*", async (route) => {
+    const raw = await page.evaluate(() => localStorage.getItem("sb-demo-cocon-auth-token"));
+    const sess = raw ? JSON.parse(raw) : {};
+    sess.expires_at = expSimule;
+    sess.expires_in = 7200;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify(sess),
+    });
+  });
+  await page.clock.install({ time: quatorzeH });
+  await page.clock.pauseAt(quatorzeH);
+
+  // Carte sur une période passée (« Hier ») ; Historique des trajets sur « 7 jours » (contient aujourd'hui).
+  await choisir(page, "Hier");
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  const carteTrajets = page.getByTestId("trips-history-card");
+  await carteTrajets.getByRole("button", { name: "7 jours", exact: true }).click();
+  await jusquA(async () => (await carteTrajets.locator(".trip-history-item").count()) === 2, "2 trajets sur 7 jours (hier)");
+
+  const lecturesTrajets = () => s.recues("RPC location_track").filter((r) => jourLocal(r.corps.p_from, FUSEAU) === jour(6)).length;
+  const avant = lecturesTrajets();
+  // Un nouveau trajet a lieu aujourd'hui (14:00 Maison -> 14:05 École) alors que la carte reste sur Hier.
+  s.tables.location_fixes.unshift(position(a(0, 14, 0), MAISON));
+  await positionArrive(s, page, ECOLE, a(0, 14, 5), { figee: true });
+  await page.clock.fastForward(15_000);
+  await pause(80);
+  egal(lecturesTrajets(), avant, "aucune relecture avant le délai minimal");
+  await page.clock.fastForward(300_000);
+  await jusquA(() => lecturesTrajets() === avant + 1, "D11 : l'historique des trajets est relu même quand la carte affiche Hier");
+  await jusquA(async () => (await carteTrajets.locator(".trip-history-item").count()) === 3, "D11 : le nouveau trajet d'aujourd'hui apparaît dans l'historique");
+});
+
 cas("Écran de 320 px, texte agrandi à 200 % : la période, ses dates et la liste des arrêts ne dépassent pas", "location", hierEtAujourdhui, async ({ page }) => {
   const depasse = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   await fleche(page, "Jour précédent").click();
