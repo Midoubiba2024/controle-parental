@@ -257,10 +257,19 @@ function lireEntete() {
   const rect = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { g: r.left, h: r.top, d: r.right, b: r.bottom }; };
   const visible = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   // Utilisable : un doigt posé en cinq endroits du bouton atteint bien CE bouton.
-  const utilisable = (bouton) => {
+  const obstacles = (bouton) => {
     const r = bouton.getBoundingClientRect();
-    return [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]].every(([x, y]) =>
-      document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)?.closest("button") === bouton);
+    const points = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
+    const bloques = [];
+    for (const [x, y] of points) {
+      const gauche = r.left + r.width * x;
+      const haut = r.top + r.height * y;
+      const cible = document.elementFromPoint(gauche, haut);
+      if (cible?.closest("button") === bouton) continue;
+      const element = cible ? [cible.localName, ...cible.classList].join(".") : "hors écran";
+      bloques.push(`${element} en (${Math.round(gauche)}, ${Math.round(haut)})`);
+    }
+    return bloques.join(", ");
   };
   // Prénom plus large que la place laissée par la flèche de la liste : il est coupé.
   const coupe = (liste) => {
@@ -282,7 +291,7 @@ function lireEntete() {
     deborde: html.scrollWidth - html.clientWidth,
     bandeau: rect(bandeau),
     boutons: [...document.querySelectorAll(".header-top button")].filter(visible)
-      .map((b) => ({ nom: nomDuBouton(b), ...rect(b), utilisable: utilisable(b) })),
+      .map((b) => ({ nom: nomDuBouton(b), ...rect(b), obstacles: obstacles(b) })),
     ligneBoutons: rect(document.querySelector(".header-top")),
     // Une icône seule n'était pas reconnue : ces deux boutons gardent leur nom écrit, à toutes les tailles.
     libelles: [".refresh-btn span", ".signout-label"].every((s) => { const e = document.querySelector(s); return visible(e) && e.scrollWidth <= e.clientWidth + 1; }),
@@ -487,7 +496,7 @@ async function controlerTaille(taille) {
     s.boutons.forEach((b, i) => {
       const r = boutonsRef[i];
       if (!r || !proche(b.g, r.g) || !proche(b.h, r.h)) defauts.fixe.push(`${cle} : « ${b.nom} » a bougé (${Math.round(b.g)}, ${Math.round(b.h)})`);
-      else if (!b.utilisable) defauts.fixe.push(`${cle} : « ${b.nom} » ne répond pas après défilement`);
+      if (b.obstacles) defauts.fixe.push(`${cle} : « ${b.nom} » ne répond pas après défilement : ${b.obstacles}`);
     });
     if (!s.libelles) defauts.fixe.push(`${cle} : libellé « Actualiser » ou « Déconnexion » masqué ou coupé`);
     if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
@@ -619,7 +628,10 @@ async function droiteAGauche(page, etat, nom) {
     await capture(page, `droite-a-gauche-${cle}-${nom}`);
     await defiler(page);
     const s = await page.evaluate(lireEntete);
-    s.boutons.forEach((b, i) => { if (!b.utilisable || !proche(b.g, m.boutons[i].g) || !proche(b.h, m.boutons[i].h)) defauts.push(`${cle} : « ${b.nom} » bouge ou ne répond pas après défilement`); });
+    s.boutons.forEach((b, i) => {
+      if (!proche(b.g, m.boutons[i].g) || !proche(b.h, m.boutons[i].h)) defauts.push(`${cle} : « ${b.nom} » bouge après défilement`);
+      if (b.obstacles) defauts.push(`${cle} : « ${b.nom} » ne répond pas après défilement : ${b.obstacles}`);
+    });
   }
   sansDefaut(defauts, `${nom} : de droite à gauche, tout l'en-tête est en miroir, fixe et sans débordement`);
 }
@@ -705,7 +717,10 @@ async function controlerApparence(apparence, police) {
     const m = await page.evaluate(lireEntete);
     const dit = (x) => defauts.push(`${nomTaille(taille)} : ${x}`);
     chevauchements(m).forEach(dit);
-    m.boutons.filter((b) => !b.utilisable || b.g < 0 || b.d > m.largeur).forEach((b) => dit(`« ${b.nom} » coupé ou recouvert`));
+    for (const b of m.boutons) {
+      if (b.g < 0 || b.d > m.largeur) dit(`« ${b.nom} » coupé`);
+      if (b.obstacles) dit(`« ${b.nom} » recouvert : ${b.obstacles}`);
+    }
     if (!m.libelles) dit("libellé « Actualiser » ou « Déconnexion » masqué ou coupé");
     if (barreComplete(taille)) defautsDeLaBarre(m).forEach(dit);
     defautsDuNom(m, taille).forEach(dit);
