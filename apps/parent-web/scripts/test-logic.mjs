@@ -509,3 +509,9 @@ test("Lot B3 (Point D) — memo.m4a sans type MIME + variantes audio envoyés av
   assert.ok(/content-type:\s*audio\/mp4/i.test(bodyText), `Type multipart inattendu : ${bodyText}`);
   assert.ok(!/application\/octet-stream/i.test(bodyText), "Ne doit pas retomber sur application/octet-stream");
 });
+
+test("Lot B (Point B7) — AlertsView prévoit une icône de repli pour tout type d'alerte inconnu", () => {
+  const src = readFileSync(join(root, "src/components/views/AlertsView.tsx"), "utf8");
+  assert.ok(/ICONS[^\n]*\?\?\s*BellRing/.test(src), "AlertsView doit prévoir une icône de repli (?? BellRing)");
+  assert.ok(/isAlertType\(a\.type\)/.test(src), "AlertsView doit protéger l'étiquette contre un type d'alerte inconnu");
+});

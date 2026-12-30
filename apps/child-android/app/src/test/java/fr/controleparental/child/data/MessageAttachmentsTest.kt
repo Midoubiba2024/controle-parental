@@ -70,4 +70,25 @@ class MessageAttachmentsTest {
             MessageAttachments.validateAddition(threeImages.take(1), MessageAttachments.Kind.VIDEO, 1_000_000, 10),
         )
     }
+
+    @Test
+    fun lectureBorneeSArreteAuPlafondPlusUnOctet() {
+        val exact = ByteArray(1024) { 0x2A }
+        val ok = MessageAttachments.readStreamBounded(exact.inputStream(), 1024L)
+        assertNotNull(ok)
+        assertEquals(1024, ok?.size)
+
+        // Flux de 100 Ko lu avec plafond 4 Ko : doit s'arrêter dès dépassement sans tout lire.
+        var readBytes = 0L
+        val big = object : java.io.InputStream() {
+            override fun read(): Int { readBytes++; return 1 }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = minOf(len, 1024)
+                readBytes += n
+                return n
+            }
+        }
+        assertNull(MessageAttachments.readStreamBounded(big, 4096L))
+        assertEquals("La lecture bornée doit s'arrêter dès le dépassement du plafond", true, readBytes <= 8192L)
+    }
 }

@@ -71,9 +71,13 @@ object Unenrollment {
     val finished: StateFlow<Int> = _finished.asStateFlow()
 
     /** Lance le démontage en tâche de fond (n'attend pas). */
-    fun releaseAsync(context: Context, reason: SupervisionStore.UnenrollReason?) {
+    fun releaseAsync(
+        context: Context,
+        reason: SupervisionStore.UnenrollReason?,
+        previousEnrollment: SupervisionStore.Enrollment? = null,
+    ) {
         val app = context.applicationContext ?: context
-        scope.launch { release(app, reason) }
+        scope.launch { release(app, reason, previousEnrollment) }
     }
 
     /**
@@ -109,7 +113,11 @@ object Unenrollment {
     suspend fun <T> exclusive(block: () -> T): T = mutex.withLock { block() }
 
     /** [reason] null = reprise du filet (la notification a déjà pu être publiée). */
-    suspend fun release(context: Context, reason: SupervisionStore.UnenrollReason?) = mutex.withLock {
+    suspend fun release(
+        context: Context,
+        reason: SupervisionStore.UnenrollReason?,
+        previousEnrollment: SupervisionStore.Enrollment? = null,
+    ) = mutex.withLock {
         val store = runCatching { SupervisionStore(context) }.getOrNull() ?: return@withLock
         // Ré-appairé entre-temps : ne surtout rien démonter.
         if (store.isEnrolled) return@withLock
@@ -155,8 +163,8 @@ object Unenrollment {
         runCatching { fr.controleparental.child.attention.AttentionCoordinator.reset(context) }
         // LOT 38 : plus de demande sur les appels (l'accord est effacé avec l'enregistrement).
         runCatching { fr.controleparental.child.compliance.CallConsentNotice.clear(context) }
-        // Lot B1 : effacement de l'abonnement de réveil push et cache pièces jointes.
-        runCatching { fr.controleparental.child.sync.DeviceWakeClient.unregister(context) }
+        // Lot B1 : effacement de l'abonnement de réveil push (avec le jeton capturé avant vidage) et cache pièces jointes.
+        runCatching { fr.controleparental.child.sync.DeviceWakeClient.unregister(context, previousEnrollment = previousEnrollment) }
         runCatching { java.io.File(context.cacheDir, "msg-capture").deleteRecursively() }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
         //    Reprise d'un démontage interrompu : le motif PERSISTÉ avec le drapeau fait

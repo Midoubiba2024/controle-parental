@@ -31,8 +31,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -131,10 +136,13 @@ private fun LastFromParents(chat: ChatUi, actions: ChildActions) {
 private fun WriteCard(chat: ChatUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     var pending by remember { mutableStateOf<List<MessageAttachments.PendingFile>>(emptyList()) }
+    var preparing by remember { mutableStateOf(false) }
     var attachErr by remember { mutableStateOf<Int?>(null) }
     var captureUri by remember { mutableStateOf<Uri?>(null) }
+    var captureFile by remember { mutableStateOf<File?>(null) }
 
     fun errorRes(err: MessageAttachments.ValidationError): Int = when (err) {
         MessageAttachments.ValidationError.TYPE_FORBIDDEN -> R.string.messages_attach_err_type
@@ -147,18 +155,33 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
         MessageAttachments.ValidationError.DURATION_UNKNOWN -> R.string.messages_attach_err_duration
     }
 
-    fun addUris(uris: List<Uri>, fallbackKind: MessageAttachments.Kind? = null) {
+    // Point B11 + C17 : décodage, compression et lecture sur Dispatchers.IO, et nettoyage
+    // immédiat des fichiers temporaires cache/msg-capture après préparation ou annulation.
+    fun addUris(uris: List<Uri>, fallbackKind: MessageAttachments.Kind? = null, tempFile: File? = null) {
         attachErr = null
-        var cur = pending
-        for (uri in uris) {
-            val (item, err) = MessageAttachments.prepareFromUri(context, uri, cur, fallbackKind)
-            if (err != null) {
-                attachErr = errorRes(err)
-                break
+        preparing = true
+        val snapshot = pending
+        scope.launch {
+            var cur = snapshot
+            var errId: Int? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    for (uri in uris) {
+                        val (item, err) = MessageAttachments.prepareFromUri(context, uri, cur, fallbackKind)
+                        if (err != null) {
+                            errId = errorRes(err)
+                            break
+                        }
+                        if (item != null) cur = cur + item
+                    }
+                }
+            } finally {
+                MessageAttachments.cleanupCaptureFile(tempFile)
             }
-            if (item != null) cur = cur + item
+            pending = cur
+            attachErr = errId
+            preparing = false
         }
-        pending = cur
     }
 
     // Sélecteurs et outils du système UNIQUEMENT (aucune autorisation CAMERA / RECORD_AUDIO / stockage).
@@ -168,8 +191,11 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
 
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = captureUri
+        val file = captureFile
         captureUri = null
-        if (ok && uri != null) addUris(listOf(uri))
+        captureFile = null
+        if (ok && uri != null) addUris(listOf(uri), tempFile = file)
+        else MessageAttachments.cleanupCaptureFile(file)
     }
 
     val pickDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -195,6 +221,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 text = ""
                 pending = emptyList()
                 attachErr = null
+                MessageAttachments.cleanupCaptureDir(context)
             }
         }
     }
@@ -214,20 +241,28 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 onClick = {
                     runCatching { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
                 },
-                enabled = !chat.sending,
+                enabled = !chat.sending && !preparing,
                 modifier = Modifier.heightIn(min = 44.dp),
                 shape = RoundedCornerShape(999.dp),
             ) { Text(stringResource(R.string.messages_attach_media)) }
             OutlinedButton(
                 onClick = {
+                    var created: File? = null
                     runCatching {
                         val file = MessageAttachments.newCaptureFile(context)
+                        created = file
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+                        captureFile = file
                         captureUri = uri
                         takePicture.launch(uri)
-                    }.onFailure { attachErr = R.string.messages_attach_err_unavailable }
+                    }.onFailure {
+                        MessageAttachments.cleanupCaptureFile(created)
+                        captureFile = null
+                        captureUri = null
+                        attachErr = R.string.messages_attach_err_unavailable
+                    }
                 },
-                enabled = !chat.sending,
+                enabled = !chat.sending && !preparing,
                 modifier = Modifier.heightIn(min = 44.dp),
                 shape = RoundedCornerShape(999.dp),
             ) { Text(stringResource(R.string.messages_attach_camera)) }
@@ -245,7 +280,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                             .onFailure { attachErr = R.string.messages_attach_err_unavailable }
                     }
                 },
-                enabled = !chat.sending,
+                enabled = !chat.sending && !preparing,
                 modifier = Modifier.heightIn(min = 44.dp),
                 shape = RoundedCornerShape(999.dp),
             ) { Text(stringResource(R.string.messages_attach_audio)) }
@@ -254,7 +289,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                     runCatching { pickDocument.launch(DOC_MIMES) }
                         .onFailure { attachErr = R.string.messages_attach_err_unavailable }
                 },
-                enabled = !chat.sending,
+                enabled = !chat.sending && !preparing,
                 modifier = Modifier.heightIn(min = 44.dp),
                 shape = RoundedCornerShape(999.dp),
             ) { Text(stringResource(R.string.messages_attach_document)) }
@@ -275,14 +310,24 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(f.fileName, style = MaterialTheme.typography.bodyMedium)
+                                val sizeLabel = MessageAttachments.formatSize(context, f.sizeBytes)
+                                val metaLabel = f.durationSec?.let { sec ->
+                                    stringResource(
+                                        R.string.messages_attach_meta_with_duration,
+                                        sizeLabel,
+                                        stringResource(R.string.messages_attach_duration_sec, sec),
+                                    )
+                                } ?: sizeLabel
                                 Text(
-                                    MessageAttachments.formatSize(f.sizeBytes) +
-                                        (f.durationSec?.let { " · ${it} s" } ?: ""),
+                                    metaLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = c.inkSecondary,
                                 )
                             }
-                            TextButton(onClick = { pending = pending.filterNot { it.id == f.id } }) {
+                            TextButton(onClick = {
+                                pending = pending.filterNot { it.id == f.id }
+                                if (pending.isEmpty()) MessageAttachments.cleanupCaptureDir(context)
+                            }) {
                                 Text(stringResource(R.string.messages_attach_remove))
                             }
                         }
@@ -294,7 +339,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
             Text(stringResource(errId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
 
-        val canSend = !chat.sending && (Conversation.clean(text) != null || pending.isNotEmpty())
+        val canSend = !chat.sending && !preparing && (Conversation.clean(text) != null || pending.isNotEmpty())
         PrimaryButton(
             stringResource(if (chat.sending) R.string.messages_sending else R.string.messages_send),
             onClick = {
@@ -337,6 +382,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
 @Composable
 private fun AttachmentsList(items: List<MessageAttachments.AttachmentUi>, actions: ChildActions) {
     val c = ChildThemeColors.current
+    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { a ->
             if (a.expired) {
@@ -355,7 +401,7 @@ private fun AttachmentsList(items: List<MessageAttachments.AttachmentUi>, action
                         stringResource(
                             R.string.messages_attach_open,
                             a.fileName,
-                            MessageAttachments.formatSize(a.sizeBytes),
+                            MessageAttachments.formatSize(context, a.sizeBytes),
                         ),
                     )
                 }

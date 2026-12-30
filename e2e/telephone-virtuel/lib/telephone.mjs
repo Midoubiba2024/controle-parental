@@ -85,6 +85,19 @@ export function coteACote(brut, paquets) {
   return cadres.every((a, i) => cadres.slice(i + 1).every((b) => separes(a, b)));
 }
 
+/**
+ * Le volet des notifications est-il réellement déroulé (d'après « dumpsys window windows ») ?
+ * Un simple bandeau furtif (heads-up) rend NotificationShade visible mais garde NOT_FOCUSABLE ;
+ * le volet déroulé retire ce drapeau et s'affiche à l'écran (Android 14, 15 et 16).
+ */
+export function voletOuvert(brut) {
+  return String(brut).split(/\n\s*Window #\d+ /).some((bloc) =>
+    (/NotificationShade/.test(bloc) || /ty=(?:NOTIFICATION_SHADE|2040)\b/.test(bloc)) &&
+    /isOnScreen=true/.test(bloc) &&
+    !/isVisible=false/.test(bloc) &&
+    !/\bNOT_FOCUSABLE\b/.test(bloc));
+}
+
 export class Telephone {
   constructor({ dossier, journal = () => {} }) {
     this.dossier = dossier;
@@ -409,7 +422,23 @@ export class Telephone {
     return liste;
   }
 
-  async ouvrirVolet() { await this.shell("cmd statusbar expand-notifications"); await dormir(1_500); }
+  /**
+   * Déroule le volet des notifications et vérifie qu'il est réellement affiché.
+   * Sur Android 16 (S35.1), si « cmd statusbar expand-notifications » arrive au moment exact
+   * où un bandeau (heads-up) se replie, SystemUI peut ignorer la commande sans erreur :
+   * on vérifie via le gestionnaire de fenêtres et on recommence une fois si besoin.
+   */
+  async ouvrirVolet({ pauseMs = 1_500, reessaiMs = 800 } = {}) {
+    for (let essai = 1; essai <= 2; essai++) {
+      await this.shell("cmd statusbar expand-notifications");
+      await dormir(pauseMs);
+      if (voletOuvert(await this.shell("dumpsys window windows", { tolere: true }))) return;
+      if (essai === 1) {
+        this.journal("      (le volet des notifications ne s'est pas ouvert : nouvel essai)");
+        await dormir(reessaiMs);
+      }
+    }
+  }
   async fermerVolet() { await this.shell("cmd statusbar collapse"); await dormir(800); }
 
   // --- Fenêtre de pause -------------------------------------------------------------

@@ -51,21 +51,23 @@ reset role;
 select t.ok((:'reg'::jsonb ->> 'ok')::boolean = true and (:'vk'::jsonb ->> 'ready')::boolean = true,
   '56 A abonnement Web Push enregistré et clé publique VAPID lisible par l''appareil');
 
--- B — Commande message : réveil envoyé avec charge utile vide {"w":1}, TTL 60, et miroir dans messages
+-- B — Commande message (charge exacte de la console : {"message":..., "level":..., "sound":...}) :
+--     réveil envoyé avec charge utile vide {"w":1}, TTL 60, sujet constant 'wake', et miroir dans messages
 select coalesce(max(id), 0) as q0 from net.http_request_queue \gset
 insert into public.commands (family_id, child_id, device_id, type, payload)
-values (:'fd', :'lea', :'dl', 'message', '{"text":"À table dans 5 minutes !","level":"important","sound":true}'::jsonb)
+values (:'fd', :'lea', :'dl', 'message', '{"message":"À table dans 5 minutes !","level":"important","sound":true}'::jsonb)
 returning id as cmd1 \gset
 
 select t.ok((select count(*) from net.http_request_queue where id > :q0) = 1,
   '56 B une requête de réveil envoyée à push-send');
 select t.ok((select (convert_from(body, 'UTF8')::jsonb ->> 'payload') = '{"w":1}'
                 and (convert_from(body, 'UTF8')::jsonb ->> 'ttl')::int = 60
+                and (convert_from(body, 'UTF8')::jsonb ->> 'topic') = 'wake'
                 and convert_from(body, 'UTF8') not like '%table%'
                from net.http_request_queue where id > :q0 order by id desc limit 1),
-  '56 B réveil sans aucune donnée personnelle ({"w":1}, TTL 60 s)');
+  '56 B réveil sans donnée personnelle ({"w":1}, TTL 60 s, sujet constant wake)');
 select t.ok(exists (select 1 from public.messages where source_command_id = :'cmd1' and body = 'À table dans 5 minutes !'),
-  '56 B message à l''écran reflété dans public.messages avec source_command_id');
+  '56 B (Point A5) message à l''écran (payload.message de la console) reflété dans public.messages avec source_command_id');
 
 -- C — Limitation 1 réveil / 2 secondes : une 2e commande immédiate ne déclenche pas de 2e push
 insert into public.commands (family_id, child_id, device_id, type, payload)
@@ -82,12 +84,27 @@ on conflict (child_id) do update set social_video_alert_minutes = excluded.socia
 select t.ok((select count(*) from net.http_request_queue where id > :q1) = 1,
   '56 C2 une règle modifiée déclenche aussi un réveil');
 
--- D — Désinscription au retrait de l'appareil
+-- D — Désinscription au retrait de l'appareil (RPC + déclencheur serveur sur revoked_at)
 select t.act(:'AL', true); set role authenticated;
 select public.device_push_unregister(:'dl') \g /dev/null
 reset role;
 select t.ok(not exists (select 1 from public.device_push_tokens where device_id = :'dl'),
   '56 D abonnement push supprimé par device_push_unregister');
+
+-- C15 : ré-enregistrement puis révocation côté serveur (revoked_at) -> effacement immédiat par déclencheur
+select t.act(:'AL', true); set role authenticated;
+select public.device_push_register(
+  :'dl',
+  'https://fcm.googleapis.com/fcm/send/exemple-lot-b1-revoke',
+  'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+  'AAAAAAAAAAAAAAAAAAAAAA'
+) \g /dev/null
+reset role;
+select t.act(:'PA', false); set role authenticated;
+update public.devices set revoked_at = now() where id = :'dl';
+reset role;
+select t.ok(not exists (select 1 from public.device_push_tokens where device_id = :'dl'),
+  '56 D (Point C15) révoquer l''appareil efface aussitôt son abonnement de réveil');
 
 -- Nettoyage des acteurs du test
 select set_config('request.jwt.claims', '', false) \g /dev/null

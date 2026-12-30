@@ -250,6 +250,7 @@ declare
   v_week         timestamptz;
   v_week_end     timestamptz;
   v_deleted      bigint;
+  v_by_fam       jsonb;
   v_est_freed    bigint;
   v_cat          text;
   v_fam          record;
@@ -301,6 +302,7 @@ begin
   while v_live >= v_warn_bytes and v_pass < greatest(1, least(p_max_weeks, 12)) loop
     v_pass := v_pass + 1;
     v_deleted := 0;
+    v_by_fam := '{}'::jsonb;
     v_est_freed := 0;
     v_cat := null;
     v_week := null;
@@ -339,9 +341,10 @@ begin
           returning lf.family_id
         ),
         by_fam as (
-          select family_id, count(*) as cnt from del group by family_id
+          select family_id, count(*)::bigint as cnt from del group by family_id
         )
-        select coalesce(sum(cnt), 0) into v_deleted from by_fam;
+        select coalesce(sum(cnt), 0), coalesce(jsonb_object_agg(family_id::text, cnt), '{}'::jsonb)
+          into v_deleted, v_by_fam from by_fam;
         v_est_freed := v_deleted * 512;
       end if;
     end if;
@@ -360,8 +363,12 @@ begin
           delete from public.domain_events de
            where de.occurred_at >= v_week and de.occurred_at < v_week_end
           returning de.family_id
+        ),
+        by_fam as (
+          select family_id, count(*)::bigint as cnt from del group by family_id
         )
-        select count(*) into v_deleted from del;
+        select coalesce(sum(cnt), 0), coalesce(jsonb_object_agg(family_id::text, cnt), '{}'::jsonb)
+          into v_deleted, v_by_fam from by_fam;
         v_est_freed := v_deleted * 512;
       end if;
     end if;
@@ -380,8 +387,12 @@ begin
           delete from public.messages m
            where m.created_at >= v_week and m.created_at < v_week_end
           returning m.family_id
+        ),
+        by_fam as (
+          select family_id, count(*)::bigint as cnt from del group by family_id
         )
-        select count(*) into v_deleted from del;
+        select coalesce(sum(cnt), 0), coalesce(jsonb_object_agg(family_id::text, cnt), '{}'::jsonb)
+          into v_deleted, v_by_fam from by_fam;
         v_est_freed := v_deleted * 1024;
       end if;
     end if;
@@ -400,8 +411,12 @@ begin
           delete from public.comm_events ce
            where ce.occurred_at >= v_week and ce.occurred_at < v_week_end
           returning ce.family_id
+        ),
+        by_fam as (
+          select family_id, count(*)::bigint as cnt from del group by family_id
         )
-        select count(*) into v_deleted from del;
+        select coalesce(sum(cnt), 0), coalesce(jsonb_object_agg(family_id::text, cnt), '{}'::jsonb)
+          into v_deleted, v_by_fam from by_fam;
         v_est_freed := v_deleted * 384;
       end if;
     end if;
@@ -420,8 +435,12 @@ begin
           delete from public.geofence_events ge
            where ge.occurred_at >= v_week and ge.occurred_at < v_week_end
           returning ge.family_id
+        ),
+        by_fam as (
+          select family_id, count(*)::bigint as cnt from del group by family_id
         )
-        select count(*) into v_deleted from del;
+        select coalesce(sum(cnt), 0), coalesce(jsonb_object_agg(family_id::text, cnt), '{}'::jsonb)
+          into v_deleted, v_by_fam from by_fam;
         v_est_freed := v_deleted * 384;
       end if;
     end if;
@@ -431,15 +450,20 @@ begin
       exit;
     end if;
 
-    -- Trace dans le journal d'audit + alerte parent (visible aussi par l'enfant dans Mes données).
-    for v_fam in select f.id from public.families f loop
+    -- Trace dans le journal d'audit + alerte parent UNIQUEMENT pour les familles réellement touchées,
+    -- avec leur propre compteur (jamais le total global).
+    for v_fam in
+      select key::uuid as id, value::bigint as cnt
+        from jsonb_each_text(v_by_fam)
+       where value::bigint > 0
+    loop
       insert into public.audit_log (family_id, actor_id, actor_role, action, target_table, detail)
       values (
         v_fam.id, null, null, 'storage.auto_pruned', v_cat,
         jsonb_build_object(
           'category', v_cat,
           'week_start', to_char(v_week at time zone 'Europe/Paris', 'YYYY-MM-DD'),
-          'deleted', v_deleted
+          'deleted', v_fam.cnt
         )
       );
       begin
@@ -449,7 +473,7 @@ begin
           jsonb_build_object(
             'category', v_cat,
             'week_start', to_char(v_week at time zone 'Europe/Paris', 'YYYY-MM-DD'),
-            'deleted', v_deleted
+            'deleted', v_fam.cnt
           ),
           'storage_pruned:' || v_fam.id::text || ':' || v_cat || ':' || to_char(v_week, 'YYYY-MM-DD'),
           interval '24 hours', p_now

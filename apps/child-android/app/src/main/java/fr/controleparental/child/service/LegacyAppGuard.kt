@@ -10,7 +10,8 @@ import android.provider.Settings
 /**
  * Migration vers fr.coconfamilial.enfant : détecte la présence simultanée de l'ancienne
  * application (fr.controleparental.child) pour éviter deux services de supervision et
- * deux filtres VPN en conflit, et proposer sa désinstallation immédiate.
+ * deux filtres VPN en conflit, bloquer tout nouvel appairage tant qu'elle est présente,
+ * et ouvrir directement sa fiche système (sans demander REQUEST_DELETE_PACKAGES).
  */
 object LegacyAppGuard {
     const val LEGACY_PACKAGE = "fr.controleparental.child"
@@ -29,9 +30,7 @@ object LegacyAppGuard {
         }.getOrDefault(false)
     }
 
-    fun uninstallIntent(): Intent =
-        Intent(Intent.ACTION_DELETE, Uri.fromParts("package", LEGACY_PACKAGE, null))
-
+    /** Ouvre la fiche système de l'ancienne application (bouton « Désinstaller » sans nouvelle autorisation). */
     fun detailsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", LEGACY_PACKAGE, null))
 }

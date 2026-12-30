@@ -78,6 +78,35 @@ select t.ok((select count(*) from app.call_full_numbers where child_id = :'lea')
 select t.ok(:'liste_stop'::jsonb = '[]'::jsonb,
   '54 D après arrêt du partage, calls_list_with_numbers ne montre plus aucun appel');
 
+-- E — Point A3 (verrou calls_consent_lock dans calls_report) + Point C15 (retrait appareil + accord par appareil d'origine)
+update public.call_sharing set active = true, since = now() - interval '1 hour', basis = 'child_assent', text_version = app.legal_calls_version(), decision = 'accepted'
+ where device_id = :'dl';
+begin;
+select t.act(:'AL', true); set role authenticated;
+select public.calls_report(:'dl', jsonb_build_array(
+  jsonb_build_object('number', '06 39 98 00 99', 'direction', 'incoming', 'duration_ms', 12000, 'occurred_at', to_char(now() - interval '2 minutes', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
+)) \g /dev/null
+reset role;
+-- Dans la même transaction, le verrou advisory exact de app.calls_consent_lock(lea) doit être tenu.
+select t.ok(exists (
+  select 1 from pg_locks
+   where pid = pg_backend_pid()
+     and locktype = 'advisory'
+     and classid = hashtext('public.calls_consent')
+     and objid = hashtext(:'lea')
+     and granted
+), '54 E (Point A3) calls_report acquiert le verrou app.calls_consent_lock(child_id) partagé avec l''arrêt/retrait');
+commit;
+
+-- Retrait de l'appareil (revoked_at) par le parent : ses numéros complets sont effacés aussitôt par le déclencheur.
+select t.ok((select count(*) from app.call_full_numbers where device_id = :'dl') >= 1,
+  '54 E un numéro complet est présent avant révocation de l''appareil');
+select t.act(:'PA', false); set role authenticated;
+update public.devices set revoked_at = now() where id = :'dl';
+reset role;
+select t.ok((select count(*) from app.call_full_numbers where device_id = :'dl') = 0,
+  '54 E (Point C15) révoquer l''appareil efface aussitôt ses numéros complets');
+
 -- Nettoyage des acteurs du test
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id = :'fd';

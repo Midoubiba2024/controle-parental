@@ -107,6 +107,7 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
 // [premier plan, fond, minimum, fond sous le fond (si rgba)]
 const T = 4.5, G = 3;
 const PAIRS = [
+  ["--c-ink", "--c-accent-soft", T], ["--c-focus", "--c-accent-soft", G], ["--c-accent", "--c-accent-soft", G],
   ["--c-ink", "--c-bg", T], ["--c-ink", "--c-surface", T], ["--c-ink-2", "--c-surface", T],
   ["--c-muted", "--c-bg", T], ["--c-muted", "--c-surface", T], ["--c-muted", "--c-sunken", T],
   ["--c-accent-text", "--c-surface", T], ["--c-accent-text", "--c-bg", T], ["--c-accent-text", "--c-accent-soft", G],

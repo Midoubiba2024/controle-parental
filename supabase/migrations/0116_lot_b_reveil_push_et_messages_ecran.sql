@@ -159,7 +159,8 @@ begin
   update public.device_push_tokens set last_wake_at = v_now where id = tok.id;
 
   v_ts    := floor(extract(epoch from v_now))::bigint;
-  v_topic := 'wake' || left(replace(p_device_id::text, '-', ''), 20);
+  -- Sujet constant (propre à chaque abonnement, aucun identifiant d'appareil exposé).
+  v_topic := 'wake';
   v_sig   := encode(extensions.hmac(
                concat_ws(E'\n', 'v1', v_ts::text, v_id::text, 'push',
                          tok.endpoint, tok.p256dh, tok.auth,
@@ -226,7 +227,7 @@ begin
   perform app.device_wake(new.device_id);
 
   if new.type = 'message' then
-    v_text := btrim(coalesce(new.payload ->> 'text', new.payload ->> 'body', ''));
+    v_text := btrim(coalesce(new.payload ->> 'message', new.payload ->> 'text', new.payload ->> 'body', ''));
     if v_text <> '' then
       insert into public.messages (family_id, child_id, sender, body, source_command_id)
       values (new.family_id, new.child_id, 'parent', left(v_text, 2000), new.id)
@@ -291,6 +292,25 @@ begin
 end;
 $$;
 revoke execute on function app.trg_child_wake_on_policy_change() from public, anon, authenticated;
+
+-- Retrait d'un appareil (revoked_at) : effacement immédiat côté serveur de ses abonnements de réveil.
+create or replace function app.trg_devices_revoke_purge_push()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if old.revoked_at is null and new.revoked_at is not null then
+    delete from public.device_push_tokens where device_id = new.id;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function app.trg_devices_revoke_purge_push() from public, anon, authenticated;
+
+drop trigger if exists trg_devices_revoke_purge_push on public.devices;
+create trigger trg_devices_revoke_purge_push
+  after update of revoked_at on public.devices
+  for each row execute function app.trg_devices_revoke_purge_push();
 
 drop trigger if exists trg_child_wake_on_screen_limits on public.screen_time_limits;
 create trigger trg_child_wake_on_screen_limits

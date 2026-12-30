@@ -85,7 +85,12 @@ insert into public.message_attachments (family_id, child_id, sender_role, sender
   (:'fd', :'lea', 'parent', :'PA', 'image', 'image/jpeg', 'vieux-53.jpg', 10 * :MO, :'fd' || '/' || :'lea' || '/vieux-53.jpg', now() - interval '20 days', now() + interval '10 days'),
   (:'fd', :'lea', 'parent', :'PA', 'image', 'image/jpeg', 'recent-53.jpg', 5 * :MO, :'fd' || '/' || :'lea' || '/recent-53.jpg', now() - interval '2 days', now() + interval '28 days');
 
--- 1) Simuler 85 % de données vivantes en BASE (425 Mo sur 500 Mo) :
+-- 1) Simuler 85 % de données vivantes en BASE (425 Mo sur 500 Mo) avec une 2e famille B sans vieille donnée :
+insert into auth.users (id, email, is_anonymous) values ('53000000-0000-0000-0000-000000000099', 'autre-53@exemple.fr', false);
+select t.act('53000000-0000-0000-0000-000000000099', false); set role authenticated;
+select (public.create_family('MARTIN 53'))->>'id' as fm \gset
+reset role;
+
 select app.run_storage_pressure_prune(now(), 1, 425 * :MO) as prune_res \gset
 select t.ok((:'prune_res'::jsonb ->> 'pruned')::boolean = true,
   '53 D nettoyage base déclenché à 85 % : ' || :'prune_res');
@@ -98,9 +103,14 @@ select t.ok(exists (select 1 from public.location_fixes where child_id = :'lea' 
 select t.ok((select expires_at > now() from public.message_attachments where child_id = :'lea' and file_name = 'vieux-53.jpg'),
   '53 D (Point C) la pression base ne fait PAS expirer les pièces jointes (espaces séparés)');
 select t.ok(exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'storage_warning')
-        and exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'storage_pruned')
-        and exists (select 1 from public.audit_log where family_id = :'fd' and action = 'storage.auto_pruned'),
-  '53 D alerte 70 %, alerte d''effacement et entrée dans le journal d''audit créées');
+        and exists (select 1 from public.parent_alerts where family_id = :'fd' and type = 'storage_pruned' and (detail ->> 'deleted')::int = 1)
+        and exists (select 1 from public.audit_log where family_id = :'fd' and action = 'storage.auto_pruned' and (detail ->> 'deleted')::int = 1),
+  '53 D alerte 70 %, alerte d''effacement (compteur exact famille A) et entrée audit créées');
+select t.ok(not exists (select 1 from public.parent_alerts where family_id = :'fm' and type = 'storage_pruned')
+        and not exists (select 1 from public.audit_log where family_id = :'fm' and action = 'storage.auto_pruned'),
+  '53 D (Point A6) une autre famille sans donnée supprimée ne reçoit ni alerte storage_pruned ni entrée d''audit');
+delete from public.families where id = :'fm';
+delete from auth.users where id = '53000000-0000-0000-0000-000000000099';
 
 -- 2) Simuler 85 % de l'espace FICHIERS (600 Mo sur 700 Mo) : expire UNIQUEMENT les pièces jointes > 7 j, sans toucher la base.
 insert into public.location_fixes (family_id, child_id, device_id, latitude, longitude, source, captured_at)

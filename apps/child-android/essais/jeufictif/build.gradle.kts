@@ -34,6 +34,12 @@ android {
             manifestPlaceholders["nomAppli"] = "Vidéo fictive"
             manifestPlaceholders["categorieAppli"] = "video"
         }
+        create("ancienne") {
+            dimension = "role"
+            applicationId = "fr.controleparental.child"
+            manifestPlaceholders["nomAppli"] = "Ancienne supervision (essai)"
+            manifestPlaceholders["categorieAppli"] = "productivity"
+        }
     }
 
     compileOptions {

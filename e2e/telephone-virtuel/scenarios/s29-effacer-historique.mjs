@@ -69,6 +69,7 @@ export default {
         alertes: await base.compter("public.parent_alerts", `source_table = 'sos_events' and source_id in (${ids})`),
         consents: await base.compter("public.consents", `child_id = '${enfant}'`),
         journal: await base.compter("public.audit_log", `subject_child_id = '${enfant}'`),
+        effacements: await base.compter("public.audit_log", `subject_child_id = '${enfant}' and action = 'history.erased'`),
       };
       await vue("security");
       const carte = page.locator("#sos-history");
@@ -93,8 +94,8 @@ export default {
       exiger(Object.values(restes).every((n) => n === 0), `Restes après effacement : ${JSON.stringify(restes)}`);
       exiger(await base.compter("public.consents", `child_id = '${enfant}'`) === avant.consents, "Les preuves d'accord ont changé.");
       const lignes = await base.compter("public.audit_log", `subject_child_id = '${enfant}' and action = 'history.erased'`);
-      exiger(lignes === 1 && await base.compter("public.audit_log", `subject_child_id = '${enfant}'`) >= avant.journal + 1,
-        `Journal : ${lignes} ligne(s) « history.erased » au lieu d'une ; le journal ne perd jamais de ligne.`);
+      exiger(lignes === avant.effacements + 1 && await base.compter("public.audit_log", `subject_child_id = '${enfant}'`) >= avant.journal + 1,
+        `Journal : ${lignes - avant.effacements} ligne(s) « history.erased » ajoutée(s) au lieu d'une (avant ${avant.effacements}, après ${lignes}) ; le journal ne perd jamais de ligne.`);
       await consoleParent.capture("effacer-sos-fait", "SOS clos effacés : seule reste la liste vide (ou le SOS en cours)", "S29");
       return `${sosEffaces.length} SOS clos effacés (avant : ${avant.notes} message(s), ${avant.photos} photo(s), ${avant.alertes} alerte(s)) ; plus aucune ligne liée ; consents intacts ; une ligne de journal ajoutée.`;
     });

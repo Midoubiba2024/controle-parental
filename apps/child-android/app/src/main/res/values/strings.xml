@@ -711,8 +711,12 @@
     <string name="settings_wake_reason_network">Réseau indisponible pour activer le réveil. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_internal">Impossible d\'activer le réveil sur cet appareil. Le relevé normal reste actif en secours.</string>
     <string name="legacy_app_banner_title">Ancienne application encore installée</string>
-    <string name="legacy_app_banner_body">L\'ancienne application de contrôle parental est encore présente sur ce téléphone. Deux services et deux filtres réseau ne peuvent pas fonctionner ensemble : désinstallez l\'ancienne application avant de continuer.</string>
-    <string name="legacy_app_banner_button">Désinstaller l\'ancienne application</string>
+    <string name="legacy_app_banner_body">L\'ancienne application de contrôle parental est encore présente sur ce téléphone. Deux services et deux filtres réseau ne peuvent pas fonctionner ensemble : ouvrez sa fiche puis appuyez sur « Désinstaller » avant de continuer.</string>
+    <string name="legacy_app_banner_button">Ouvrir la fiche de l\'ancienne application</string>
+    <string name="messages_attach_size_kb">%1$d Ko</string>
+    <string name="messages_attach_size_mb">%1$.1f Mo</string>
+    <string name="messages_attach_duration_sec">%1$d s</string>
+    <string name="messages_attach_meta_with_duration">%1$s · %2$s</string>
     <string name="settings_version">Version</string>
     <string name="settings_display_title">Affichage</string>
     <string name="settings_text_size">Taille du texte</string>

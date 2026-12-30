@@ -79,6 +79,7 @@ export function alertView(type: AlertType): View {
     case "protection_off": return "overview";
     case "device_silent": case "device_removed": return "family";
     case "storage_warning": case "storage_pruned": return "settings";
+    default: return "alerts";
   }
 }
 
@@ -280,7 +281,7 @@ export function alertText(a: ParentAlert, children: Child[]): string {
       });
     }
     default:
-      return t(`views.alerts.text.${a.type}`, { name });
+      return isAlertType(a.type) ? t(`views.alerts.text.${a.type}`, { name }) : t("views.alerts.title");
   }
 }
 
