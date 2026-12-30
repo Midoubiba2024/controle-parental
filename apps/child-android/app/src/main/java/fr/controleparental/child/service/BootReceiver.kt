@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import fr.controleparental.child.data.SupervisionStore
-import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.location.LocationCoordinator
 import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.update.AppUpdater
@@ -21,8 +20,7 @@ import kotlinx.coroutines.launch
  *     `dataSync` était refusé au redémarrage sous Android 15. Si le démarrage est
  *     malgré tout refusé, la surveillance (SupervisionWatchdog) prévient l'enfant
  *     et le parent et retente ;
- *  2. RELANCE le filtrage web (VpnService) s'il était activé — best-effort en mode
- *     Standard ; en device owner, le VPN always-on système l'a déjà relancé ;
+ *  2. la supervision visible relance le filtre si nécessaire, comme après une mort du processus ;
  *  3. RÉ-ENREGISTRE les geofences — les geofences OS ne survivent pas au reboot
  *     (LOT 3, D4). Ceci ne dépend pas du service de premier plan (GeofencingClient
  *     fonctionne indépendamment), donc reste fiable même si le FGS est différé.
@@ -64,9 +62,6 @@ class BootReceiver : BroadcastReceiver() {
         // Filet : la tâche périodique vérifie que le service tient (et le relance).
         SupervisionWatchdog.schedule(context)
         SupervisionWatchdog.checkSoon(context)
-
-        // Relance du filtrage de contenu (report L8a) — best-effort, ne plante jamais.
-        runCatching { LocalDnsVpnService.restartIfDesired(context) }
 
         // Ré-enregistrement des geofences, borné dans le temps par le receiver.
         val appContext = context.applicationContext

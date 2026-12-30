@@ -244,7 +244,7 @@ class LocalDnsVpnService : VpnService() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    @Synchronized override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || !store.isEnrolled) {
             // Arrêt EXPLICITE, ou appareil non enrôlé (désenrôlement, VPN always-on
             // relancé au boot après un retrait) : on ne filtre ni ne journalise plus,
@@ -261,7 +261,18 @@ class LocalDnsVpnService : VpnService() {
             stopVpn(reportInactive = store.isEnrolled)
             return START_NOT_STICKY
         }
-        startForegroundSafely()
+        val manual = intent?.getBooleanExtra("manual", false) == true
+        if (!startForegroundSafely()) {
+            if (isActive) return START_STICKY
+            if (manual || (reportingDevice?.let { FilterWatchdog.attempts.countFor(it) } ?: 0) >= WatchdogPolicy.MAX_SILENT_ATTEMPTS) {
+                runCatching {
+                    cache.revoked = true
+                    FilterNotifications.showOff(this, askedByParent = false)
+                }
+            }
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_HEAL && phase != Phase.STOPPED) {
             heal()
             return START_STICKY
@@ -273,16 +284,52 @@ class LocalDnsVpnService : VpnService() {
             return START_STICKY
         }
         if (tunnel == null) {
+            // START_STICKY et le VPN permanent peuvent arriver avant la veille, ou
+            // après une révocation. Recontrôler au dernier moment, même pour notre ordre.
+            if (!manual && !runCatching { allowRestart(intent) }.getOrDefault(false)) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
             // DNS privé strict déjà réglé : établir le tunnel couperait Internet.
             val bypass = runCatching { PrivateDnsProbe.detect(this) }.getOrNull()
             if (PrivateDnsPolicy.shouldSuspend(bypass, lockdown())) {
                 suspendForPrivateDns()
                 return START_NOT_STICKY
             }
-            recovery = if (intent?.getBooleanExtra("manual", false) == true) "manual" else "automatic"
+            recovery = if (manual) "manual" else "automatic"
             establish()
         }
         return START_STICKY
+    }
+
+    private fun allowRestart(intent: Intent?): Boolean {
+        val device = reportingDevice ?: return false
+        val requested = intent?.getStringExtra("restartDevice")
+        if (!Config.featureNetworkFilter || (requested != null && requested != device)) return false
+        val attempts = FilterWatchdog.attempts
+        val decision = WatchdogPolicy.restart(
+            SupervisionStore.current.value?.deviceId == device && store.isEnrolled,
+            SupervisionService.supervisionVisible(this, fresh = true), store.filterDesired,
+            isActive, cache.revoked, paused, PrivateDnsProbe.detect(this), PrivateDnsProbe.otherVpnActive(this),
+            // La veille a déjà réservé son essai avant startForegroundService.
+            if (requested == null) attempts.countFor(device) else 0,
+        )
+        if (decision != WatchdogPolicy.Resume.TRY_SILENT) return false
+        if (requested == null && !attempts.reserve(device, clock())) return false
+        FilterWatchdog.recordRestart(this, device, cache)
+        // Préparation d'un vrai démarrage uniquement. Ne jamais ouvrir l'écran
+        // d'accord à la place de l'enfant, ni prendre la place d'un autre VPN.
+        return when (WatchdogPolicy.consent(cache.revoked, PrivateDnsProbe.otherVpnActive(this, ifUnknown = true)) {
+            prepare(this) == null
+        }) {
+            WatchdogPolicy.Resume.TRY_SILENT -> true
+            WatchdogPolicy.Resume.ASK_CHILD -> {
+                cache.revoked = true
+                FilterNotifications.showOff(this, askedByParent = false)
+                false
+            }
+            else -> false
+        }
     }
 
     /** « Bloquer les connexions sans VPN » est actif pour notre VPN (Android 10+). */
@@ -348,7 +395,7 @@ class LocalDnsVpnService : VpnService() {
         // Désenrôlé pendant l'établissement du tunnel (course avec le démontage) :
         // ne JAMAIS reposer filterDesired ni le VPN always-on.
         val deviceId = SupervisionStore.current.value?.deviceId
-        if (!store.isEnrolled || deviceId == null) {
+        if (!store.isEnrolled || deviceId == null || deviceId != reportingDevice) {
             runCatching { pfd.close() }
             store.filterDesired = false
             runCatching { ReinforcedEnforcer(this).setAlwaysOnVpn(false) }
@@ -365,6 +412,7 @@ class LocalDnsVpnService : VpnService() {
         FilterNotifications.clearAlert(this)
         registerNetworkCallback()
         startTunnel(pfd, freshEpisode = true)
+        FilterWatchdog.onTunnelRunning()
         refreshState(report = true, force = true)
         startMonitor()
         activeRefresh.set(refresh)
@@ -958,19 +1006,15 @@ class LocalDnsVpnService : VpnService() {
     }
 
     // --- Cycle de vie / transparence ----------------------------------------
-    override fun onRevoke() {
-        // L'utilisateur (ou un autre VPN) a coupé notre VPN. ANTI-CONTOURNEMENT
-        // TRANSPARENT (C9) : on le signale au parent et à l'enfant, jamais en secret.
-        // filterDesired RESTE vrai : le filtrage est toujours voulu, il repartira au
-        // prochain redémarrage si le consentement VPN d'Android existe encore, ou dès
-        // que l'enfant touche « Réactiver ».
+    @Synchronized override fun onRevoke() {
+        // Le filtrage reste voulu, mais seul un geste pourra le réactiver.
         onTunnelLost(revoked = true)
         super.onRevoke()
     }
 
     /** Seul le rappel Android établit le retrait du droit VPN. */
     private fun onTunnelLost(revoked: Boolean = false) {
-        runCatching { cache.revoked = true }
+        if (revoked) runCatching { cache.revoked = true }
         val reason = if (revoked) FilterReason.REVOKED else FilterReason.UNKNOWN
         report(FilterState.OFF, reason)
         if (store.isEnrolled && !paused) FilterNotifications.showOff(this, askedByParent = false, reason = reason)
@@ -1009,16 +1053,14 @@ class LocalDnsVpnService : VpnService() {
         stopSelf()
     }
 
-    private fun startForegroundSafely() {
+    private fun startForegroundSafely(): Boolean = runCatching {
         val notif = FilterNotifications.status(this, state)
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(FilterNotifications.ID_STATUS, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(FilterNotifications.ID_STATUS, notif)
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(FilterNotifications.ID_STATUS, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(FilterNotifications.ID_STATUS, notif)
         }
-    }
+    }.isSuccess
 
     /** Vivacité d'un fil de lecture, lisible hors du service (veille, écrans). */
     class Liveness(start: Long) {
@@ -1101,10 +1143,14 @@ class LocalDnsVpnService : VpnService() {
         val suspendedForUpstream: Boolean get() = phase == Phase.SUSPENDED_UPSTREAM
 
         /** Démarre le service (le consentement VpnService.prepare doit être accordé). */
-        fun start(context: Context, automatic: Boolean = false): Boolean = runCatching {
+        fun start(context: Context): Boolean = start(context, restartDevice = null)
+
+        private fun start(context: Context, restartDevice: String?): Boolean = runCatching {
+            val automatic = restartDevice != null
             val intent = Intent(context, LocalDnsVpnService::class.java).putExtra("manual", !automatic)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-            else context.startService(intent)
+            if (automatic) intent.putExtra("restartDevice", restartDevice)
+            checkNotNull(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                else context.startService(intent))
         }.isSuccess
 
         fun stop(context: Context) {
@@ -1118,14 +1164,11 @@ class LocalDnsVpnService : VpnService() {
             context.startService(Intent(context, LocalDnsVpnService::class.java).setAction(ACTION_HEAL))
         }.isSuccess
 
-        /** Une vraie tentative de reprise, sans sonder ni remplacer un autre VPN. */
-        fun restartIfDesired(context: Context) {
-            val store = SupervisionStore(context)
-            if (!store.isEnrolled || !store.filterDesired) return
-            // Un autre VPN tourne déjà : prepare() le remplacerait sans geste de l'enfant.
-            // On ne touche à rien ; la veille signale « autre VPN ».
-            if (PrivateDnsProbe.otherVpnActive(context)) return
-            start(context, automatic = true)
+        /** La supervision et sa veille ne réservent qu’un départ à la fois. */
+        internal fun restartIfDesired(context: Context, device: String, now: Long): Boolean {
+            if (isActive || SupervisionStore.current.value?.deviceId != device) return false
+            if (!FilterWatchdog.attempts.reserve(device, now)) return false
+            return start(context, restartDevice = device)
         }
 
         private fun threads(name: String): ThreadFactory {

@@ -195,8 +195,9 @@ class SupervisionService : Service() {
         }
         foregroundActive = true
         reachedForeground = true
-        if (origin == FgsPolicy.Origin.BOOT || origin == FgsPolicy.Origin.UPDATE) {
-            FilterWatchdog.afterRestart(this, origin == FgsPolicy.Origin.UPDATE)
+        if (!loopStarted) {
+            FilterWatchdog.afterRestart(origin == FgsPolicy.Origin.UPDATE)
+            scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
         }
         // S5 — accès EFFECTIF à la position app fermée, d'après le type RÉELLEMENT
         // obtenu (sous Android 11–13, `location` est accepté en arrière-plan mais
@@ -451,6 +452,8 @@ class SupervisionService : Service() {
             } catch (_: Exception) {
             }
         }
+        // Filet indépendant de la synchronisation réseau, même si la notification a tardé.
+        scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
         // Constat de visibilité : coupures OBSERVÉES enregistrées puis exclues de
         // la collecte (VisibilityGaps) — la veille du processeur n'en est pas une.
         runCatching { store.observeSupervision(supervisionVisible(this)) }
@@ -562,11 +565,6 @@ class SupervisionService : Service() {
             }
             if (due.commands || wakeRequested || afterRecovery) {
                 lastCommandsAt = now
-                // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
-                // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
-                // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
-                // (FilterWatchdog borne sa cadence, ne se chevauche pas).
-                scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
                 // LOT 18 : mise à jour automatique de l'app (manifeste lu chaque minute au plus,
                 // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
                 scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }

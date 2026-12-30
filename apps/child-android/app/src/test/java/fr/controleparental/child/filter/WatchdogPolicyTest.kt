@@ -56,6 +56,47 @@ class WatchdogPolicyTest {
         assertEquals(Resume.ASK_CHILD, resume(attempts = attempts.count))
     }
 
+    @Test fun repriseSeulementSiToutesLesConditionsSontReunies() {
+        fun decision(
+            enrolled: Boolean = true, visible: Boolean = true, desired: Boolean = true,
+            active: Boolean = false, revoked: Boolean = false, paused: Boolean = false,
+            dns: BypassDetector.Bypass? = null, otherVpn: Boolean = false, attempts: Int = 0,
+        ) = WatchdogPolicy.restart(enrolled, visible, desired, active, revoked, paused, dns, otherVpn, attempts)
+
+        assertEquals(Resume.TRY_SILENT, decision())
+        assertEquals(Resume.NONE, decision(enrolled = false))
+        assertEquals(Resume.NONE, decision(visible = false))
+        assertEquals(Resume.CLEAR, decision(desired = false))
+        assertEquals(Resume.NONE, decision(active = true))
+        assertEquals(Resume.NONE, decision(revoked = true))
+        assertEquals(Resume.NONE, decision(paused = true))
+        assertEquals(Resume.NONE, decision(dns = strict))
+        assertEquals(Resume.ASK_CHILD_OTHER_VPN, decision(otherVpn = true))
+        assertEquals(Resume.TRY_SILENT, decision(attempts = 1))
+        assertEquals(Resume.ASK_CHILD, decision(attempts = 2))
+    }
+
+    @Test fun unAutreVpnOuUneRevocationInterditMemeDePreparerLeVpn() {
+        assertEquals(Resume.NONE, WatchdogPolicy.consent(true, false) { error("révoqué") })
+        assertEquals(Resume.NONE, WatchdogPolicy.consent(false, true) { error("autre VPN") })
+        assertEquals(Resume.ASK_CHILD, WatchdogPolicy.consent(false, false) { false })
+        assertEquals(Resume.TRY_SILENT, WatchdogPolicy.consent(false, false) { true })
+    }
+
+    @Test fun deuxEssaisEspacesPartagesAvecLeSystemePuisUnGeste() {
+        val attempts = ResumeAttempts()
+        assertTrue(attempts.reserve("A", 0))
+        assertFalse("START_STICKY en même temps", attempts.reserve("A", 0))
+        assertFalse(attempts.reserve("A", 29_999))
+        assertTrue(attempts.reserve("A", 30_000))
+        assertFalse(attempts.reserve("A", 60_000))
+        assertEquals(2, attempts.countFor("A"))
+        assertEquals(0, attempts.countFor("B"))
+        assertTrue(attempts.reserve("B", 60_000))
+        attempts.onTunnelRunning()
+        assertTrue(attempts.reserve("B", 60_001))
+    }
+
     // ------------------------------------------------------------- U4(3) : demande de réactivation
 
     private fun reactivation(

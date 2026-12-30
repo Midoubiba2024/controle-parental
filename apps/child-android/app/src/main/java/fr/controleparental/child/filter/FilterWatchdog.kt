@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import fr.controleparental.child.Config
 import fr.controleparental.child.data.SupervisionStore
+import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.service.Unenrollment
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -33,34 +34,39 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object FilterWatchdog {
 
-    private const val POLL_MS = 30_000L
+    private const val POLL_MS = ResumeAttempts.RETRY_MS
     private const val HEARTBEAT_MS = 5 * 60_000L
 
     private val busy = AtomicBoolean(false)
     @Volatile private var lastHeal = 0L
-    private val attempts = ResumeAttempts()
+    internal val attempts = ResumeAttempts()
     @Volatile private var lastPoll = 0L
     @Volatile private var lastHeartbeat = 0L
     @Volatile private var lastReported: Triple<String, FilterReason, Boolean>? = null
 
-    fun afterRestart(context: Context, update: Boolean) {
-        val device = SupervisionStore.current.value?.deviceId ?: return
-        if (!Config.featureNetworkFilter || LocalDnsVpnService.isActive) return
-        runCatching {
-            val store = SupervisionStore(context)
-            if (store.filterDesired && FilterCache(context).loadReports(device).reason == FilterReason.ACTIVE) {
-                FilterReports.observe(context, device, FilterState.OFF,
-                    if (update) FilterReason.UPDATE else FilterReason.RESTART)
-            }
-        }
+    // Une seule fois par processus, même si Android lance le VPN avant le premier tour.
+    private var startup: FilterReason? = FilterReason.RESTART
+
+    @Synchronized fun afterRestart(update: Boolean) {
+        if (update && startup != null) startup = FilterReason.UPDATE
+    }
+
+    @Synchronized internal fun onTunnelRunning() {
+        startup = null
+        attempts.onTunnelRunning()
+    }
+
+    @Synchronized internal fun recordRestart(context: Context, device: String, cache: FilterCache) {
+        val reason = startup ?: return
+        if (cache.loadReports(device).reason == FilterReason.ACTIVE &&
+            !FilterReports.observe(context, device, FilterState.OFF, reason)) return
+        startup = null
     }
 
     suspend fun tick(context: Context) {
         if (!Config.featureNetworkFilter) return
         if (LocalDnsVpnService.isActive) {
             lastReported = null
-            // Le tunnel tourne : tout épisode de suspension « DNS privé » est clos, ses essais aussi.
-            if (LocalDnsVpnService.isRunning) attempts.onTunnelRunning()
             // Le service se surveille lui-même ; on vérifie seulement que sa veille passe encore.
             val t = SystemClock.elapsedRealtime()
             if (WatchdogPolicy.shouldHealMonitor(t, LocalDnsVpnService.lastMonitorTickAt, lastHeal)) {
@@ -70,9 +76,10 @@ object FilterWatchdog {
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (lastPoll != 0L && now - lastPoll < POLL_MS) return
         if (!busy.compareAndSet(false, true)) return
         try {
+            if (lastPoll != 0L && now - lastPoll < POLL_MS) return
+            if (!SupervisionService.supervisionVisible(context, fresh = true)) return
             lastPoll = now
             run(context.applicationContext, now)
         } finally {
@@ -85,31 +92,43 @@ object FilterWatchdog {
         val deviceId = store.load()?.deviceId ?: return
         val client = FilterClient(store)
         val cache = FilterCache(context)
-        val paused = client.fromCache(cache)?.policy?.enabled == false
         val desired = store.filterDesired
+        // Sans tunnel, sa synchronisation ne peut plus constater la fin d’une pause.
+        val paused = client.fromCache(cache)?.policy?.enabled == false &&
+            (!desired || client.syncAndCache(cache)?.policy?.enabled != true)
         val bypass = PrivateDnsProbe.detect(context)
         // Un autre VPN n'est cherché que si notre filtrage est voulu : sinon il n'y a
         // rien à signaler (et rien à reprendre).
         val otherVpn = desired && PrivateDnsProbe.otherVpnActive(context)
 
-        // --- Suspendu pour DNS privé : reprise dès que le réglage est retiré ------
-        when (WatchdogPolicy.resume(cache.suspendedPrivateDns, desired, bypass, otherVpn, attempts.count)) {
+        if (LocalDnsVpnService.isActive) return
+        when (WatchdogPolicy.restart(
+            SupervisionStore.current.value?.deviceId == deviceId, SupervisionService.supervisionVisible(context, fresh = true),
+            desired, LocalDnsVpnService.isActive, cache.revoked, paused, bypass, otherVpn, attempts.countFor(deviceId),
+        )) {
             WatchdogPolicy.Resume.NONE -> Unit
-            WatchdogPolicy.Resume.CLEAR -> Unenrollment.ifStillEnrolled(deviceId) { cache.suspendedPrivateDns = false }
+            WatchdogPolicy.Resume.CLEAR -> if (cache.suspendedPrivateDns) {
+                Unenrollment.ifStillEnrolled(deviceId) { cache.suspendedPrivateDns = false }
+            }
             WatchdogPolicy.Resume.TRY_SILENT -> {
-                attempts.recordAttempt()
-                if (LocalDnsVpnService.start(context, automatic = true)) return
-                askChild(context, deviceId, cache, paused, otherVpn = false)
+                recordRestart(context, deviceId, cache)
+                if (LocalDnsVpnService.restartIfDesired(context, deviceId, now)) return
+                if (attempts.countFor(deviceId) >= WatchdogPolicy.MAX_SILENT_ATTEMPTS)
+                    askChild(context, deviceId, cache, paused, otherVpn = false)
             }
             WatchdogPolicy.Resume.ASK_CHILD -> askChild(context, deviceId, cache, paused, otherVpn = false)
-            WatchdogPolicy.Resume.ASK_CHILD_OTHER_VPN -> askChild(context, deviceId, cache, paused, otherVpn = true)
+            WatchdogPolicy.Resume.ASK_CHILD_OTHER_VPN -> if (lastReported?.let { it.first == deviceId && it.second == FilterReason.OTHER } != true) {
+                askChild(context, deviceId, cache, paused, otherVpn = true)
+            }
         }
 
         val state = FilterState.of(
             running = false, paused = paused, bypass = bypass,
-            suspendedForPrivateDns = cache.suspendedPrivateDns, otherVpn = otherVpn, desired = desired,
+            suspendedForPrivateDns = desired && bypass != null, otherVpn = otherVpn, desired = desired,
         )
         val canAlert = FilterNotifications.canAlert(context)
+        // Ne pas redater une révocation au battement suivant. Le serveur conserve
+        // le motif déjà observé (révocation, redémarrage ou mise à jour).
         val reason = if (paused) FilterReason.PAUSE else FilterReason.of(state)
         val snapshot = Triple(deviceId, reason, canAlert)
         if (snapshot != lastReported || lastHeartbeat == 0L || now - lastHeartbeat >= HEARTBEAT_MS) {
@@ -141,15 +160,13 @@ object FilterWatchdog {
         }
     }
 
-    /**
-     * Fin de la suspension sans relance possible par la veille : l'enfant est invité à
-     * toucher « Réactiver » (sauf pause parentale). [otherVpn] : le texte dit que
-     * réactiver arrêtera l'autre VPN.
-     */
+    /** Deux refus ou un autre VPN : proposer « Réactiver » sans remplacer ce VPN. */
     private suspend fun askChild(context: Context, deviceId: String, cache: FilterCache, paused: Boolean, otherVpn: Boolean) {
         Unenrollment.ifStillEnrolled(deviceId) {
+            if (LocalDnsVpnService.isActive) return@ifStillEnrolled
             cache.suspendedPrivateDns = false
-            cache.revoked = true
+            // Un autre VPN peut disparaître seul. Seul un refus durable impose un geste.
+            if (!otherVpn) cache.revoked = true
             if (!paused) FilterNotifications.showOff(context, askedByParent = false, otherVpn = otherVpn)
         }
     }
