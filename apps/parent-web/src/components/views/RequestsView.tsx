@@ -40,6 +40,8 @@ export function RequestsView({ familyId, children, onChanged }: {
   const sourceId = source.id;
   const [checkedId, setCheckedId] = useState<string | null>(null);
   const [chosenPeriod, setPeriod] = useState<Period | "all" | null>(null);
+  const [grantsFailed, setGrantsFailed] = useState(false);
+  const [grantRetry, setGrantRetry] = useState(0);
   const [grants, setGrants] = useState<TimeGrant[] | null>(null);
   const today = dayKey();
   const [requests, setRequests] = useState<AccessRequest[]>([]);
@@ -108,12 +110,15 @@ export function RequestsView({ familyId, children, onChanged }: {
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     let active = true;
+    setGrantsFailed(false);
     void supabase.from("time_grants").select("child_id,scope_package,bonus_minutes")
       .eq("family_id", familyId).eq("grant_date", today).then(({ data, error }) => {
-        if (active) setGrants(error ? null : data as TimeGrant[]);
+        if (!active) return;
+        setGrantsFailed(!!error);
+        setGrants(error ? null : data as TimeGrant[]);
       });
     return () => { active = false; };
-  }, [requests, familyId, today]);
+  }, [requests, familyId, today, grantRetry]);
 
   /** Demande d'accès à un site : nom normalisé, adresse protégée, règles « Bloquer » en conflit. */
   const approvalOf = (req: AccessRequest) =>
@@ -270,7 +275,11 @@ export function RequestsView({ familyId, children, onChanged }: {
       <aside className="stack requests-side">
         <div className="card" data-testid="requests-summary">
           <h2>{t("views.requests.summary")}</h2>
-          {grants ? <>
+          {grantsFailed ? <div role="alert" className="msg error">
+            <span className="block">{t("views.requests.grantsError")}</span>
+            <button type="button" className="link" data-help="retry"
+              onClick={() => setGrantRetry((n) => n + 1)}>{t("common.retry")}</button>
+          </div> : grants ? <>
             <p>{t("views.requests.global", { minutes: global })}</p>
             {targeted.map((g, i) => <p className="small" key={i}>
               {t("views.requests.targeted", { minutes: g.bonus_minutes, app: appName(g.child_id, g.scope_package!), name: childName(g.child_id) })}

@@ -26,6 +26,24 @@ async function verifierRangee(page, selector) {
 }
 
 try {
+  {
+    const s = creerServeur((tables) => {
+      tables.time_grants.push({ family_id: tables.families[0].id, child_id: tables.children[0].id,
+        grant_date: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()), bonus_minutes: 17 });
+    });
+    const panne = s.refuser("GET time_grants", { statut: 403 });
+    const { page, fermer } = await app.ouvrir(s, "requests");
+    const resume = page.getByTestId("requests-summary");
+    assert.match(await resume.innerText(), /Impossible de charger les bonus/);
+    panne.retirer();
+    const lectures = s.recues("GET requests").length;
+    await resume.getByRole("button", { name: "Réessayer" }).click();
+    await resume.getByText(/Bonus sur toutes les limites · 17.min/).waitFor();
+    assert.equal(await resume.getByRole("alert").count(), 0);
+    assert.equal(s.recues("GET requests").length, lectures);
+    await fermer();
+    console.log("✓ Échec puis reprise de la seule lecture des bonus du jour");
+  }
   for (const [anciennete, periode] of [[1, "Hier"], [45, "Tout"], [null, null]]) {
     const s = creerServeur((tables) => {
       const now = new Date();
@@ -108,7 +126,7 @@ try {
       tables.usage_daily[0].total_foreground_ms = 9 * 60000;
       tables.usage_daily[1].total_foreground_ms = 30 * 60000;
       const child_id = tables.children[0].id;
-      const grant_date = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+      const grant_date = tables.usage_daily[0].day; // Même jour que le relevé, quel que soit le fuseau de la CI.
       tables.time_grants = [null, "org.khanacademy.kids"].map((scope_package) =>
         ({ child_id, grant_date, scope_package, bonus_minutes: 15 }));
     });

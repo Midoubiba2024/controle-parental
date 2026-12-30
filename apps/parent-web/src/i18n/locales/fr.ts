@@ -1161,6 +1161,7 @@ const fr = {
       recentPlusSource: "L’historique inclut les 100 dernières demandes et celle de l’alerte.",
       recentOnly: "L’historique porte sur les 100 dernières demandes.",
       summary: "Aujourd’hui en famille",
+      grantsError: "Impossible de charger les bonus du jour.",
       global: "Bonus sur toutes les limites · {minutes} min",
       targeted: "{name} · {app} · + {minutes} min",
       unblocked: "Déblocages · applications ({apps}) · sites ({sites})",
