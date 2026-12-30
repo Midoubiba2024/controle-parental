@@ -16,7 +16,7 @@ export default {
     "S07.3": "Pendant une pause, un appel (vers un numéro fictif) n'est jamais recouvert par l'écran de pause",
     "S07.4": "Pendant une pause, un appel ENTRANT (numéro fictif) peut être pris : le bouton « Répondre » n'est pas recouvert, l'écran d'appel non plus",
     "S07.5": "Composeur déjà ouvert en arrière-plan : le 112 est quand même pré-rempli",
-    "S07.6": "Depuis le bouton 112 de l'accueil, le composeur tué à son ouverture est rouvert une fois",
+    "S07.6": "Depuis le bouton 112 de l'accueil, le numéro survit à la mort du composeur",
   },
 
   async executer(ctx) {

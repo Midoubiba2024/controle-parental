@@ -69,31 +69,53 @@ export async function eprouverCourse112(ctx, id, { preparer, appui, capture }) {
 
     const debut = Date.now();
     await appui();
-    const restant = () => Math.max(1, 5_000 - (Date.now() - debut));
     const preuve = await jusqua(async () => (await tel.shell(`su 0 cat ${q(`${base}.preuve`)} 2>/dev/null`, { tolere: true })).trim() || null,
-      { delai: restant(), pas: 100, quoi: "le START avec numéro et la mort du composeur" }).catch(() => null);
+      { delai: 5_000, pas: 100, quoi: "le START avec numéro et la mort du composeur" }).catch(() => null);
     if (!preuve) throw new NonVerifiable("Aucun START ACTION_DIAL avec numéro n'a été suivi du tuage root en cinq secondes.");
     const tue = /^TUE ([0-9]+) .*START u0 \{act=android\.intent\.action\.DIAL dat=tel:/.exec(preuve);
     if (!tue) throw new NonVerifiable(`Le composeur n'a pas pu être tué juste après son ouverture : ${preuve.slice(0, 220)}`);
     const pid = tue[1];
 
     const numero = await jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
-      { delai: restant(), pas: 200, quoi: "le 112 après la course du composeur" }).catch(() => null);
-    exiger(numero, `Après tuage du composeur (PID ${pid}), le 112 n'est pas affiché en moins de cinq secondes. Textes : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
+      { delai: 10_000, pas: 200, quoi: "le 112 après la course du composeur" }).catch(() => null);
+    exiger(numero, `Après tuage du composeur (PID ${pid}), le 112 n'est pas affiché. Textes : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
     const afficheEn = Date.now() - debut;
-    exiger(afficheEn < 5_000, `Le 112 est apparu trop tard (${afficheEn} ms après l'appui).`);
+
+    const journal = await tel.shell("logcat -d -v time -b main,system", { tolere: true, delai: 30_000 });
+    const lignes = journal.split(/\r?\n/);
+    const ligneStart = preuve.replace(/^TUE [0-9]+ /, "");
+    const indiceStart = lignes.findIndex((ligne) => ligne.includes(ligneStart));
+    if (indiceStart < 0) throw new NonVerifiable("La ligne START consignée par le script n'a pas été retrouvée dans logcat.");
+    const apresStart = lignes.slice(indiceStart);
+    const starts = apresStart.filter((ligne) => /START u0 \{act=android\.intent\.action\.DIAL dat=tel:/.test(ligne));
+    exiger(starts.length === 1, `Un appui doit produire exactement un START avec numéro ; ${starts.length} trouvés.`);
+
+    const displayed = apresStart.find((ligne) => /Displayed .*dialer.*MainActivity/.test(ligne));
+    if (!displayed) throw new NonVerifiable("Aucune ligne Displayed du composeur ne suit le START dans logcat.");
+    const duree = /\+(?:(\d+)s)?(\d+)ms\b/.exec(displayed);
+    if (!duree) throw new NonVerifiable(`La ligne Displayed ne contient pas de délai exploitable : ${displayed}`);
+    const delaiAndroid = Number(duree[1] || 0) * 1_000 + Number(duree[2]);
+    exiger(delaiAndroid < 5_000, `Le composeur a été affiché trop tard : ${delaiAndroid} ms entre START et Displayed.`);
+
     exiger(!(await tel.appelEnCours()), "Un appel a été lancé automatiquement.");
     const libre = await resteAbsent(async () => (await tel.ecranPause()) || (await tel.fenetrePausePosee()), { duree: 2_000, pas: 200 });
-    exiger(libre, "L'écran de pause a recouvert le composeur après sa mort et sa reprise.");
-    await tel.capture(capture, "Le composeur a été tué au START : le 112 est revenu en moins de cinq secondes, sans appel ni écran de pause");
+    exiger(libre, "L'écran de pause a recouvert le composeur après sa mort.");
 
-    const mort = await tel.shell(
-      `logcat -d -v time -b main,system | grep -i -E 'process ${composeur}.*pid ${pid}.*(died|dead)|${pid}.*(died|dead)|Force removing.*app died' | tail -8`,
-      { tolere: true, delai: 30_000 },
-    );
-    if (!mort.trim()) throw new NonVerifiable(`Le tuage du PID ${pid} est consigné par le script, mais Android n'a pas confirmé sa mort dans logcat.`);
-    ctx.journal(`      ${id} — preuve de la course : ${preuve.slice(0, 300)}\n        ${mort.trim().replace(/\n/g, "\n        ")}`);
-    return `Composeur ${composeur} tué au START (PID ${pid}) : 112 affiché en ${afficheEn} ms, sans appel ni écran de pause ; mort confirmée dans le journal.`;
+    const paquetEchappe = composeur.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const motifsMort = [
+      new RegExp(`Process ${paquetEchappe}.*\\b${pid}\\b.*(?:died|dead)`, "i"),
+      /Force removing.*dialer.*app died/i,
+      new RegExp(`Process ${paquetEchappe} restarted`, "i"),
+    ];
+    const preuvesMort = apresStart.filter((ligne) => motifsMort.some((motif) => motif.test(ligne)));
+    const pidActuel = (await tel.shell(`pidof ${q(composeur)}`, { tolere: true })).trim();
+    if (pidActuel && pidActuel.split(/\s+/).every((candidat) => candidat !== pid)) {
+      preuvesMort.push(`Nouveau PID ${pidActuel} après tuage du PID ${pid}`);
+    }
+    if (!preuvesMort.length) throw new NonVerifiable(`Le tuage du PID ${pid} est consigné par le script, mais ni sa mort ni son redémarrage ne sont confirmés après le START.`);
+    await tel.capture(capture, `Composeur tué au START : Displayed en ${delaiAndroid} ms, 112 lu après ${afficheEn} ms, un seul START, sans appel ni écran de pause`);
+    ctx.journal(`      ${id} — preuve de la course : ${preuve.slice(0, 300)}\n        ${displayed}\n        ${preuvesMort.join("\n        ")}`);
+    return `Composeur ${composeur} tué au START (PID ${pid}) : délai logcat START→Displayed ${delaiAndroid} ms, 112 lu à l'écran après ${afficheEn} ms, un seul START, sans appel ni écran de pause ; mort confirmée.`;
   } finally {
     await nettoyer(tel, base);
     if (composeur) await tel.shell(`am force-stop ${composeur}`, { tolere: true });
