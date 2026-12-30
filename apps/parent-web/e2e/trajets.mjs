@@ -429,6 +429,28 @@ cas("D07 — « Afficher l'adresse exacte » ne vise qu'un point de la période 
   egal(await page.getByTestId("exact-address-bar").count(), 0, "jour passé sans position : pas de bouton d'adresse exacte");
 });
 
+cas("D06 — Effacer un jour vide la sélection d'arrêt, son anneau sur la carte et la cible d'adresse exacte", "location", hierEtAujourdhui, async ({ page }) => {
+  await page.getByRole("button", { name: "Jour précédent" }).click();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  const ecole = page.getByRole("button", { name: /Arrêt — École des Tilleuls de 08:45/ });
+  await ecole.click();
+  egal(await ecole.getAttribute("aria-pressed"), "true", "arrêt désigné");
+  await jusquA(async () => (await anneaux(page)) === 1, "arrêt entouré sur la carte");
+  await page.getByTestId("exact-address-bar").waitFor();
+  // Effacer hier depuis « Historique des positions ».
+  await joursAEffacer(page).filter({ hasText: jourEtMois(1) }).locator("input.row-check").check();
+  const outils = page.locator('.erase-bar[data-erase="locations"]');
+  await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
+  const confirmer = outils.getByRole("button", { name: /^Effacer définitivement/ });
+  await jusquA(() => confirmer.isEnabled(), "aperçu de l'effacement");
+  await confirmer.click();
+  await outils.getByText("33 éléments effacés.").waitFor();
+  await resultat(page).getByText("Aucune position pendant cette période.").waitFor();
+  await jusquA(async () => (await anneaux(page)) === 0, "l'anneau de l'arrêt effacé doit disparaître de la carte");
+  await jusquA(async () => (await page.getByTestId("exact-address-bar").count()) === 0,
+    "l'arrêt effacé ne doit plus être la cible de l'adresse exacte");
+});
+
 cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul trait", "location", (t) => {
   hierEtAujourdhui(t);
   t.devices.push({ ...t.devices[0], id: AUTRE_APPAREIL, label: "Téléphone de Léa", model: "Téléphone" });

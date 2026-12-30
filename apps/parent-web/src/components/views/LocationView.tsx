@@ -390,13 +390,21 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       return;
     }
     const found = (periodView?.groups ?? []).flatMap((g) => g.steps).find((s) => s.key === selectedStepKey);
-    if (!found) return;
+    if (!found) {
+      // D06 : la relecture confirme que l'étape n'existe plus (jour effacé) : on vide la
+      // sélection, son anneau et la cible d'adresse exacte. Jamais pendant une lecture.
+      if (period && !track.loading && track.track !== null && !track.error) {
+        setSelectedStepKey(null);
+        setFocus((cur) => (cur?.step ? null : cur));
+      }
+      return;
+    }
     setFocus((cur) => {
       if (cur?.step?.key === found.key) return cur;
       shows.current += 1;
       return { key: `${found.key}#${shows.current}`, points: stepPoints(found), step: found };
     });
-  }, [selectedStepKey, periodView]);
+  }, [selectedStepKey, periodView, period, track.loading, track.track, track.error]);
 
   // LOT 25 — effacement : positions par JOUR (période locale), entrées et sorties par ligne.
   const [allDays, setAllDays] = useState(false);
