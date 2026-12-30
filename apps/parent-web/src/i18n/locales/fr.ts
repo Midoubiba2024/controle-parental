@@ -1151,7 +1151,12 @@ const fr = {
       historyTitle: "Historique",
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
-      emptyHistory: "Aucune décision pour l’instant.",
+      emptyHistory: "Aucune décision sur cette période.",
+      recentOnly: "L’historique porte sur les 100 dernières demandes.",
+      summary: "Aujourd’hui en famille",
+      global: "Bonus pour tout · {minutes} min",
+      targeted: "{name} · {app} · + {minutes} min",
+      unblocked: "Déblocages · applications ({apps}) · sites ({sites})",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
       status: {
         pending: "En attente",

@@ -2917,3 +2917,12 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .history-day .alert-time { margin-inline-start: auto; }
 .history-day .alert-body { overflow-wrap: anywhere; }
 .rules-cols button[aria-controls="commands-tools"] { min-height: 44px; }
+
+.requests-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(285px, 34%); gap: 18px; align-items: start; }
+.requests-pending { grid-column: 1 / -1; }
+.requests-pending.quiet { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+.requests-pending.quiet h2 { margin: 0; }
+.request-history .screen-periods { margin-block: 14px; }
+.request-history .alert-actions button { min-height: 44px; }
+.requests-side { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 980px) { .requests-layout { grid-template-columns: minmax(0, 1fr); } }

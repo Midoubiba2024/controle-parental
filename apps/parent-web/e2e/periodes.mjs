@@ -4,6 +4,29 @@ import { creerServeur, demarrer } from "./lib/console-simulee.mjs";
 
 const app = await demarrer({ nom: "periodes", port: 4196 });
 try {
+  {
+    const s = creerServeur((tables) => {
+      const now = new Date().toISOString();
+      tables.requests.push({ ...tables.requests[1], id: "accord", status: "approved", decided_at: now });
+      tables.time_grants.push({ family_id: tables.families[0].id, child_id: tables.children[0].id,
+        grant_date: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()), bonus_minutes: 22 });
+    });
+    const { page, fermer } = await app.ouvrir(s, "requests");
+    assert.equal(await page.locator(".request-history .alert-item").count(), 1);
+    assert.match(await page.getByTestId("requests-summary").innerText(), /22.min/);
+    await page.getByRole("button", { name: /7.jours/ }).click();
+    assert.equal(await page.locator(".request-history .alerts-day-head").count(), 2);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const attente = await page.locator(".requests-pending").boundingBox();
+      const historique = await page.locator(".request-history").boundingBox();
+      assert.ok(attente.y + attente.height <= historique.y);
+      if (width === 1280) assert.ok(attente.width > historique.width);
+      await page.screenshot({ path: join(app.captures, `demandes-${width}.png`), fullPage: true });
+    }
+    await fermer();
+    console.log("✓ Demandes, résumé du jour et regroupement des décisions");
+  }
   for (const limite of [60, null]) {
     const s = creerServeur((tables) => {
       tables.access_policies[0].daily_limit_minutes = limite;
