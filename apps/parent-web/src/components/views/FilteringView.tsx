@@ -172,7 +172,9 @@ interface Base { f: ReturnType<typeof useFilter> }
 /* ------------------------- État + interrupteur général + presets --------- */
 function StatusCard({ f, child }: Base & { child: Child }) {
   const { t } = useI18n();
-  const history = useFilterHistory(child.family_id, child.id, f.status);
+  // Éviter de relire 30 jours d’historique à chaque contrôle sans changement.
+  const version = f.status.map(({ status }) => status.device_id + "/" + status.updated_at).join(",");
+  const history = useFilterHistory(child.family_id, child.id, version);
   const policy = f.policy;
   // Préréglage RÉELLEMENT en vigueur (les cinq réglages), pas seulement age_preset.
   const inForce = matchingPreset(policy);
@@ -311,7 +313,7 @@ function DeviceStatusRow({ f, device, enabled, episode }: Base & { episode?: Fil
   const { t } = useI18n();
   const asking = useActions();
   const s = device.status;
-  const state = deviceFilterState(s, Date.now(), enabled);
+  const state = device.supervisionLost ? "stale" : deviceFilterState(s, Date.now(), enabled);
   const react = reactivationState(s);
 
   // « Demander la réactivation » : affiche la notification « Réactiver » sur le
@@ -324,7 +326,8 @@ function DeviceStatusRow({ f, device, enabled, episode }: Base & { episode?: Fil
   }
 
   let detail: string;
-  if (state === "paused") detail = t("views.filtering.status.pausedDetail");
+  if (device.supervisionLost) detail = t("views.filtering.status.supervisionLost");
+  else if (state === "paused") detail = t("views.filtering.status.pausedDetail");
   else if (state === "off") {
     const off = offDetail(s);
     detail = off.kind === "cut" ? t("views.filtering.status.cutAgo", { ago: fmtAgo(off.at) })

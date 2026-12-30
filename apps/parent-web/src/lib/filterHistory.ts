@@ -20,10 +20,31 @@ export interface FilterEpisode {
   child_id: string;
   device_id: string;
   reason: Cause;
+  observed_at: string | null;
+  observed_end_at: string | null;
   received_at: string;
+  received_end_at: string | null;
   duration_seconds: number | null;
   recovery: "manual" | "automatic" | "unknown" | null;
   devices: { label: string | null; model: string | null } | null;
+}
+
+// Toujours comparer deux heures issues de la même horloge. Une ancienne ligne
+// sans fin de réception explicite garde la durée mesurée par le serveur.
+export function episodeTimes(e: FilterEpisode, now: number) {
+  const received = Date.parse(e.received_at);
+  const from = Date.parse(e.observed_at ?? "");
+  const to = Date.parse(e.observed_end_at ?? "");
+  const closed = e.duration_seconds !== null;
+  const receiptEnd = e.received_end_at ? Date.parse(e.received_end_at) : received + (e.duration_seconds ?? 0) * 1000;
+  const observed = closed && from <= received && from <= to && to <= receiptEnd && to <= now;
+  const start = observed ? from : Math.min(received, now);
+  const end = observed ? to : Math.min(receiptEnd, now);
+  return {
+    start: new Date(start).toISOString(),
+    end: closed ? new Date(end).toISOString() : null,
+    seconds: closed ? Math.max(0, Math.floor((end - start) / 1000)) : null,
+  };
 }
 
 export function episodeDuration(seconds: number) {
@@ -42,7 +63,7 @@ export function useFilterHistory(familyId: string, childId: string, refresh: unk
       const size = 500;
       while (current) {
         let q = supabase.from("filter_state_events")
-          .select("event_id,child_id,device_id,reason,received_at,duration_seconds,recovery,devices(label,model)")
+          .select("event_id,child_id,device_id,reason,observed_at,observed_end_at,received_at,received_end_at,duration_seconds,recovery,devices(label,model)")
           .eq("family_id", familyId).neq("state", "active")
           .order("received_at", { ascending: false }).order("event_id");
         if (childId) q = q.eq("child_id", childId);

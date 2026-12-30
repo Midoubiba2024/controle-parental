@@ -1280,6 +1280,7 @@ const fr = {
         badgeOtherVpn: "autre VPN possible",
         badgeBypassed: "contourné",
         badgeUncertain: "état non confirmé",
+        supervisionLost: "Le téléphone ne confirme plus le filtrage. Vérifiez que les notifications de supervision sont autorisées.",
         badgeActive: "actif",
         // {ago} = temps relatif (« il y a 5 min »), {when} = date/heure dans une phrase
         cutAgo: "coupé {ago}",

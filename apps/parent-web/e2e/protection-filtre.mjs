@@ -53,6 +53,68 @@ try {
     assert.deepEqual(erreurs, []);
     await fermer();
   }
+  // Réception groupée après trois heures hors connexion, puis deux horloges
+  // incohérentes. Tester les heures exactes derrière les libellés localisés.
+  const horaires = creerServeur((t) => {
+    preparer(t);
+    const base = t.filter_state_events[0];
+    const now = Date.now();
+    const at = (seconds) => new Date(now - seconds * 1000).toISOString();
+    t.filter_state_events = [
+      { ...base, event_id: "differe", observed_at: at(14400), observed_end_at: at(3600),
+        received_at: at(40), received_end_at: at(40), duration_seconds: 10800 },
+      { ...base, event_id: "avance", observed_at: at(3600), observed_end_at: at(-7200),
+        received_at: at(90), received_end_at: at(76), duration_seconds: 14 },
+      { ...base, event_id: "recul", observed_at: at(900), observed_end_at: at(1800),
+        received_at: at(240), received_end_at: at(223), duration_seconds: 17 },
+    ];
+    t.parent_alerts = [];
+  });
+  for (const vue of ["alerts", "filter"]) {
+    const { page, erreurs, fermer } = await app.ouvrir(horaires, vue);
+    const h = page.getByTestId("filter-history");
+    await h.locator("summary").click();
+    const lignes = h.locator("li");
+    assert.equal(await lignes.count(), 3);
+    for (const [i, duree] of [/3\s*h/, /14\s*s/, /17\s*s/].entries()) {
+      const e = horaires.tables.filter_state_events[i];
+      const instants = await lignes.nth(i).locator("time").evaluateAll((ts) => ts.map((t) => t.dateTime));
+      assert.deepEqual(instants, i ? [e.received_at, e.received_end_at] : [e.observed_at, e.observed_end_at]);
+      assert.ok(Date.parse(instants[1]) <= Date.now());
+      assert.match(await lignes.nth(i).innerText(), duree);
+    }
+    assert.equal(await page.locator(".alert-item").count(), 0);
+    assert.deepEqual(erreurs, []);
+    await fermer();
+  }
+
+  // Le dernier battement du filtre reste actif. Le signal de supervision
+  // suffit pour invalider ce battement, uniquement sur l’appareil concerné.
+  const sansNotif = creerServeur((t) => {
+    const f = t.filter_status[0];
+    t.device_status = [{ device_id: f.device_id, created_at: ago(10), perm_notifications: false }];
+    t.filter_status.push({ ...f, id: "autre", device_id: "tablette-2",
+      devices: { ...f.devices, id: "tablette-2", label: "Autre tablette" } });
+  });
+  {
+    const { page, erreurs, fermer } = await app.ouvrir(sansNotif, "filter");
+    await page.getByText("état non confirmé", { exact: true }).waitFor();
+    const ligne = page.locator("li").filter({ hasText: "Tablette Android" });
+    assert.equal(await ligne.locator(".badge").innerText(), "état non confirmé");
+    assert.match(await ligne.innerText(), /notifications de supervision/);
+    assert.equal(await page.locator("li").filter({ hasText: "Autre tablette" }).locator(".badge").innerText(), "actif");
+    // Un relevé de permissions seul n'affirme pas que le VPN est revenu.
+    sansNotif.tables.device_status.push({ device_id: sansNotif.tables.filter_status[0].device_id,
+      created_at: ago(5), perm_notifications: true });
+    await page.reload();
+    await ligne.getByText("état non confirmé", { exact: true }).waitFor();
+    sansNotif.tables.filter_status[0].updated_at = ago(1);
+    await page.reload();
+    await ligne.getByText("actif", { exact: true }).waitFor();
+    assert.deepEqual(erreurs, []);
+    await fermer();
+  }
+
   const famille = creerServeur((t) => {
     const d = t.devices[0];
     d.mode = "reinforced";
