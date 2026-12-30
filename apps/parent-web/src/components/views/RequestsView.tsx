@@ -1,20 +1,25 @@
+import { useAlertSource } from "../../lib/navigationSteps";
+import { HistoryDays } from "../HistoryDays";
+import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
+import { PERIODS, periodRange, type Period } from "../../lib/periods";
+import { GrantBonus } from "../rules/GrantBonus";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection } from "../../lib/historyErase";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { markSaved, useActions, useErased } from "../../lib/pageActions";
-import { latestReads, newId } from "../../lib/pageLogic";
+import { useActions, useErased } from "../../lib/pageActions";
+import { latestReads } from "../../lib/pageLogic";
 import { REQUEST_KIND_LABEL, answerRequest, isNewAppRequest, withdrawTodayAnswer } from "../../lib/rules";
 import { answerDetail, isActiveToday, type RequestAnswerChoice } from "../../lib/requestAnswer";
 import { RequestAnswer } from "../RequestAnswer";
 import { appLabelOf, dayKey, fmtDateTime, localDayKey } from "../../lib/format";
 import { errorMessage, t, Trans, useI18n } from "../../i18n";
-import { Gift, Hand, Info } from "lucide-react";
+import { Gift, Inbox, Info } from "lucide-react";
 import { EmptyState, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { ic, icSm } from "../icons";
 import { browseApproval } from "../../lib/filterJournal";
-import type { AccessRequest, Child, FilterRule } from "../../lib/types";
+import type { AccessRequest, Child, FilterRule, TimeGrant } from "../../lib/types";
 
 /** Règle « Bloquer » d'un enfant : seules les colonnes utiles au conflit d'une demande d'accès. */
 type BlockRule = Pick<FilterRule, "id" | "child_id" | "domain" | "action">;
@@ -30,7 +35,15 @@ export function RequestsView({ familyId, children, onChanged }: {
   children: Child[];
   onChanged?: () => void;      // une demande a reçu une réponse (badge de navigation)
 }) {
-  const { t } = useI18n();
+  const { t, fmt } = useI18n();
+  const source = useAlertSource("requests");
+  const sourceId = source.id;
+  const [checkedId, setCheckedId] = useState<string | null>(null);
+  const [chosenPeriod, setPeriod] = useState<Period | "all" | null>(null);
+  const [grantsFailed, setGrantsFailed] = useState(false);
+  const [grantRetry, setGrantRetry] = useState(0);
+  const [grants, setGrants] = useState<TimeGrant[] | null>(null);
+  const today = dayKey();
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [err, setErr] = useState<string | null>(null);   // lecture impossible
   const [reads] = useState(latestReads);
@@ -58,6 +71,13 @@ export function RequestsView({ familyId, children, onChanged }: {
       .eq("family_id", familyId).order("created_at", { ascending: false }).limit(100);
     if (error) return { list: null, rules: null, error: errorMessage(error) };
     const list = data as AccessRequest[];
+    // Une alerte peut viser une demande antérieure aux 100 dernières.
+    if (sourceId && !list.some((r) => r.id === sourceId)) {
+      const target = await supabase.from("requests").select("*")
+        .eq("family_id", familyId).eq("id", sourceId).limit(1);
+      if (target.error) return { list: null, rules: null, error: errorMessage(target.error) };
+      if (target.data.length) list.push(target.data[0] as AccessRequest);
+    }
     // Lues AVANT d'afficher les demandes : jamais d'« Approuver » sur la foi de règles pas encore chargées.
     const browseKids = [...new Set(list.filter((r) => r.kind === "browse" && r.status === "pending").map((r) => r.child_id))];
     if (browseKids.length === 0) return { list, rules: [], error: null };
@@ -67,24 +87,38 @@ export function RequestsView({ familyId, children, onChanged }: {
   }, ({ list, rules, error }) => {
     setErr(error);
     if (!list) return false;
+    setCheckedId(sourceId);
     setRequests(list); setBlockRules(rules);
-    void readAppNames(list);
     return true;
-  }), [familyId, reads]);
+  }), [familyId, reads, sourceId]);
 
-  async function readAppNames(list: AccessRequest[]) {
-    const pkgs = [...new Set(list.map((r) => r.payload?.package_name).filter((p): p is string => typeof p === "string"))];
+  useEffect(() => {
+    const packages = [...requests.map((r) => r.payload?.package_name), ...(grants ?? []).map((g) => g.scope_package)];
+    const pkgs = [...new Set(packages.filter((p): p is string => typeof p === "string"))];
     if (pkgs.length === 0) return;
-    const inv = await supabase.from("app_inventory").select("child_id,package_name,app_label")
-      .eq("family_id", familyId).in("package_name", pkgs);
-    if (inv.error) return;
-    setAppNames(new Map((inv.data as { child_id: string; package_name: string; app_label: string | null }[])
-      .filter((a) => a.app_label).map((a) => [`${a.child_id}:${a.package_name}`, a.app_label as string])));
-  }
+    let active = true;
+    void supabase.from("app_inventory").select("child_id,package_name,app_label")
+      .eq("family_id", familyId).in("package_name", pkgs).then(({ data, error }) => {
+        if (!active || error) return;
+        setAppNames(new Map(data.filter((a) => a.app_label).map((a) => [`${a.child_id}:${a.package_name}`, a.app_label])));
+      });
+    return () => { active = false; };
+  }, [requests, grants, familyId]);
   const appName = useCallback((childId: string, pkg: string) =>
     appLabelOf(appNames.get(`${childId}:${pkg}`) ?? null, pkg), [appNames]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    let active = true;
+    setGrantsFailed(false);
+    void supabase.from("time_grants").select("child_id,scope_package,bonus_minutes")
+      .eq("family_id", familyId).eq("grant_date", today).then(({ data, error }) => {
+        if (!active) return;
+        setGrantsFailed(!!error);
+        setGrants(error ? null : data as TimeGrant[]);
+      });
+    return () => { active = false; };
+  }, [requests, familyId, today, grantRetry]);
 
   /** Demande d'accès à un site : nom normalisé, adresse protégée, règles « Bloquer » en conflit. */
   const approvalOf = (req: AccessRequest) =>
@@ -125,30 +159,51 @@ export function RequestsView({ familyId, children, onChanged }: {
     void deciding.run(req.id, () => decide(req, choice, blockers));
 
   const [selecting, setSelecting] = useState(false);
+  const highlight = (req: AccessRequest, base: string) => req.id === source.id
+    ? { className: base + " step-source", tabIndex: -1, ref: source.reveal }
+    : { className: base };
   const pending = requests.filter((r) => r.status === "pending");
   // Lot A7 : les validations retirées de l'historique (history_hidden_at != null) ne s'affichent plus ici
   // tout en restant actives sur le téléphone de l'enfant.
-  const history = requests.filter((r) => r.status !== "pending" && !r.history_hidden_at);
-  const { visible, button, truncated } = useShowMore(history);
+  const decided = (r: AccessRequest) => r.decided_at ?? r.created_at;
+  const all = requests.filter((r) => r.status !== "pending" && !r.history_hidden_at);
+  const target = all.find((r) => r.id === sourceId);
+  const missing = sourceId && checkedId === sourceId && !target && !pending.some((r) => r.id === sourceId);
+  const targetDay = target && localDayKey(decided(target));
+  const suggested = targetDay ? PERIODS.find((p) => {
+    const { from, to } = periodRange(p, today);
+    return targetDay >= from && targetDay <= to;
+  }) ?? "all" : "today";
+  const period = chosenPeriod ?? suggested;
+  const range = period === "all" ? null : periodRange(period, today);
+  const history = all.filter((r) => {
+    const day = localDayKey(decided(r));
+    return !range || (day >= range.from && day <= range.to);
+  }).sort((a, b) => Date.parse(decided(b)) - Date.parse(decided(a)));
+  const approved = all.filter((r) => r.status === "approved" && !r.answer?.withdrawn && localDayKey(decided(r)) === today);
+  const granted = grants?.filter((g) => g.bonus_minutes > 0) ?? [];
+  const global = granted.reduce((sum, g) => sum + (g.scope_package ? 0 : g.bonus_minutes), 0);
+  const targeted = granted.filter((g) => g.scope_package);
+  const { visible, button, truncated } = useShowMore(history, history.some((r) => r.id === sourceId) ? history.length : undefined);
   // Lot A7 : toutes les demandes de l'historique (validations comprises) sont désormais effaçables.
   const sel = useEraseSelection(useMemo(() => history.map((r) => r.id), [history]));
   const eraseChild = children.length === 1 ? children[0] : null;
   const { erased, onErased, page } = useErased(refresh);
 
   return (
-    <div className="grid dash" {...page}>
-      <div className="card">
+    <div className="requests-layout" {...page}>
+      <div className={`card requests-pending${pending.length ? "" : " quiet"}`}>
         <h2><Trans k="views.requests.pendingTitle" params={{ count: pending.length }}
           tags={{ count: (c) => <span className="muted small">{c}</span> }} /></h2>
+        {missing && <p className="msg" role="status">{t("views.requests.sourceMissing")}</p>}
         {err && <p className="msg error">{err}</p>}
         {deciding.lost(pending.map((r) => r.id)).map((text) => <ActionError key={text} text={text} />)}
-        {pending.length === 0 && <EmptyState icon={Hand} title={t("views.requests.emptyPendingTitle")}
-          hint={t("views.requests.emptyPendingHint")} />}
+        {pending.length === 0 && <span className="muted small">{t("views.requests.emptyPendingTitle")}</span>}
         {pending.map((req) => {
           // Demande d'accès à un site : adresse protégée → pas d'« Approuver » ; conflit → règles montrées.
           const a = req.kind === "browse" ? approvalOf(req) : null;
           return (
-          <div key={req.id} className="row-line">
+          <div key={req.id} {...highlight(req, "row-line")}>
             <div className="row" style={{ justifyContent: "space-between" }}>
               <strong>{childName(req.child_id)}</strong>
               <span className="badge sand">{REQUEST_KIND_LABEL[req.kind]}</span>
@@ -176,41 +231,70 @@ export function RequestsView({ familyId, children, onChanged }: {
         })}
       </div>
 
-      <div className="stack">
-        <GrantBonusCard familyId={familyId} children={children} onDone={refresh} />
-        <div className="card">
-          {(history.length > 0 || erased) ? (
-            <EraseBar compact kind="requests" familyId={familyId} child={eraseChild} sel={sel}
+      <div className="card request-history">
+          {(all.length > 0 || erased) ? (
+            <EraseBar compact filtered kind="requests" familyId={familyId} child={eraseChild} sel={sel}
               heading={<h2 style={{ margin: 0 }}>{t("views.requests.historyTitle")}</h2>}
               onErased={onErased} selecting={selecting} onSelectingChange={setSelecting} />
           ) : (
             <h2 style={{ marginBottom: 10 }}>{t("views.requests.historyTitle")}</h2>
           )}
+          <PeriodPicker options={suggested === "all" || period === "all" ? WITH_ALL : PERIODS} value={period} onChange={(p) => { sel.clear(); setPeriod(p); }} />
+          {requests.length >= 100 && <p className="small muted">{t(requests.length > 100 ? "views.requests.recentPlusSource" : "views.requests.recentOnly")}</p>}
           {history.length === 0 && <EmptyState title={t("views.requests.emptyHistory")} />}
-          <ul className={`plain${truncated ? " truncated" : ""}`}>
-            {visible.map((req) => (
-              <li key={req.id} style={{ fontSize: 14 }}>
+          <div className={truncated ? "truncated" : undefined}>
+            <HistoryDays items={visible} date={decided} render={(req) => (
+              <li key={req.id} {...highlight(req, "alert-item")}>
                 {selecting && (
                   <><RowCheck sel={sel} id={req.id} label={`${REQUEST_KIND_LABEL[req.kind]} — ${childName(req.child_id)}`} />{" "}</>
                 )}
+                <span className="tile-ic tone-plum"><Inbox {...ic} /></span>
+                <div className="alert-body">
+                <div className="alert-head">
                 <span className={`pill ${req.status === "approved" ? "in" : req.status === "denied" ? "blocked" : ""}`} style={{ marginInlineEnd: 8 }}>{statusLabel(req.status)}</span>
+                <time className="alert-time" dateTime={decided(req)}>{fmt.time(decided(req))}</time>
+                </div>
                 <Trans k="views.requests.historyLine" tags={{ b: (c) => <b>{c}</b> }}
                   params={{ child: childName(req.child_id), kind: REQUEST_KIND_LABEL[req.kind], detail: describe(req, (pkg) => appName(req.child_id, pkg)) }} />
                 <AnswerDetailLine req={req} />
-                <div className="muted small">{req.decided_at ? fmtDateTime(req.decided_at) : fmtDateTime(req.created_at)}</div>
+                </div>
+                <div className="alert-actions">
                 {isActiveToday(req, req.decided_at ? localDayKey(req.decided_at) : null, dayKey(0)) && (
-                  <button type="button" className="ghost" style={{ marginTop: 4 }} aria-busy={deciding.busy(`withdraw-${req.id}`)}
+                  <button type="button" className="link" aria-busy={deciding.busy(`withdraw-${req.id}`)}
                     onClick={() => void deciding.run(`withdraw-${req.id}`, () => withdrawTodayAnswer(req.id), refresh)}>
                     {t("requestAnswer.withdraw")}
                   </button>
                 )}
                 <ActionError text={deciding.errorOf(`withdraw-${req.id}`)} />
+                </div>
               </li>
-            ))}
-          </ul>
+            )} />
+          </div>
           {button}
-        </div>
       </div>
+      <aside className="stack requests-side">
+        <div className="card" data-testid="requests-summary">
+          <h2>{t("views.requests.summary")}</h2>
+          {grantsFailed ? <div role="alert" className="msg error">
+            <span className="block">{t("views.requests.grantsError")}</span>
+            <button type="button" className="link" data-help="retry"
+              onClick={() => setGrantRetry((n) => n + 1)}>{t("common.retry")}</button>
+          </div> : grants ? <>
+            <p>{t("views.requests.global", { minutes: global })}</p>
+            {targeted.map((g, i) => <p className="small" key={i}>
+              {t("views.requests.targeted", { minutes: g.bonus_minutes, app: appName(g.child_id, g.scope_package!), name: childName(g.child_id) })}
+            </p>)}
+          </> : <p>{t("common.none")}</p>}
+          <p>{t("views.requests.unblocked", {
+            apps: approved.filter((r) => r.kind === "unblock_app" && !isNewAppRequest(r)).length,
+            sites: approved.filter((r) => r.kind === "browse").length,
+          })}</p>
+        </div>
+        <div className="card">
+          <h2 className="row"><Gift {...ic} />{t("views.requests.grantBonus.title")}</h2>
+          <GrantBonus familyId={familyId} children={children} onDone={refresh} />
+        </div>
+      </aside>
     </div>
   );
 }
@@ -251,59 +335,6 @@ function ConflictBox({ site, blockers, onConfirm, onCancel }: {
         </button>
         <button type="button" className="ghost" onClick={onCancel}>{t("views.filtering.conflict.cancel")}</button>
       </div>
-    </div>
-  );
-}
-
-function GrantBonusCard({ familyId, children, onDone }: {
-  familyId: string; children: Child[]; onDone: () => Promise<unknown>;
-}) {
-  const { t } = useI18n();
-  const [childId, setChildId] = useState(children[0]?.id ?? "");
-  const [minutes, setMinutes] = useState("15");
-  const giving = useActions();
-  const [done, setDone] = useState<string | null>(null);
-  // Bonus pas encore confirmé : le même essai, refait après une réponse perdue, reprend son
-  // identifiant et n'en crée pas un second.
-  const unconfirmed = useRef<{ id: string; of: string } | null>(null);
-
-  function grant(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fields = Array.from(e.currentTarget.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select"),
-      (field) => [field, field.value] as const);
-    const row = { child_id: childId, bonus_minutes: Math.max(0, parseInt(minutes, 10) || 0), grant_date: dayKey(0) };
-    void giving.run("bonus", async () => {
-      setDone(null);
-      const of = Object.values(row).join("|");
-      if (unconfirmed.current?.of !== of) unconfirmed.current = { id: newId(), of };
-      const { error } = await supabase.from("time_grants")
-        .insert({ id: unconfirmed.current.id, family_id: familyId, source: "manual", ...row });
-      if (error && error.code !== "23505") return { error: errorMessage(error) };   // 23505 : déjà créé
-      unconfirmed.current = null;
-      setDone(t("views.requests.grantBonus.done", {
-        count: row.bonus_minutes, name: children.find((c) => c.id === row.child_id)?.display_name ?? "" }));
-      fields.forEach(([field, value]) => markSaved(field, value));
-      return { error: null };
-    }, onDone);
-  }
-
-  if (children.length === 0) return null;
-  return (
-    <div className="card">
-      <h2 className="row" style={{ gap: 10 }}><span className="tile-ic tone-accent"><Gift {...ic} size={18} /></span>{t("views.requests.grantBonus.title")}</h2>
-      <p className="muted small" style={{ marginTop: -8 }}>{t("views.requests.grantBonus.hint")}</p>
-      <form className="inline" onSubmit={grant}>
-        {children.length > 1 && (
-          <select aria-label={t("views.requests.grantBonus.childLabel")} value={childId} onChange={(e) => setChildId(e.target.value)}>
-            {children.map((c) => <option key={c.id} value={c.id}>{c.display_name}</option>)}
-          </select>
-        )}
-        <input type="number" inputMode="numeric" min={0} aria-label={t("views.requests.grantBonus.unit")} value={minutes} onChange={(e) => setMinutes(e.target.value)} style={{ width: 96 }} />
-        <span className="muted small" style={{ alignSelf: "center" }}>{t("views.requests.grantBonus.unit")}</span>
-        <button aria-busy={giving.busy("bonus")} type="submit">{t("views.requests.grantBonus.submit")}</button>
-      </form>
-      <ActionError text={giving.errorOf("bonus")} />
-      {done && <p className="msg ok" role="status" style={{ marginTop: 8 }}>{done}</p>}
     </div>
   );
 }

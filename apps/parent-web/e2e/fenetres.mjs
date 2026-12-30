@@ -498,7 +498,7 @@ try {
 
       for (const jours of [7, 30]) {
         const a = attendu(USAGE, jours);
-        const btnName = jours === 30 ? S.periods.sinceMonth : texte(S.periodDays, { count: jours });
+        const btnName = texte(S.periodDays, { count: jours });
         await page.getByRole("button", { name: btnName, exact: true }).click();
         const chiffre = (await laTuile.locator(".tile-value").innerText()).trim();
         assert.equal(chiffre, nombre(a.total));
@@ -556,6 +556,7 @@ try {
     const usage_daily = USAGE.map((r, i) => ({ ...r, category: categories[i % categories.length] }));
     const autre = fr.enums.appCategory.other;
     const ecran = await openConsole(etat({ tables: { usage_daily } }), "screen", BUREAU);
+    await ecran.page.getByRole("button", { name: texte(S.periodDays, { count: 7 }), exact: true }).click();
     await tuile(ecran.page).click();
     const lignes = await fenetre(ecran.page).getByRole("listitem").allInnerTexts();
     assert.equal(lignes.length, attendu(USAGE, 7).liste.length);
@@ -788,6 +789,7 @@ try {
         ["calls", '.erase-bar[data-erase="calls"] details.more-menu > summary', '.erase-bar[data-erase="calls"] ~ .tbl-wrap input.row-check:enabled'],
       ]) {
         const { page, fermer } = await openConsole(etat({ tables: alertes }), vue, format);
+        if (vue === "calls") await page.getByRole("button", { name: "Tout", exact: true }).click();
         await page.locator(selecteurMenu).click();
         await page.getByRole("menuitem", { name: fr.erase.selectMode }).click();
         const lignes = page.locator(selecteurLignes);

@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useStepValue } from "../../lib/navigationSteps";
+import { PeriodPicker, WITH_CUSTOM } from "../PeriodPicker";
+import { periodRange, type Period, daysBetween } from "../../lib/periods";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   byApp, byCategory, dailyTotals, pctDelta, totalInRange, type ObservationData,
 } from "../../lib/observation";
@@ -16,48 +19,19 @@ import { Modal } from "../Modal";
 import { appCategoryIcon, ic } from "../icons";
 import type { UsageDaily } from "../../lib/types";
 
-type ScreenPeriod = "today" | "yesterday" | "7d" | "15d" | "month" | "30d" | "custom";
-const PERIODS: readonly ScreenPeriod[] = ["today", "yesterday", "7d", "15d", "month", "30d", "custom"];
-
-/** Nombre de jours inclus entre deux dates YYYY-MM-DD (au moins 1). */
-function daysBetween(from: string, to: string): number {
-  const a = Date.parse(`${from}T12:00:00Z`);
-  const b = Date.parse(`${to}T12:00:00Z`);
-  if (Number.isNaN(a) || Number.isNaN(b) || b < a) return 1;
-  return Math.round((b - a) / 86_400_000) + 1;
-}
-
 export function ScreenTimeView({ obs }: { obs: ObservationData }) {
   const { t, fmt } = useI18n();
   const { usage, anchorDay } = obs;
-  const [period, setPeriod] = useState<ScreenPeriod>("7d");
+  const [period, setPeriod] = useState<Period | "custom">("today");
   const [customFrom, setCustomFrom] = useState(() => shiftDay(anchorDay, -6));
   const [customTo, setCustomTo] = useState(() => anchorDay);
   const [extraUsage, setExtraUsage] = useState<UsageDaily[] | null>(null);
   const [extraErr, setExtraErr] = useState<string | null>(null);
-  const [listOpen, setListOpen] = useState(false);
+  const [listOpen, setListOpen] = useStepValue("screen.launches", false, "dialog");
   const opener = useReturnFocus<HTMLButtonElement>(listOpen, { preventScroll: true });
 
   // Bornes [from, to] dérivées du jour de référence (données), pas du fuseau navigateur.
-  const { from, to } = useMemo(() => {
-    switch (period) {
-      case "today": return { from: anchorDay, to: anchorDay };
-      case "yesterday": {
-        const y = shiftDay(anchorDay, -1);
-        return { from: y, to: y };
-      }
-      case "7d": return { from: shiftDay(anchorDay, -6), to: anchorDay };
-      case "15d": return { from: shiftDay(anchorDay, -14), to: anchorDay };
-      case "month": return { from: `${anchorDay.slice(0, 8)}01`, to: anchorDay };
-      case "30d": return { from: shiftDay(anchorDay, -29), to: anchorDay };
-      case "custom": {
-        const a = customFrom <= anchorDay ? customFrom : anchorDay;
-        const b = customTo <= anchorDay ? customTo : anchorDay;
-        return a <= b ? { from: a, to: b } : { from: b, to: a };
-      }
-    }
-  }, [period, anchorDay, customFrom, customTo]);
-
+  const { from, to } = periodRange(period, anchorDay, customFrom, customTo);
   const span = daysBetween(from, to);
   const prevTo = shiftDay(from, -1);
   const prevFrom = shiftDay(from, -span);
@@ -113,23 +87,11 @@ export function ScreenTimeView({ obs }: { obs: ObservationData }) {
 
   const hasData = total > 0;
 
-  const periodBtnLabel = (p: ScreenPeriod) => {
-    switch (p) {
-      case "today": return t("views.screenTime.periods.today");
-      case "yesterday": return t("views.screenTime.periods.yesterday");
-      case "7d": return t("views.screenTime.periodDays", { count: 7 });
-      case "15d": return t("views.screenTime.periodDays", { count: 15 });
-      case "month": return t("views.screenTime.periods.month");
-      case "30d": return t("views.screenTime.periods.sinceMonth");
-      case "custom": return t("views.screenTime.periods.custom");
-    }
-  };
-
   const fmtShortDate = (day: string) => fmt.date(new Date(`${day}T12:00:00`), { day: "numeric", month: "short" });
   const rangeSummary = period === "today" ? t("views.screenTime.periods.today").toLowerCase()
     : period === "yesterday" ? t("views.screenTime.periods.yesterday").toLowerCase()
       : period === "month" ? t("views.screenTime.periods.month").toLowerCase()
-        : period === "30d" ? t("views.screenTime.periods.sinceMonth").toLowerCase()
+        : period === "30d" ? t("views.screenTime.periodDays", { count: 30 })
           : period === "custom" ? t("views.screenTime.periods.customRange", { from: fmtShortDate(from), to: fmtShortDate(to) })
             : t("views.screenTime.periodDays", { count: span });
 
@@ -144,12 +106,7 @@ export function ScreenTimeView({ obs }: { obs: ObservationData }) {
   return (
     <div className="stack" style={{ gap: 20 }}>
       <div className="stack" style={{ gap: 10 }}>
-        <div className="seg screen-periods" role="group" aria-label={t("views.screenTime.dailyTrend")}>
-          {PERIODS.map((p) => (
-            <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
-              onClick={() => setPeriod(p)}>{periodBtnLabel(p)}</button>
-          ))}
-        </div>
+        <PeriodPicker value={period} options={WITH_CUSTOM} onChange={setPeriod} />
         {period === "custom" && (
           <div className="screen-custom-range" data-testid="screen-custom-range">
             <label className="fld">

@@ -285,8 +285,8 @@ export function placeOf(p: LatLng, zones: readonly ZoneRef[]): Place | null {
 
 /* ---------------------- Arrêts, trajets et trous ---------------------------- */
 
-/** Un arrêt : au moins deux positions au même endroit, pendant 10 minutes ou plus. */
-export const STOP_MIN_MS = 10 * 60_000;
+/** Un arrêt : au moins deux positions au même endroit, pendant 5 minutes ou plus. */
+export const STOP_MIN_MS = 5 * 60_000;
 /** « Au même endroit » : à moins de 150 m, ou de l'imprécision annoncée des deux positions (500 m au plus). */
 export const STOP_RADIUS_M = 150;
 const STOP_TOLERANCE_MAX_M = 500;
@@ -299,6 +299,44 @@ const DEFAULT_CADENCE_SEC = 900;
  */
 export function gapThresholdMs(stepSec: number, cadenceSec: number | null): number {
   return Math.max(20 * 60_000, 3 * (cadenceSec ?? DEFAULT_CADENCE_SEC) * 1000, 2 * stepSec * 1000);
+}
+
+/**
+ * Écart habituel (médian), en minutes, entre deux positions consécutives d'un même appareil
+ * (hors trous). Sans deux positions qui se suivent, s'appuie sur le réglage périodique ou
+ * le pas d'allègement. Null si l'écart ne peut pas être estimé.
+ */
+export function typicalIntervalMinutes(
+  points: readonly TrackPoint[],
+  gapMs: number,
+  cadenceSec: number | null = null,
+  stepSec = 0,
+): number | null {
+  const byDev = new Map<number, TrackPoint[]>();
+  for (const p of points) {
+    const g = byDev.get(p.dev);
+    if (g) g.push(p); else byDev.set(p.dev, [p]);
+  }
+  const deltas: number[] = [];
+  for (const list of byDev.values()) {
+    const sorted = [...list].sort((a, b) => a.ms - b.ms);
+    for (const run of runsOf(sorted, gapMs)) {
+      for (let i = 1; i < run.length; i++) {
+        const d = run[i].ms - run[i - 1].ms;
+        if (d > 0) deltas.push(d);
+      }
+    }
+  }
+  let ms: number | null = null;
+  if (deltas.length > 0) {
+    deltas.sort((a, b) => a - b);
+    ms = deltas[Math.floor(deltas.length / 2)];
+  } else if (cadenceSec && cadenceSec > 0) {
+    ms = cadenceSec * 1000;
+  }
+  if (stepSec > 0) ms = Math.max(ms ?? 0, stepSec * 1000);
+  if (ms == null || ms <= 0) return null;
+  return Math.round(ms / 60_000);
 }
 
 /** Suites de positions sans trou (dans l'ordre du temps). */
@@ -315,7 +353,7 @@ export function runsOf(points: readonly TrackPoint[], gapMs: number): TrackPoint
 export type Step =
   | { kind: "stop"; key: string; from: string; to: string; ms: number; lat: number; lng: number; count: number; zone: ZoneRef | null }
   | { kind: "move"; key: string; from: string; to: string; ms: number; path: LatLng[] }
-  | { kind: "point"; key: string; at: string; lat: number; lng: number; acc: number | null; src: TrackSource; zone: ZoneRef | null }
+  | { kind: "point"; key: string; at: string; to?: string; ms?: number; lat: number; lng: number; acc: number | null; src: TrackSource; zone: ZoneRef | null }
   | { kind: "gap"; key: string; from: string; to: string; ms: number };
 
 export interface StepOptions {
@@ -349,12 +387,32 @@ export function stepsOf(points: readonly TrackPoint[], opts: StepOptions): Step[
     out.push({ kind: "stop", key: `stop-${r[i].dev}-${r[i].ms}`, from: r[i].at, to: r[j].at, ms: r[j].ms - r[i].ms,
       ...centre, count: n, zone: zoneAt(centre) });
   };
-  /** De la position `i` à la position `j` (comprises) : un trajet, ou un court arrêt si rien n'a bougé. */
+  /** De la position `i` à la position `j` (comprises) : un trajet, ou un arrêt si la durée atteint minMs, sinon une position vue sur cet intervalle. */
   const between = (r: readonly TrackPoint[], i: number, j: number) => {
     if (j <= i) return;
     let still = true;
     for (let k = i + 1; k <= j && still; k++) still = same(r[i], r[k]);
-    if (still) { stop(r, i, j); return; }
+    if (still) {
+      const ms = r[j].ms - r[i].ms;
+      if (ms >= minMs) { stop(r, i, j); return; }
+      const n = j - i + 1;
+      let lat = 0, lng = 0;
+      for (let k = i; k <= j; k++) { lat += r[k].lat; lng += r[k].lng; }
+      const centre = { lat: lat / n, lng: lng / n };
+      const acc = r[i].acc != null && r[j].acc != null ? Math.max(r[i].acc, r[j].acc) : (r[i].acc ?? r[j].acc);
+      out.push({
+        kind: "point",
+        key: `point-${r[i].dev}-${r[i].ms}`,
+        at: r[i].at,
+        to: r[j].at,
+        ms,
+        ...centre,
+        acc,
+        src: r[i].src,
+        zone: zoneAt(centre),
+      });
+      return;
+    }
     out.push({ kind: "move", key: `move-${r[i].dev}-${r[i].ms}`, from: r[i].at, to: r[j].at, ms: r[j].ms - r[i].ms,
       path: r.slice(i, j + 1).map(({ lat, lng }) => ({ lat, lng })) });
   };
@@ -422,4 +480,98 @@ export function locateAnswer<F extends { captured_at: string; source: string }>(
 export function roundDistance(m: number): { unit: "m" | "km"; value: number } {
   if (m < 995) return { unit: "m", value: Math.max(10, Math.round(m / 10) * 10) };
   return { unit: "km", value: Math.round(m / 100) / 10 };
+}
+
+/* --------------------- P18 — Historique des trajets ------------------------- */
+
+export interface TripSummary {
+  key: string;
+  day: string;               // YYYY-MM-DD (jour local du départ)
+  from: string;              // heure de départ (ISO)
+  to: string;                // heure d'arrivée (ISO)
+  ms: number;                // durée en millisecondes
+  distanceM: number;         // distance cumulée en mètres
+  fromZone: ZoneRef | null;  // zone de sécurité au départ (si dedans)
+  toZone: ZoneRef | null;    // zone de sécurité à l'arrivée (si dedans)
+  path: LatLng[];            // tracé à afficher sur la carte
+  device: string | null;
+}
+
+/** Distance cumulée d'un tracé (en mètres), sans appel extérieur. */
+export function pathDistanceM(path: readonly LatLng[]): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += distanceM(path[i - 1], path[i]);
+  return total;
+}
+
+/** Convertit des positions déjà chargées (location_fixes) en Track sur [fromDay..toDay] (jours locaux inclus). */
+export function fixesToTrack(
+  fixes: readonly {
+    captured_at: string; latitude: number; longitude: number;
+    accuracy_m: number | null; source: string; device_id: string | null;
+  }[],
+  fromDay: string,
+  toDay: string,
+): Track {
+  const fromMs = dayStart(fromDay).getTime();
+  const toMs = dayStart(addDays(toDay, 1)).getTime();
+  const devices: string[] = [];
+  const devIndex = new Map<string, number>();
+  const points: TrackPoint[] = [];
+  for (const f of fixes) {
+    const ms = Date.parse(f.captured_at);
+    if (Number.isNaN(ms) || ms < fromMs || ms >= toMs) continue;
+    const devId = f.device_id ?? "";
+    let dev = devIndex.get(devId);
+    if (dev === undefined) {
+      dev = devices.length;
+      devIndex.set(devId, dev);
+      if (devId) devices.push(devId);
+    }
+    points.push({
+      at: f.captured_at, ms, lat: f.latitude, lng: f.longitude,
+      acc: f.accuracy_m,
+      src: SOURCES.includes(f.source) ? (f.source as TrackSource) : "periodic",
+      dev,
+    });
+  }
+  points.sort((a, b) => a.ms - b.ms);
+  return { stepSec: 0, truncated: false, devices, points };
+}
+
+/**
+ * Extrait les trajets (étapes « move » de stepsOf) à partir des positions déjà gardées,
+ * du plus récent au plus ancien. Aucune nouvelle collecte, aucune recherche d'adresse.
+ */
+export function tripsFromTrack(
+  track: Track,
+  opts: { cadenceSec: number | null; zones: readonly ZoneRef[] },
+): TripSummary[] {
+  const gapMs = gapThresholdMs(track.stepSec, opts.cadenceSec);
+  const zoneAt = (p: LatLng) => {
+    const place = placeOf(p, opts.zones);
+    return place?.kind === "inside" ? place.zone : null;
+  };
+  const out: TripSummary[] = [];
+  for (const g of byDevice(track)) {
+    const steps = stepsOf(g.points, { gapMs, zones: opts.zones });
+    for (const s of steps) {
+      if (s.kind !== "move" || s.path.length < 2) continue;
+      const start = s.path[0];
+      const end = s.path[s.path.length - 1];
+      out.push({
+        key: `trip-${g.device ?? "0"}-${s.from}`,
+        day: dayKeyOf(new Date(s.from)),
+        from: s.from,
+        to: s.to,
+        ms: s.ms,
+        distanceM: pathDistanceM(s.path),
+        fromZone: zoneAt(start),
+        toZone: zoneAt(end),
+        path: s.path,
+        device: g.device,
+      });
+    }
+  }
+  return out.sort((a, b) => (a.from < b.from ? 1 : -1));
 }

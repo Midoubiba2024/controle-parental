@@ -78,7 +78,7 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       if (!btn) return;
       hoverTimer.current = window.setTimeout(() => {
         hoverTimer.current = null;
-        showFor(btn);
+        if (btn.isConnected) showFor(btn);
       }, 500);
     };
 
@@ -109,6 +109,7 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       if (!btn) return;
       pressTimer.current = window.setTimeout(() => {
         pressTimer.current = null;
+        if (!btn.isConnected) return;
         suppressNextClick.current = true;
         showFor(btn);
       }, 520);
@@ -131,6 +132,8 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       }
       const el = e.target instanceof Element ? e.target : null;
       if (el?.closest("[data-testid='help-mode-btn'], .help-mode-banner, .help-popover")) return;
+      // Le tableau est lui-même une aide. Il reste consultable dans ce mode.
+      if (el?.closest(".rule-guide button")) return;
       const btn = findBtn(e.target);
       if (btn) {
         e.preventDefault();
@@ -146,7 +149,11 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       }
     };
 
-    const onScroll = () => { if (!helpMode) setPop(null); };
+    const onScroll = () => {
+      if (helpMode) return;
+      clearTimers();
+      setPop(null);
+    };
 
     document.addEventListener("mouseover", onMouseOver);
     document.addEventListener("mouseout", onMouseOut);

@@ -41,7 +41,13 @@
     <!-- Lot B3 — Pièces jointes dans la conversation (sélecteurs système uniquement) -->
     <string name="messages_attach_media">Photos / vidéo</string>
     <string name="messages_attach_camera">Photo</string>
-    <string name="messages_attach_audio">Vocal</string>
+    <string name="messages_attach_audio">Enregistrer un vocal</string>
+    <string name="messages_pick_audio">Choisir un fichier son</string>
+    <string name="messages_audio_play">Écouter</string>
+    <string name="messages_audio_stop">Arrêter</string>
+    <string name="messages_audio_missing">Pas de dictaphone disponible. Tu peux choisir un fichier son.</string>
+    <string name="messages_audio_empty">Le dictaphone ne nous a pas donné de vocal. Réessaie ou appuie sur « Choisir un fichier son ».</string>
+    <string name="messages_audio_unreadable">Impossible de lire ce vocal. Appuie sur « Choisir un fichier son » pour le sélectionner.</string>
     <string name="messages_attach_document">Document</string>
     <string name="messages_attach_remove">Retirer</string>
     <string name="messages_attach_default_caption">Pièce jointe</string>

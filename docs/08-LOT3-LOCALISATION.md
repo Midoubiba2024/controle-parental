@@ -203,22 +203,40 @@ demandées et SOS par l'index `(child_id, source, captured_at desc)`, sans lire 
 > `enable_sort = off` et `jit = off` : sans cela le planificateur trie parfois toute la période.
 
 **Application parent — page Localisation** (`views/LocationView.tsx`, `map/PeriodPicker.tsx`,
-`map/TrackSteps.tsx`, `lib/locationPeriod.ts`, logique pure `lib/trajets.ts`) :
+`map/TrackSteps.tsx`, `map/TripsHistoryCard.tsx`, `lib/locationPeriod.ts`, logique pure `lib/trajets.ts`) :
 
-- **Récent · Jour · Semaine · Mois · De… à…**, avec les flèches précédent / suivant. La semaine va
-  du lundi au dimanche, le mois est celui du calendrier. Jamais une date à venir, jamais plus de
-  **90 jours** en arrière ; une saisie refusée est expliquée et ne part pas au serveur. Une flèche
-  arrivée au bout (aujourd'hui, 90 jours) est annoncée sans effet (`aria-disabled`) mais n'est
-  jamais « disabled » : au clavier, elle garde le focus.
+- **Aujourd’hui · Hier · Semaine · Ce mois-ci · De… à… · Récent** (Lot D, P1 : « Aujourd’hui »
+  par défaut, aligné sur le modèle partagé `lib/periods.ts`), avec les flèches précédent / suivant.
+  La semaine va du lundi au dimanche, le mois est celui du calendrier. Jamais une date à venir,
+  jamais plus de **90 jours** en arrière ; une saisie refusée est expliquée et ne part pas au
+  serveur. Une flèche arrivée au bout (aujourd'hui, 90 jours) est annoncée sans effet
+  (`aria-disabled`) mais n'est jamais « disabled » : au clavier, elle garde le focus.
+- **Cadrage de la carte** (Lot D, P16) : sur la vue du jour (« Aujourd’hui », « Hier », un jour)
+  et sur « Récent », la carte est centrée sur la dernière position au niveau de la rue (zoom 16),
+  même lorsqu'une zone de sécurité est éloignée ; elle suit les nouvelles positions tant que le
+  parent n'a pas déplacé la carte. Un déplacement manuel fait apparaître « Recentrer » ; un bouton
+  « Tout voir » cadre la position, le trajet et les zones. Sur plusieurs jours, la carte cadre le
+  trajet avec un bouton « Recentrer sur la position actuelle ». Les zones restent dessinées.
 - **Une période qui contient aujourd'hui n'est pas figée** : quand une position arrive (canal en
   direct, ou relecture des dernières positions), la période est relue — au plus une fois par
   30 secondes, et pas plus souvent que le pas d'allègement (5, 15 ou 45 minutes). Une période
   passée n'est jamais relue. « Récent » reste l'affichage en direct d'avant : ses 60 dernières
   positions sont reliées par un seul trait, sans tenir compte des trous ni de l'appareil.
 - **Arrêts et trajets** écrits dans l'ordre du temps : heure de début et de fin, durée, et le nom
-  de la zone du parent où tombe l'arrêt. Un arrêt = au moins 10 minutes au même endroit (150 m,
-  ou l'imprécision annoncée des positions). Toucher une ligne place la carte dessus. Ce calcul
+  de la zone du parent où tombe l'arrêt. Un arrêt = au moins **5 minutes** au même endroit (Lot D,
+  P17 — ramené de 10 à 5 min ; 150 m, ou l'imprécision annoncée des positions). Comme un arrêt
+  demande deux positions au même endroit, lorsque l'écart habituel entre deux positions dépasse
+  5 minutes, l'aide l'indique franchement (« avec une position toutes les N min, un arrêt plus
+  court ne peut pas être vu ») et renvoie vers le réglage de fréquence sans le modifier. Toucher
+  une ligne place la carte dessus et s'appuie sur le retour d'étape (`useStepValue`). Ce calcul
   est fait dans le navigateur du parent : rien n'est enregistré ni envoyé.
+- **Historique des trajets** (Lot D, P18, `map/TripsHistoryCard.tsx`) : carte en fin de page
+  (après « Historique des positions » et « Arrivées & départs »), calculée localement à partir des
+  positions déjà gardées (`stepsOf`), sans nouvelle collecte ni appel extérieur : une ligne par
+  trajet (jour, heures de départ et d'arrivée, zone(s) de sécurité éventuelles, durée, distance),
+  filtre par période partagé (« Aujourd’hui » par défaut), clic affichant le trajet sur la carte
+  avec retour d'étape (`useStepValue`), et rappel qu'effacer un jour de positions efface aussi ses
+  trajets.
 - Un **trou** est écrit (« Aucune position de 12:00 à 13:30 ») et la carte **ne relie jamais**
   les deux positions qui l'entourent. Seuil : trois fois la fréquence réglée, deux fois le pas
   d'allègement, 20 minutes au moins. Deux téléphones du même enfant font deux listes et deux traits.

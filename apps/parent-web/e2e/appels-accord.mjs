@@ -296,6 +296,7 @@ try {
     await c.statut.getByText(/Un parent a arrêté le partage à \d{2}:\d{2}\. Plus rien n’est recueilli\./).waitFor();
     assert.equal(await c.pastille.innerText(), "Coupé");
     assert.ok(await c.bouton("Demander l’accord de Léa").isEnabled());
+    await c.page.getByRole("button", { name: "Tout", exact: true }).click();
     assert.equal(await c.correspondant("Numéro finissant par 00 01").count(), 3);
     ok("arrêté par un parent : plus rien n'est recueilli, les appels déjà partagés restent affichés");
     await c.fermer();
@@ -304,6 +305,7 @@ try {
   // --- La liste : ce que l'on voit d'un correspondant ---------------------------------------
   {
     const c = await ouvrir(serveur());
+    await c.page.getByRole("button", { name: "Tout", exact: true }).click();
     const vues = () => c.page.locator("table.tbl tbody tr").evaluateAll((lignes) => lignes.map((l) => [...l.cells].filter((td) => !td.classList.contains("col-check")).map((x) => {
       const copie = x.cloneNode(true);
       copie.querySelectorAll(".visually-hidden").forEach((cache) => cache.remove());
@@ -323,6 +325,7 @@ try {
     await c.fermer();
 
     const d = await ouvrir(serveur({ journal: CORRESPONDANTS }));
+    await d.page.getByRole("button", { name: "Tout", exact: true }).click();
     await d.correspondant("Numéro finissant par 00 01 · a91f").waitFor();
     const seconds = await d.page.locator("table.tbl tbody tr td.who").evaluateAll((els) => els.map((el) => (el.querySelector("[aria-hidden]") ?? el).textContent.replace(/\s+/g, " ")));
     assert.deepEqual(seconds, ["•• •• 00 01 · a91f", "•• •• 00 01 · c40e", "•• •• 00 02", "Numéro court ou spécial", "Numéro masqué"]);

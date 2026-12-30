@@ -25,7 +25,7 @@ for (let i = 0; i < args.length; i += 2) {
   if (genre === "--livre") {
     const ecarts = Object.values(ecartsLivraison(inspection, approuvees)).flat();
     for (const e of ecarts) console.log(`::error title=Garde-fou de livraison (${basename(apk)})::${e}`);
-    if (ecarts.length) rouge = true; else console.log("   conforme : ni caméra, ni micro, ni accessibilité, ni trafic en clair, ni crochets d'essai ; liste d'autorisations approuvée.");
+    if (ecarts.length) rouge = true; else console.log("   conforme : dictaphone externe déclaré (RECORD_SOUND), ni caméra, ni micro, ni accessibilité, ni trafic en clair, ni crochets d'essai ; liste d'autorisations approuvée.");
     // LOT 38 : le code des correspondants d'appel est calculé par le serveur. Un secret présent
     // dans l'APK se lit sans effort et permettrait de retrouver les numéros.
     if (!await contient(apk, "FEATURE_CALL_LOG")) { console.log(`::error title=Garde-fou de livraison (${basename(apk)})::les réglages de construction (BuildConfig) sont illisibles : l'absence de secret de hachage ne serait pas prouvée.`); rouge = true; }

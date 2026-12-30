@@ -38,9 +38,10 @@ const MAISON = { id: "z-maison", name: "Maison", lat: 45.7772, lng: 4.8556, radi
 const ECOLE = { id: "z-ecole", name: "École des Tilleuls", lat: 45.7812, lng: 4.8616, radiusM: 200 };
 const ZONES = [MAISON, ECOLE];
 
-/** Position de Léa le 21 décembre 2026 à l'heure donnée (heure de Paris). */
+/** Position de Léa le 21 décembre 2026 à l'heure donnée (heure de Paris, HH:MM ou HH:MM:SS). */
 function position(heure, lieu, o = {}) {
-  const at = new Date(`2026-12-21T${heure}:00+01:00`).toISOString();
+  const hms = heure.length === 5 ? `${heure}:00` : heure;
+  const at = new Date(`2026-12-21T${hms}+01:00`).toISOString();
   return { at, ms: Date.parse(at), lat: lieu.lat, lng: lieu.lng, acc: 12, src: "periodic", dev: 0, ...o };
 }
 /** Une position toutes les `pas` minutes, de `de` à `a` compris, au même endroit. */
@@ -55,7 +56,8 @@ function surPlace(de, a, lieu, pas = 5) {
 const entre = (a, b, part) => ({ lat: a.lat + (b.lat - a.lat) * part, lng: a.lng + (b.lng - a.lng) * part });
 const heure = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 /** Une étape en une ligne lisible : « arrêt 07:00-08:00 Maison ». */
-const lire = (s) => (s.kind === "point" ? `position ${heure(s.at)}${s.zone ? ` ${s.zone.name}` : ""}`
+const lire = (s) => (s.kind === "point"
+  ? `position ${heure(s.at)}${s.to && s.to !== s.at ? `-${heure(s.to)}` : ""}${s.zone ? ` ${s.zone.name}` : ""}`
   : `${{ stop: "arrêt", move: "trajet", gap: "trou" }[s.kind]} ${heure(s.from)}-${heure(s.to)}${s.zone ? ` ${s.zone.name}` : ""}`);
 
 /* ------------------------------- Périodes --------------------------------- */
@@ -253,23 +255,87 @@ test("une journée d'école : arrêts nommés, trajets, et le trou de midi écri
   assert.equal(heure(traits[1][0].at), "13:30");
 });
 
-test("un arrêt demande 10 minutes ; hors de toute zone il n'a pas de nom", () => {
+test("un arrêt demande 5 minutes ; hors de toute zone il n'a pas de nom", () => {
+  assert.equal(T.STOP_MIN_MS, 5 * 60_000);
   const parc = { lat: 45.7900, lng: 4.8700 };
-  const points = [...surPlace("14:00", "14:30", parc), position("14:35", entre(parc, MAISON, 0.5)), position("14:40", MAISON), position("14:45", MAISON)];
-  assert.deepEqual(T.stepsOf(points, { gapMs: 20 * 60_000, zones: ZONES }).map(lire), ["arrêt 14:00-14:30", "trajet 14:30-14:45"],
-    "5 minutes à la maison : on ne sait pas encore si Léa s'y arrête");
-  assert.deepEqual(T.stepsOf([...points, position("14:50", MAISON)], { gapMs: 20 * 60_000, zones: ZONES }).map(lire),
-    ["arrêt 14:00-14:30", "trajet 14:30-14:40", "arrêt 14:40-14:50 Maison"], "10 minutes : c'est un arrêt, et le trajet s'arrête à son début");
+  const points = [
+    ...surPlace("14:00", "14:30", parc),
+    position("14:32", entre(parc, MAISON, 0.5)),
+    position("14:34", MAISON),
+    position("14:38", MAISON),
+  ];
+  assert.deepEqual(T.stepsOf(points, { gapMs: 20 * 60_000, zones: ZONES }).map(lire), ["arrêt 14:00-14:30", "trajet 14:30-14:38"],
+    "4 minutes à la maison : on ne sait pas encore si Léa s'y arrête");
+  assert.deepEqual(T.stepsOf([...points, position("14:39", MAISON)], { gapMs: 20 * 60_000, zones: ZONES }).map(lire),
+    ["arrêt 14:00-14:30", "trajet 14:30-14:34", "arrêt 14:34-14:39 Maison"], "5 minutes : c'est un arrêt, et le trajet s'arrête à son début");
+});
+
+test("P17 — un arrêt de 5 minutes est vu avec des positions toutes les 2 minutes ; aucun arrêt n'est inventé toutes les 15 minutes", () => {
+  const parc = { lat: 45.7900, lng: 4.8700 };
+  // Positions toutes les 2 minutes : départ du parc, arrêt de 6 min (≥ 5 min) à la maison, puis reprise vers l'école.
+  const dense = [
+    position("08:00", parc),
+    position("08:02", entre(parc, MAISON, 0.5)),
+    position("08:04", MAISON),
+    position("08:06", MAISON),
+    position("08:08", MAISON),
+    position("08:09", MAISON),
+    position("08:11", entre(MAISON, ECOLE, 0.5)),
+    position("08:13", ECOLE),
+  ];
+  assert.deepEqual(T.stepsOf(dense, { gapMs: T.gapThresholdMs(0, 120), zones: ZONES }).map(lire), [
+    "trajet 08:00-08:04",
+    "arrêt 08:04-08:09 Maison",
+    "trajet 08:09-08:13",
+  ], "un arrêt de 5 minutes est vu avec des positions toutes les 2 minutes");
+  assert.equal(T.typicalIntervalMinutes(dense, T.gapThresholdMs(0, 120), 120, 0), 2);
+
+  // Positions toutes les 15 minutes : un passage unique à la maison n'invente jamais un arrêt.
+  const espace = [
+    position("08:00", parc),
+    position("08:15", MAISON),
+    position("08:30", ECOLE),
+  ];
+  assert.deepEqual(T.stepsOf(espace, { gapMs: T.gapThresholdMs(0, 900), zones: ZONES }).map(lire), [
+    "trajet 08:00-08:30",
+  ], "aucun arrêt n'est inventé avec une seule position toutes les 15 minutes");
+  assert.equal(T.typicalIntervalMinutes(espace, T.gapThresholdMs(0, 900), 900, 0), 15);
+  // Une seule position dans la journée : repli sur le réglage de fréquence.
+  assert.equal(T.typicalIntervalMinutes([position("08:00", MAISON)], T.gapThresholdMs(0, 900), 900, 0), 15);
+  // Deux appareils entrelacés toutes les 15 min chacun : l'écart habituel reste 15 min, pas 1 min.
+  const deuxAppareils = [
+    position("08:00", MAISON, { dev: 0 }), position("08:01", ECOLE, { dev: 1 }),
+    position("08:15", MAISON, { dev: 0 }), position("08:16", ECOLE, { dev: 1 }),
+  ];
+  assert.equal(T.typicalIntervalMinutes(deuxAppareils, T.gapThresholdMs(0, 900), 900, 0), 15);
 });
 
 test("position isolée, puis plus rien : une position et des trous, jamais un trajet inventé", () => {
   const points = [position("10:02", MAISON, { src: "on_demand", acc: 8 }), position("14:30", ECOLE, { src: "on_demand" }),
     position("14:33", ECOLE, { src: "on_demand" })];
   const etapes = T.stepsOf(points, { gapMs: T.gapThresholdMs(0, null), zones: ZONES });
-  assert.deepEqual(etapes.map(lire), ["position 10:02 Maison", "trou 10:02-14:30", "arrêt 14:30-14:33 École des Tilleuls"]);
+  assert.deepEqual(etapes.map(lire), ["position 10:02 Maison", "trou 10:02-14:30", "position 14:30-14:33 École des Tilleuls"]);
   assert.equal(etapes[0].src, "on_demand");
   assert.equal(etapes[0].acc, 8);
+  assert.equal(etapes[2].kind, "point", "3 minutes sur place n'est pas un arrêt (seuil 5 min)");
+  assert.equal(etapes[2].ms, 3 * 60_000);
   assert.deepEqual(T.stepsOf([], { gapMs: 1 }), [], "aucune position : aucune étape");
+});
+
+test("D10 — seuil d'arrêt appliqué à toutes les branches : 4 min 59 = position, 5 min 00 = arrêt, aucun trajet inventé", () => {
+  const court = T.stepsOf([position("10:00:00", MAISON), position("10:04:59", MAISON)], { gapMs: 20 * 60_000, zones: ZONES });
+  assert.equal(court.length, 1);
+  assert.equal(court[0].kind, "point", "4 min 59 au même endroit n'est pas un arrêt");
+  assert.equal(court[0].ms, 299_000);
+  assert.equal(court[0].zone?.name, "Maison");
+  assert.equal(court.filter((s) => s.kind === "stop").length, 0);
+  assert.equal(court.filter((s) => s.kind === "move").length, 0);
+
+  const pile = T.stepsOf([position("10:00:00", MAISON), position("10:05:00", MAISON)], { gapMs: 20 * 60_000, zones: ZONES });
+  assert.equal(pile.length, 1);
+  assert.equal(pile[0].kind, "stop", "5 min 00 au même endroit est un arrêt");
+  assert.equal(pile[0].ms, 300_000);
+  assert.equal(pile[0].zone?.name, "Maison");
 });
 
 test("positions imprécises : l'enfant qui ne bouge pas ne fait pas de trajets", () => {
@@ -324,4 +390,36 @@ test("positions gardées : fréquence serrée et longue conservation font beauco
   assert.ok(T.positionsKept(90, 900) < T.VOLUME_WARN, "un quart d'heure sur 90 jours : rien à annoncer");
   assert.ok(T.positionsKept(7, 60) < T.VOLUME_WARN);
   assert.equal(T.positionsKept(30, 0), 0, "fréquence illisible : aucun chiffre inventé");
+});
+
+/* ----------------------- P18 — Historique des trajets ----------------------- */
+
+test("P18 — tripsFromTrack extrait les trajets avec zones départ/arrivée, durée et distance, du plus récent au plus ancien", () => {
+  const points = [
+    ...surPlace("07:00", "08:00", MAISON),
+    position("08:05", entre(MAISON, ECOLE, 0.3)),
+    position("08:10", entre(MAISON, ECOLE, 0.7)),
+    ...surPlace("08:15", "12:10", ECOLE),
+    // Trou de 12:10 à 13:30 : aucun trajet inventé.
+    ...surPlace("13:30", "16:30", ECOLE),
+    position("16:35", entre(ECOLE, MAISON, 0.5)),
+    ...surPlace("16:40", "18:00", MAISON),
+  ];
+  const track = { stepSec: 0, truncated: false, devices: ["d-1"], points };
+  const trajets = T.tripsFromTrack(track, { cadenceSec: 300, zones: ZONES });
+  assert.equal(trajets.length, 2, "deux trajets, aucun inventé sur le trou");
+  // Du plus récent au plus ancien : retour (16:30-16:40), puis aller (08:00-08:15).
+  assert.equal(heure(trajets[0].from), "16:30");
+  assert.equal(heure(trajets[0].to), "16:40");
+  assert.equal(trajets[0].ms, 10 * 60_000);
+  assert.equal(trajets[0].fromZone?.name, "École des Tilleuls");
+  assert.equal(trajets[0].toZone?.name, "Maison");
+  assert.ok(trajets[0].distanceM > 600 && trajets[0].distanceM < 700, `distance retour ~640 m (obtenu ${trajets[0].distanceM})`);
+
+  assert.equal(heure(trajets[1].from), "08:00");
+  assert.equal(heure(trajets[1].to), "08:15");
+  assert.equal(trajets[1].fromZone?.name, "Maison");
+  assert.equal(trajets[1].toZone?.name, "École des Tilleuls");
+  assert.equal(trajets[1].day, "2026-12-21");
+  assert.equal(T.pathDistanceM([MAISON, ECOLE]), T.distanceM(MAISON, ECOLE));
 });

@@ -43,7 +43,7 @@ export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnT
           : t("views.security.settings.teenAdvice")}
       </p>
       <div className="row settings-row" style={{ gap: 18, flexWrap: "wrap" }}>
-        <SettingSelect loc={loc} column="mode" label={t("views.security.settings.modeLabel")} value={mode}
+        <SettingSelect loc={loc} column="mode" id="location-mode" label={t("views.security.settings.modeLabel")} value={mode}
           patch={(v) => ({ mode: v as LocationMode })}>
           <option value="off">{t("views.security.settings.modeOff")}</option>
           <option value="on_demand">{t(!suggestPeriodic ? "views.security.settings.modeOnDemandRecommended" : "views.security.settings.modeOnDemand")}</option>
@@ -53,7 +53,7 @@ export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnT
         {mode === "periodic" && (
           // LOT 17 : mêmes choix que les relevés (1 à 60 min, personnalisé jusqu'à 6 h) ;
           // plancher serveur 60 s (0057), avertissement batterie sous 5 min.
-          <div className="stack" style={{ gap: 8 }}>
+          <div className="stack" id="location-frequency" style={{ gap: 8 }}>
             <CadencePicker label={t("views.security.settings.frequencyLabel")}
               minutes={secToMinutes(s?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC)}
               min={secToMinutes(LOCATION_MIN_SEC)} max={secToMinutes(LOCATION_MAX_SEC)}

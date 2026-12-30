@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
-import { dayKey } from "./format";
+import { byApp, type ObservationData } from "./observation";
+import { appLabelOf, dayKey, fmtDuration, shiftDay } from "./format";
 import { errorMessage, labelMap, t } from "../i18n";
 import { PAUSE_RESULT_CODES } from "./commands";
 import { noteSend } from "./sendSignal";
@@ -26,7 +27,10 @@ export interface RulesData {
   childSchedules: ChildSchedule[]; // assignations pour cet enfant
   /** Enfants de la famille à qui chaque planning est appliqué (clé : id du planning). */
   scheduleUses: ReadonlyMap<string, number>;
-  grantsToday: TimeGrant[];        // bonus du jour
+  grantsForDay: TimeGrant[];       // pour le calcul de la limite du relevé
+  grantsToday: TimeGrant[];        // offerts pour le jour civil du parent
+  grantsLoaded: boolean;
+  refreshGrants: () => Promise<string | null>;
   validatedApps: Set<string>;      // nouvelles applications déjà validées (B2)
   commands: Command[];             // dernières commandes (statut)
   // Heure (ms) de la dernière LECTURE réussie des commandes (début de la requête) :
@@ -57,7 +61,8 @@ async function commandsQuery(childId: string) {
   return query("*");
 }
 
-export function useRules(familyId: string | null, childId: string | null): RulesData {
+export function useRules(familyId: string | null, childId: string | null, anchorDay: string | null = dayKey()): RulesData {
+  const today = dayKey();
   const [policy, setPolicy] = useState<AccessPolicy | null>(null);
   const [limits, setLimits] = useState<ScreenTimeLimit[]>([]);
   const [appRules, setAppRules] = useState<AppRule[]>([]);
@@ -70,7 +75,9 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     for (const cs of familySchedules) if (cs.enabled) uses.set(cs.schedule_id, (uses.get(cs.schedule_id) ?? 0) + 1);
     return uses;
   }, [familySchedules]);
-  const [grantsToday, setGrantsToday] = useState<TimeGrant[]>([]);
+  const [grants, setGrants] = useState<TimeGrant[] | null>(null);
+  const [grantsError, setGrantsError] = useState<string | null>(null);
+  const grantsSeq = useRef(0);
   const [validatedApps, setValidatedApps] = useState<Set<string>>(new Set());
   const [commands, setCommands] = useState<Command[]>([]);
   const [commandsFetchedAt, setCommandsFetchedAt] = useState<number | null>(null);
@@ -108,20 +115,31 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     return reading;
   }, [readCommands]);
 
+  // Seuls les bonus attendent le jour du relevé. Les commandes et les autres
+  // réglages doivent rester accessibles même si la liste des appareils tarde.
+  const refreshGrants = useCallback(async () => {
+    const seq = ++grantsSeq.current;
+    if (!familyId || !childId || !anchorDay) return null;
+    const { data, error } = await supabase.from("time_grants").select("*").eq("child_id", childId)
+      .in("grant_date", anchorDay === today ? [today] : [anchorDay, today]);
+    if (seq !== grantsSeq.current || childRef.current !== childId) return null;
+    const message = error ? errorMessage(error) : null;
+    setGrantsError(message);
+    if (!error) setGrants(data as TimeGrant[]);
+    return message;
+  }, [familyId, childId, anchorDay, today]);
+
   const readRules = useCallback(async (): Promise<string | null> => {
     if (!familyId || !childId) { setLoading(false); return null; }
     const first = loadedFor.current !== childId;
     if (first) { setLoading(true); setError(null); }
     const seq = ++rulesSeq.current;
-    const today = dayKey(0);
-
-    const [pol, lim, ar, sch, cs, gr, val] = await Promise.all([
+    const [pol, lim, ar, sch, cs, val] = await Promise.all([
       supabase.from("access_policies").select("*").eq("child_id", childId).maybeSingle(),
       supabase.from("screen_time_limits").select("*").eq("child_id", childId),
       supabase.from("app_rules").select("*").eq("child_id", childId).order("created_at"),
       supabase.from("schedules").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("child_schedules").select("*").eq("family_id", familyId),
-      supabase.from("time_grants").select("*").eq("child_id", childId).eq("grant_date", today),
       supabase.from("requests").select("payload").eq("child_id", childId)
         .eq("kind", "unblock_app").eq("status", "approved").eq("payload->>reason", NEW_APP_REASON)
         .order("created_at", { ascending: false }).limit(500),
@@ -142,7 +160,6 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     if (!lim.error) setLimits(lim.data as ScreenTimeLimit[]);
     if (!ar.error) setAppRules(ar.data as AppRule[]);
     if (!cs.error) setFamilySchedules(cs.data as ChildSchedule[]);
-    if (!gr.error) setGrantsToday(gr.data as TimeGrant[]);
     if (!sch.error && !win?.error) {
       setSchedules(sch.data as Schedule[]);
       setWindows((win?.data ?? []) as ScheduleWindow[]);
@@ -152,7 +169,7 @@ export function useRules(familyId: string | null, childId: string | null): Rules
         .map((v) => v.payload?.package_name).filter((x): x is string => typeof x === "string")));
     }
 
-    const failure = [pol, lim, ar, sch, win, cs, gr, val].find((res) => res?.error)?.error;
+    const failure = [pol, lim, ar, sch, win, cs, val].find((res) => res?.error)?.error;
     const message = failure ? errorMessage(failure) : null;
     // En tête de page au premier chargement seulement. Ensuite, c'est la carte touchée qui
     // le dit (useSettingsWriter) : un message en tête décalerait la page, hors de l'écran.
@@ -162,17 +179,26 @@ export function useRules(familyId: string | null, childId: string | null): Rules
     return message;
   }, [familyId, childId, refreshCommands]);
 
-  const reload = useCallback(() => {
+  const refreshRules = useCallback(() => {
     const reading = readRules();
     latestRules.current = reading;
     return reading;
   }, [readRules]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void refreshRules(); }, [refreshRules]);
+  useEffect(() => { void refreshGrants(); }, [refreshGrants]);
+
+  const reload = useCallback(async () => {
+    const [rulesError, bonusError] = await Promise.all([refreshRules(), refreshGrants()]);
+    return rulesError ?? bonusError;
+  }, [refreshRules, refreshGrants]);
 
   return {
-    policy, limits, appRules, schedules, windows, childSchedules, scheduleUses, grantsToday,
-    validatedApps, commands, commandsFetchedAt, loading, error, reload, refreshCommands,
+    policy, limits, appRules, schedules, windows, childSchedules, scheduleUses,
+    grantsForDay: grants?.filter((g) => g.grant_date === anchorDay) ?? [],
+    grantsToday: grants?.filter((g) => g.grant_date === today) ?? [],
+    grantsLoaded: grants !== null || grantsError !== null, refreshGrants,
+    validatedApps, commands, commandsFetchedAt, loading, error: error ?? grantsError, reload, refreshCommands,
   };
 }
 
@@ -268,42 +294,86 @@ export async function saveQuota(target: RuleScope, minutes: number): Promise<{ e
 }
 
 /* --------------------------- Limites quotidiennes (lecture seule) -------- */
-// LOT 10 — lecture STRICTEMENT nécessaire à l'histogramme de la Vue d'ensemble
-// (ligne de limite) : mêmes tables/RLS que useRules, deux colonnes seulement.
-// Renvoie la limite DE BASE d'un jour (limite du jour de semaine, sinon défaut
-// global), en minutes, ou null s'il n'y a aucune limite. Les bonus ne sont pas
-// inclus (ils ne sont connus que pour aujourd'hui).
-export function useDailyLimits(childId: string | null): { limitFor: (day: string) => number | null; ready: boolean } {
-  const [global, setGlobal] = useState<number | null>(null);
-  const [perDay, setPerDay] = useState<Map<number, number>>(new Map());
-  const [ready, setReady] = useState(false);
+type DailyRules = Pick<RulesData, "policy" | "limits" | "appRules" | "grantsForDay">;
 
+/** La jauge et les sept colonnes utilisent les bonus de leur propre jour. */
+export function useDailyLimits(childId: string, day: string) {
+  const [rules, setRules] = useState<(Omit<DailyRules, "grantsForDay"> & { grants: TimeGrant[]; day: string }) | null>(null);
   useEffect(() => {
     let active = true;
-    setReady(false); setGlobal(null); setPerDay(new Map());
-    if (!childId) return;
+    setRules(null);
     void (async () => {
-      const [pol, lim] = await Promise.all([
-        supabase.from("access_policies").select("daily_limit_minutes").eq("child_id", childId).maybeSingle(),
+      const [pol, lim, apps, grants] = await Promise.all([
+        supabase.from("access_policies").select("daily_limit_minutes,shared_limit").eq("child_id", childId).maybeSingle(),
         supabase.from("screen_time_limits").select("day_of_week,limit_minutes").eq("child_id", childId),
+        supabase.from("app_rules").select("target_type,target_value,action").eq("child_id", childId),
+        supabase.from("time_grants").select("grant_date,scope_package,bonus_minutes").eq("child_id", childId)
+          .gte("grant_date", shiftDay(day, -6)).lte("grant_date", day),
       ]);
-      if (!active) return;   // sélection changée → on jette ce résultat
-      if (!pol.error) setGlobal((pol.data as { daily_limit_minutes: number | null } | null)?.daily_limit_minutes ?? null);
-      if (!lim.error) {
-        setPerDay(new Map((lim.data as { day_of_week: number; limit_minutes: number }[])
-          .map((l) => [l.day_of_week, l.limit_minutes])));
-      }
-      setReady(true);
+      if (!active || pol.error || lim.error || apps.error || grants.error) return;
+      setRules({ policy: pol.data as AccessPolicy | null, limits: lim.data as ScreenTimeLimit[],
+        appRules: apps.data as AppRule[], grants: grants.data as TimeGrant[], day });
     })();
     return () => { active = false; };
-  }, [childId]);
+  }, [childId, day]);
+  return (date: string): DailyRules | null => rules?.day === day
+    ? { ...rules, grantsForDay: rules.grants.filter((g) => g.grant_date === date) } : null;
+}
 
-  const limitFor = useCallback((day: string) => {
-    const dow = new Date(day + "T00:00:00").getDay();
-    return perDay.get(dow) ?? global;
-  }, [perDay, global]);
+/** Même approximation des exemptions fixes que le téléphone, sans ses composants résolus dynamiquement. */
+export function dailyUsage(obs: ObservationData, rules: DailyRules) {
+  const separate = rules.policy?.shared_limit === false;
+  const groups = new Map<string, ObservationData["usage"]>();
+  for (const row of obs.usage) {
+    if (row.day !== obs.anchorDay) continue;
+    const key = separate ? row.device_id : "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(row);
+  }
+  const scores = Array.from(groups, ([id, rows]) => ({ id, ...scoreUsage(obs, rules, rows) }));
+  const best = scores.sort((a, b) => b.counted - a.counted)[0];
+  const device = separate && best ? obs.devices.find((d) => d.id === best.id) : null;
+  const deviceNote = separate ? t("views.rules.timeLimits.mostUsed", {
+    device: device?.label || device?.model || t("common.none"),
+  }) : null;
+  return { ...(best ?? scoreUsage(obs, rules, [])), deviceNote, day: obs.anchorDay };
+}
 
-  return { limitFor, ready };
+/** Même cumul par application pour les bonus du relevé et ceux déjà offerts ce matin. */
+export function grantTargets(grants: TimeGrant[], inventory: ObservationData["inventory"], apps: ReturnType<typeof byApp> = []) {
+  const bonuses = new Map<string, number>();
+  for (const { scope_package: pkg, bonus_minutes: minutes } of grants) {
+    if (pkg && minutes > 0) bonuses.set(pkg, (bonuses.get(pkg) ?? 0) + minutes);
+  }
+  const targeted = Array.from(bonuses, ([pkg, minutes]) => {
+    const name = inventory.find((a) => a.package_name === pkg)?.app_label
+      ?? apps.find((a) => a.packageName === pkg)?.label ?? null;
+    return { pkg, text: t("views.rules.timeLimits.targetBonus", { minutes, app: appLabelOf(name, pkg) }) };
+  });
+  return { bonuses, targeted };
+}
+
+function scoreUsage(obs: ObservationData, rules: DailyRules, rows: ObservationData["usage"]) {
+  const apps = byApp(rows, obs.anchorDay, obs.anchorDay);
+  const limit = effectiveDailyLimit(rules.policy, rules.limits, rules.grantsForDay, new Date(obs.anchorDay + "T12:00:00"));
+  const { bonuses, targeted } = grantTargets(rules.grantsForDay, obs.inventory, apps);
+
+  // Comme quotasFor, chaque application compare le temps TOTAL à son propre plafond.
+  // L'ordre réel est inconnu. Même en utilisant d'abord les applications les moins
+  // bonifiées, un dépassement de leur plafond cumulé est impossible à éviter.
+  const bonus = (pkg: string) => bonuses.get(pkg) ?? 0;
+  let counted = 0, exempt = 0, exceeded = false;
+  for (const a of apps.sort((a, b) => bonus(a.packageName) - bonus(b.packageName))) {
+    if (isNotCountedToday(a.packageName, a.category ?? null, rules.appRules)) {
+      exempt += a.ms;
+      continue;
+    }
+    counted += a.ms;
+    if (limit != null && counted > (limit + bonus(a.packageName)) * 60_000) exceeded = true;
+  }
+  const used = fmtDuration(counted);
+  const label = limit == null ? used : t("views.rules.timeLimits.usageOfLimit", { used, limit: fmtDuration(limit * 60_000) });
+  return { counted, exempt, limit, label, exceeded, targeted };
 }
 
 /* --------------------------- Jours de la semaine ------------------------- */
@@ -412,8 +482,8 @@ export function presetDays(p: Pick<AgePreset, "dailyMinutes" | "weekendMinutes">
 export function effectiveDailyLimit(
   policy: AccessPolicy | null,
   limits: ScreenTimeLimit[],
-  grantsToday: TimeGrant[],
-  date = new Date(),
+  grantsForDay: TimeGrant[],
+  date: Date,
 ): number | null {
   const dow = date.getDay();
   const perDay = limits.find((l) => l.day_of_week === dow);
@@ -421,10 +491,12 @@ export function effectiveDailyLimit(
     ? perDay.limit_minutes
     : (policy?.daily_limit_minutes ?? null);
   if (base == null) return null;
-  const bonus = grantsToday
-    .filter((g) => g.scope_package == null)
+  return base + globalBonus(grantsForDay);
+}
+
+export function globalBonus(grants: TimeGrant[]) {
+  return grants.filter((g) => g.scope_package == null)
     .reduce((s, g) => s + g.bonus_minutes, 0);
-  return base + bonus;
 }
 
 /* --------------------------- Ce qui compte dans la limite du jour -------- */
@@ -482,13 +554,6 @@ export const NEW_APP_REASON = "new_app";
 
 export function isNewAppRequest(req: Pick<AccessRequest, "kind" | "payload">): boolean {
   return req.kind === "unblock_app" && req.payload?.reason === NEW_APP_REASON;
-}
-
-/** Retire les bonus de temps globaux accordés aujourd'hui (ex. accordés par erreur). */
-export async function revokeTodayBonus(grantIds: readonly string[]): Promise<{ error: string | null }> {
-  if (grantIds.length === 0) return { error: null };
-  const { error } = await supabase.from("time_grants").delete().in("id", [...grantIds]);
-  return { error: error ? errorMessage(error) : null };
 }
 
 /** Le parent valide lui-même une nouvelle application (trace visible de l'enfant). */

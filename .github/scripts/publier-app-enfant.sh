@@ -36,6 +36,8 @@ outil() { # $1 = aapt2 | apksigner : version la plus récente des build-tools
   echo "$chemin"
 }
 
+paquet_du_badging() { sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$1"; }
+
 manifeste() { # $1 = apk, $2 = adresse de base, $3 = commit (facultatif)
   local apk="$1" base="${2%/}" commit="${3:-}"
   [ -f "$apk" ] || { echo "APK introuvable : $apk" >&2; exit 2; }
@@ -71,7 +73,7 @@ publier() { # $1 = apk, $2 = dépôt, $3 = commit
   dir="$(mktemp -d)"
   manifest="$dir/latest.json"
   badging="$("$(outil aapt2)" dump badging "$source" | head -1)"
-  pkg="$(sed -n "s/.*name='\([^']*\)'.*/\1/p" <<<"$badging")"
+  pkg="$(paquet_du_badging "$badging")"
   code="$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badging")"
   [ -n "$code" ] || { echo "versionCode illisible dans $source" >&2; exit 2; }
   if [ "$pkg" != "$EXPECTED_PACKAGE" ]; then

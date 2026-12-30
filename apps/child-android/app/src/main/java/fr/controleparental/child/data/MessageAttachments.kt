@@ -3,6 +3,7 @@ package fr.controleparental.child.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -75,6 +76,7 @@ object MessageAttachments {
         VIDEO_TOO_LONG,
         AUDIO_TOO_LONG,
         DURATION_UNKNOWN,
+        AUDIO_UNREADABLE,
     }
 
     private val FORBIDDEN_EXTENSIONS = setOf(
@@ -238,7 +240,7 @@ object MessageAttachments {
         context: Context,
         uri: Uri,
         existing: List<PendingFile>,
-        fallbackKind: Kind? = null,
+        expectedKind: Kind? = null,
     ): Pair<PendingFile?, ValidationError?> {
         val resolver = context.contentResolver
         var displayName = "fichier"
@@ -253,11 +255,11 @@ object MessageAttachments {
                 }
             }
         }
-        val detectedMime = resolver.getType(uri)
-        val classified = classify(detectedMime, displayName)
-            ?: if (fallbackKind == Kind.AUDIO) Kind.AUDIO to (detectedMime ?: "audio/mp4")
-            else return null to ValidationError.TYPE_FORBIDDEN
+        val unknown = if (expectedKind == Kind.AUDIO) ValidationError.AUDIO_UNREADABLE else ValidationError.TYPE_FORBIDDEN
+        val detectedMime = try { resolver.getType(uri) } catch (_: Exception) { return null to unknown }
+        val classified = classify(detectedMime, displayName) ?: return null to unknown
         val (kind, mime) = classified
+        if (expectedKind != null && kind != expectedKind) return null to ValidationError.TYPE_FORBIDDEN
 
         if (kind == Kind.IMAGE) {
             val jpeg = compressImageFromUri(context, uri) ?: return null to ValidationError.TYPE_FORBIDDEN
@@ -269,18 +271,24 @@ object MessageAttachments {
 
         val maxBytes = maxBytesFor(kind)
         if (size > maxBytes) return null to ValidationError.TOO_LARGE
-        val rawBytes = if (size <= 0L) {
-            val stream = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return null to ValidationError.TOO_LARGE
-            val bounded = runCatching { stream.use { readStreamBounded(it, maxBytes) } }.getOrNull()
-                ?: return null to ValidationError.TOO_LARGE
-            bounded
+        // Le droit temporaire du dictaphone peut manquer ou expirer avant l'envoi.
+        // Durée, écoute et envoi portent sur les mêmes octets, même si la taille est connue.
+        val rawBytes = if (size <= 0L || kind == Kind.AUDIO) {
+            val unreadable = if (kind == Kind.AUDIO) ValidationError.AUDIO_UNREADABLE else ValidationError.TOO_LARGE
+            try {
+                val stream = resolver.openInputStream(uri) ?: return null to unreadable
+                val bytes = stream.use { readStreamBounded(it, maxBytes) } ?: return null to ValidationError.TOO_LARGE
+                if (bytes.isEmpty()) return null to unreadable
+                bytes
+            } catch (_: Exception) { return null to unreadable }
         } else null
-        val finalSize = if (size > 0L) size else rawBytes?.size?.toLong() ?: -1L
+        val finalSize = rawBytes?.size?.toLong() ?: size
         val durationSec = if (kind == Kind.VIDEO || kind == Kind.AUDIO) {
             runCatching {
                 val mmr = MediaMetadataRetriever()
                 try {
-                    mmr.setDataSource(context, uri)
+                    if (kind == Kind.AUDIO) mmr.setDataSource(AudioSource(requireNotNull(rawBytes)))
+                    else mmr.setDataSource(context, uri)
                     mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { ((it + 999) / 1000).toInt() }
                 } finally {
                     mmr.release()
@@ -288,6 +296,7 @@ object MessageAttachments {
             }.getOrNull()
         } else null
 
+        if (kind == Kind.AUDIO && (durationSec == null || durationSec <= 0)) return null to ValidationError.AUDIO_UNREADABLE
         val err = validateAddition(existing, kind, finalSize, durationSec)
         if (err != null) return null to err
         return PendingFile(
@@ -299,6 +308,19 @@ object MessageAttachments {
             uri = uri,
             bytes = rawBytes,
         ) to null
+    }
+
+    class AudioSource(private val bytes: ByteArray) : MediaDataSource() {
+        override fun getSize() = bytes.size.toLong()
+        override fun close() = Unit
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (size == 0) return 0
+            if (position < 0 || position >= bytes.size) return -1
+            val start = position.toInt()
+            val count = minOf(size, bytes.size - start)
+            bytes.copyInto(buffer, offset, start, start + count)
+            return count
+        }
     }
 
     /** Fichier temporaire dans cache/msg-capture/ pour TakePicture (FileProvider, sans CAMERA). */

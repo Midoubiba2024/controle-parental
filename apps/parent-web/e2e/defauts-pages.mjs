@@ -360,17 +360,17 @@ cas("Filtrage : un réglage enregistré est signalé à la mise à jour automati
   await jusquA(async () => (await enregistre()).length === 1, "événement après « Conservation »");
   await page.getByLabel("YouTube en mode restreint").selectOption("moderate");
   await jusquA(async () => (await enregistre()).length === 2, "événement après « YouTube »");
-  await page.getByLabel("Action (bloquer ou autoriser)").selectOption("allow");
-  await page.getByLabel("Domaine", { exact: true }).fill("exemple.fr");
-  await page.getByRole("button", { name: "Ajouter" }).click();
-  await jusquA(async () => (await enregistre()).length >= 4, "événements après l'ajout d'un site");
+  const listeBlanche = page.getByTestId("site-list-allow");
+  await listeBlanche.getByRole("textbox").fill("exemple.fr");
+  await listeBlanche.getByRole("button", { name: "Autoriser" }).click();
+  await jusquA(async () => (await enregistre()).length >= 3, "événements après l'ajout d'un site");
   // L'adresse du site est signalée une fois VIDE : sinon son brouillon reviendrait après un rechargement.
-  egal(await enregistre(), ["INPUT « 45 »", "SELECT « moderate »", "INPUT «  »", "SELECT « allow »"], "champs signalés et leur valeur");
+  egal(await enregistre(), ["INPUT « 45 »", "SELECT « moderate »", "INPUT «  »"], "champs signalés et leur valeur");
   s.refuser("POST filter_policy", { ...REFUS, fois: 1 });
   await conservation(page).fill("50");
   await conservation(page).press("Tab");
   await page.getByText(TEXTE_REFUS).waitFor();
-  egal((await enregistre()).length, 4, "aucun événement après un échec");
+  egal((await enregistre()).length, 3, "aucun événement après un échec");
 });
 
 cas("Filtrage : réglage refusé → retour à la valeur du serveur, message à côté, gardé malgré une relecture", "filter", null, async ({ s, page }) => {
@@ -455,10 +455,16 @@ async function deuxPages(page) {
   await jusquA(async () => (await lignesChargees(page)) === 1_000, "deuxième page du journal");
 }
 
+const toutAfficherJournal = async (page) => {
+  const grp = page.getByRole("group", { name: "Période du journal des sites" });
+  if (await grp.count()) await grp.getByRole("button", { name: "Tout", exact: true }).click();
+};
+
 // Demande du parent du 25/12/2026 : « ven. 25 » ne disait ni le mois ni l'année.
 cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", grandJournal, async ({ page }) => {
+  await toutAfficherJournal(page);
   const MOIS = "(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)";
-  const jours = (await page.locator("section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
+  const jours = (await page.locator("#filter-journal section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
   verifier(jours.length > 1, "plusieurs jours affichés");
   for (const x of jours) verifier(new RegExp(`^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche) \\d{1,2} ${MOIS} \\d{4} \\(`).test(x), `jour en entier (${x})`);
   const fois = (await page.locator('section table.tbl td[data-label^="Dernière fois"]').allInnerTexts()).map(propre);
@@ -470,6 +476,7 @@ cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", gran
 
 cas("Filtrage : après un effacement, le journal garde autant de lignes, sans se vider ni bouger", "filter", grandJournal, async ({ s, page }) => {
   await deuxPages(page);
+  await toutAfficherJournal(page);
   const outils = barre(page, "web");
   await ouvrirSelection(outils);
   await page.locator("input.row-check").nth(2).check();
@@ -642,13 +649,13 @@ cas("Demandes : pendant l'envoi d'une décision, l'autre demande reste utilisabl
   egal(s.tables.time_grants.length, 1, "un seul bonus pour deux appuis");
 });
 
-const bonus = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Octroyer un bonus" }) });
+const bonus = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Offrir un bonus" }) });
 
 cas("Demandes : « Offrir » dit que le bonus est donné, un second appui pendant l'envoi est ignoré", "requests", null, async ({ s, page }) => {
   const enregistre = await ecouterEnregistre(page);
   const envoi = s.retenir("POST time_grants", { moment: "avant", fois: 1 });
   const offrir = bonus(page).getByRole("button", { name: "Offrir" });
-  await bonus(page).getByLabel("min", { exact: true }).fill("20");
+  await bonus(page).getByLabel("Durée", { exact: true }).fill("20");
   await offrir.click();
   await envoi.attendre();
   await enCours(offrir, "« Offrir »");
@@ -676,6 +683,10 @@ cas("Demandes : bonus enregistré mais réponse perdue → « Offrir » de nouve
 const message = (i, over = {}) => ({ id: `m-${String(i).padStart(4, "0")}`, family_id: FAM, child_id: CHILD, sender: i % 2 ? "child" : "parent",
   body: `Message fictif n° ${i}`, read_at: il(MIN), created_at: il((400 - i) * 10 * MIN), ...over });
 const messages = (n) => (t) => { t.messages = Array.from({ length: n }, (_, i) => message(i)); };
+/** Messages datés du jour : visibles dès l'ouverture sous le filtre « Aujourd'hui ». */
+const messagesDuJour = (n) => (t) => {
+  t.messages = Array.from({ length: n }, (_, i) => message(i, { created_at: il((n - i) * 10) }));
+};
 const fil = (page) => page.locator(".thread");
 /** Le message est affiché DANS le cadre du fil (pas au-dessus ni au-dessous). */
 const dansLeFil = (page, texte) => fil(page).evaluate((f, texte) => {
@@ -686,10 +697,22 @@ const dansLeFil = (page, texte) => fil(page).evaluate((f, texte) => {
 }, texte);
 const PETIT = { width: 390, height: 560 };
 
-cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à une relecture", "messages", messages(60), async ({ s, page }) => {
+const toutAfficherMessages = async (page) => {
+  const bouton = page.locator(".conversation .screen-periods button", { hasText: /^Tout$/ });
+  if (await bouton.count()) {
+    await bouton.click();
+    // Le clic a fait défiler la fenêtre pour amener le bouton à l'écran : on neutralise
+    // ce déplacement du geste de l'essai avant de mesurer le comportement de l'application.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  }
+};
+
+cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à une relecture", "messages", messagesDuJour(60), async ({ s, page }) => {
   await fil(page).locator(".bubble").nth(59).waitFor();
   await repos(page);
-  egal(await defilement(page), 0, "défilement de la fenêtre à l'ouverture");
+  const aLOuverture = await defilement(page);
+  egal(aLOuverture, 0, "défilement de la fenêtre à l'ouverture");
+  await toutAfficherMessages(page);
   verifier(await dansLeFil(page, "Message fictif n° 59"), "le dernier message n'est pas visible dans le fil");
   s.diffuser("INSERT", "messages", message(60, { body: "Je suis rentrée", created_at: il(0) }));
   await jusquA(() => dansLeFil(page, "Je suis rentrée"), "nouveau message amené dans le fil");
@@ -697,15 +720,17 @@ cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à 
 }, { taille: PETIT, avant: (s) => { s.tempsReel = true; } });
 
 cas("Messages : un accusé de lecture ne ramène pas au bas du fil", "messages", messages(60), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   await fil(page).locator(".bubble").nth(59).waitFor();
   await repos(page);
-  await fil(page).evaluate((f) => { f.scrollTop = 200; });
+  await fil(page).evaluate((f) => { f.scrollTop = 200; f.dispatchEvent(new Event("scroll")); });
   s.diffuser("UPDATE", "messages", message(58, { read_at: il(0) }));
   await pause(400);
   egal([await fil(page).evaluate((f) => f.scrollTop), await defilement(page)], [200, 0], "défilements du fil et de la fenêtre");
 }, { taille: PETIT, avant: (s) => { s.tempsReel = true; } });
 
 cas("Messages : au-delà de 300, les plus récents sont affichés et le message envoyé reste visible", "messages", messages(320), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   await jusquA(() => dansLeFil(page, "Message fictif n° 319"), "dernier message affiché");
   egal(await fil(page).locator(".bubble").count(), 300, "messages affichés");
   egal(await fil(page).locator(".bubble").first().innerText(), "Message fictif n° 20", "premier message affiché");
@@ -731,7 +756,7 @@ cas("Messages : un message envoyé est signalé une fois le champ vidé, pas un 
   await jusquA(async () => (await champ.inputValue()) === "", "champ vidé après l'envoi");
   // Vide au moment du signal : son brouillon, gardé 2 h, ne reviendra pas après un rechargement.
   await jusquA(async () => (await enregistre()).length > 0, "message envoyé signalé", 2_000);
-  egal(await enregistre(), ["INPUT «  »"], "champ signalé et sa valeur");
+  egal(await enregistre(), ["TEXTAREA «  »"], "champ signalé et sa valeur");
   const envoi = s.retenir("POST messages", { moment: "avant", fois: 1 });
   await champ.fill("Pense à ton sac");
   await champ.press("Enter");
@@ -876,6 +901,7 @@ cas("Localisation : effacer les entrées et sorties garde la barre et son messag
 });
 
 cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", "messages", messages(30), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   const outils = barre(page, "messages");
   await ouvrirSelection(outils);
   await fil(page).locator("input.row-check").nth(28).check();
@@ -890,6 +916,7 @@ cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", 
 });
 
 cas("Effacement : la barre juste sous le bandeau ne bouge pas quand le message de réussite s'affiche en haut", "messages", messages(30), async ({ page }) => {
+  await toutAfficherMessages(page);
   const outils = barre(page, "messages");
   await ouvrirSelection(outils);
   await fil(page).locator("input.row-check").nth(28).check();
@@ -943,6 +970,7 @@ for (const [vue, sorte, texte, preparer] of [
   ["wellbeing", "wellbeing", "3 éléments effacés.", signaux],
 ]) {
   cas(`Effacement (${sorte}) : la barre garde son message et sa place quand la liste est vidée`, vue, preparer, async ({ page }) => {
+    if (sorte === "web") await toutAfficherJournal(page);
     const outils = barre(page, sorte);
     await amener(page, outils, 250);
     const avant = await toutEffacer(outils);
@@ -1685,6 +1713,7 @@ const debordements = (page) => page.evaluate(() => {
   const dehors = [];
   for (const el of document.querySelectorAll("main .card, main .card *, main .banner")) {
     if (el.closest(".tbl-wrap, .map-frame, .visually-hidden, svg")) continue;
+    if (el.parentElement?.closest(".period-picker-scroll")) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     if (r.right > large + 1 || r.left < -1) dehors.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} (${Math.round(r.left)} → ${Math.round(r.right)}) « ${(el.textContent ?? "").trim().slice(0, 40)} »`);

@@ -6,14 +6,15 @@
    ============================================================================= */
 
 export type HelpKey =
+  | "chat_record" | "chat_finish" | "chat_restart" | "chat_discard"
   | "nav_overview" | "nav_alerts" | "nav_screen" | "nav_apps" | "nav_calls"
   | "nav_rules" | "nav_filter" | "nav_location" | "nav_security" | "nav_wellbeing"
   | "nav_requests" | "nav_messages" | "nav_family" | "nav_privacy" | "nav_settings"
   | "refresh" | "theme" | "bell" | "help" | "signout" | "menu"
   | "lock_now" | "block_phone" | "unblock_phone" | "pause" | "resume" | "ring" | "ring_stop"
   | "family_pause" | "family_resume"
-  | "locate" | "period" | "send_message" | "message_mode" | "emoji"
-  | "save" | "validate_app" | "add_schedule" | "approve" | "deny" | "bonus"
+  | "step_back" | "locate" | "period" | "send_message" | "message_mode" | "emoji"
+  | "save" | "command_filter" | "rule_guide" | "rule_filter" | "validate_app" | "add_schedule" | "approve" | "deny" | "bonus"
   | "mark_read" | "mark_all_read" | "select_mode" | "delete" | "clear_all"
   | "export" | "open_page" | "show_more" | "retry" | "cancel" | "close" | "generic";
 

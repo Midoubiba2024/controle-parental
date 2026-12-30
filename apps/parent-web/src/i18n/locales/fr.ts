@@ -50,6 +50,7 @@ const fr = {
   },
 
   dashboard: {
+    back: "Retour",
     brand: "Supervision",
     brandSub: "Application parent",
     // Bouton qui ferme le message affiché en haut de la console.
@@ -780,12 +781,35 @@ const fr = {
       },
       history: {
         title: "Dernières commandes",
+        filter: "Type de commande",
+        all: "Toutes",
         empty: "Aucune commande envoyée récemment.",
         resume: { one: "La dernière commande envoyée au téléphone", other: "Les {count} dernières commandes envoyées au téléphone" },
       },
       // Pastille d'une partie (même repliée) où un refus ou une saisie non enregistrée attend
       toCheck: "À vérifier",
+      bonusTitle: "Offrir un bonus",
+      bonusSummary: "Minutes en plus pour aujourd’hui",
       resumeRules: { zero: "Aucune règle", one: "{count} règle", other: "{count} règles" },
+      explain: {
+        title: "Comprendre les choix",
+        effect: "Effet sur le téléphone",
+        exceptions: "Les urgences et les fonctions protégées du système restent accessibles. Un lanceur tiers choisi comme accueil reste soumis au blocage et à la validation, mais échappe aux pauses, aux horaires et aux limites.",
+        package: {
+          free: "Sans règle propre, l’application suit sa catégorie, la limite du jour, les pauses et les horaires.",
+          allow: "Valide l’application. Elle échappe aux restrictions de sa catégorie, au mode École et aux plages autorisées. La limite du jour, les pauses, le coucher et les horaires interdits restent actifs, sauf si sa catégorie est toujours autorisée.",
+          always_allow: "Valide l’application et la laisse accessible malgré les pauses, horaires, limites et règles de catégorie. Son temps est hors limite. À réserver à l’indispensable.",
+          limit: "Valide l’application et fixe sa durée par jour. Les restrictions de catégorie, la limite du jour, les pauses et les horaires restent actifs.",
+          block: "Application bloquée, sauf accord pour la journée depuis Demandes.",
+        },
+        category: {
+          free: "Aucune restriction de catégorie. Les règles des applications, la limite du jour, les pauses et les horaires restent actifs.",
+          limit: "Durée par jour partagée par les applications de la catégorie, sauf celles autorisées ou toujours autorisées.",
+          always_allow: "Accès hors limite, même pendant les pauses et horaires interdits, sauf pour les applications bloquées, limitées ou en attente de validation. À réserver à l’indispensable.",
+          block: "Catégorie bloquée, sauf pour les applications autorisées, toujours autorisées ou débloquées pour la journée.",
+          allow: "Cette option est réservée aux applications.",
+        },
+      },
       ruleAction: {
         free: "Libre",
         limit: "Limiter",
@@ -799,16 +823,20 @@ const fr = {
         today: "Aujourd’hui",
         // {used} = durée déjà formatée (ex. « 1 h 05 »), {limit} = minutes.
         // {used} et {limit} = durées formatées (« 2 h 05 / 2 h 30 »).
+        mostUsed: "Appareil le plus avancé dans sa limite : {device}",
+        alreadyToday: "Déjà offert aujourd’hui :",
+        globalBonus: "+ {minutes} min sur toutes les limites",
+        targetBonus: "+ {minutes} min pour {app}",
         usageOfLimit: "{used} / {limit}",
+        bonus: "+{minutes} min de bonus",
+        bonusDetail: "Limite de base : {base} + {minutes} min de bonus",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
         bonusTodayDetail: "Limite de base : {base} + {minutes} min de bonus accordé aujourd’hui",
-        revokeBonus: "Retirer le bonus",
-        revokeBonusAria: "Retirer les {minutes} minutes de bonus accordées aujourd’hui",
         presetsTitle: "Préréglages par âge",
         presetsHint: "Repères d’aide à la décision — ajustables ci-dessous à tout moment. Un repère règle la limite de chaque jour (semaine et week-end) et celles des catégories conseillées.",
         // {usage} = « 45 min / 1 h 30 », ou la durée seule.
-        resume: "Aujourd’hui : {usage}",
-        resumeNone: "Aujourd’hui : {usage} · aucune limite",
+        resume: "{date} : {usage}",
+        resumeNone: "{date} : {usage} · aucune limite",
         choiceTitle: "Limite de temps : l’une ou l’autre",
         choiceHint: "Une seule des deux s’applique : celle que vous enregistrez en dernier. L’autre reste en réserve, prête à être remise.",
         choiceBoth: "En ce moment les deux jouent : chaque jour montre la limite qui s’y applique. Touchez « Enregistrer » sous celle que vous voulez garder seule.",
@@ -1058,11 +1086,16 @@ const fr = {
       appRules: {
         title: "Règles par application",
         searchPlaceholder: "Rechercher une application…",
-        newApps: "Nouvelles apps",
+        filter: "Type d’autorisation",
+        noMatch: "Aucune application ne correspond à ces filtres.",
+        filters: {
+          all: "Toutes ({count})", free: "Libres ({count})", allow: "Autorisées ({count})",
+          always_allow: "Toujours autorisées ({count})", limit: "Limitées ({count})", block: "Bloquées ({count})",
+          new: "Nouvelles ({count})",
+        },
         resumeNew: { one: "{count} nouvelle application", other: "{count} nouvelles applications" },
         noNew: "Aucune nouvelle application depuis 3 jours.",
         showAll: "Voir toutes les applications",
-        newAppsWithCount: "Nouvelles apps <b>({count})</b>",
         emptyTitle: "Aucune application",
         emptyHint: "L’inventaire remonte depuis l’appareil enfant une fois la supervision active.",
         // {category} = catégorie de l'app, {duration} = durée d'utilisation formatée.
@@ -1125,7 +1158,15 @@ const fr = {
       historyTitle: "Historique",
       // Ligne d'historique : <b>…</b> = prénom ; {kind} = type ; {detail} = résumé.
       historyLine: "<b>{child}</b>\u00A0· {kind}\u00A0· {detail}",
-      emptyHistory: "Aucune décision pour l’instant.",
+      emptyHistory: "Aucune décision sur cette période.",
+      sourceMissing: "La demande de cette alerte n’est plus disponible.",
+      recentPlusSource: "L’historique inclut les 100 dernières demandes et celle de l’alerte.",
+      recentOnly: "L’historique porte sur les 100 dernières demandes.",
+      summary: "Aujourd’hui en famille",
+      grantsError: "Impossible de charger les bonus du jour.",
+      global: "Bonus sur toutes les limites · {minutes} min",
+      targeted: "{name} · {app} · + {minutes} min",
+      unblocked: "Déblocages · applications ({apps}) · sites ({sites})",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
       status: {
         pending: "En attente",
@@ -1149,7 +1190,17 @@ const fr = {
 
       grantBonus: {
         childLabel: "Enfant qui reçoit le bonus",
-        title: "Octroyer un bonus",
+        title: "Offrir un bonus",
+        for: "Pour",
+        duration: "Durée",
+        all: "Tout",
+        apps: "Des applications",
+        category: "Une catégorie",
+        choose: "Choisir une catégorie",
+        appsHint: "Chaque application cochée reçoit ces minutes en plus sur ses limites. Le temps affiché est celui d’aujourd’hui.",
+        categoryHint: "Chaque application actuellement installée de cette catégorie reçoit ces minutes. Les installations futures ne sont pas incluses.",
+        review: "+ {minutes} min pour {recipients} aujourd’hui",
+        reviewAll: "+ {minutes} min sur toutes les limites aujourd’hui",
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
@@ -1286,7 +1337,20 @@ const fr = {
       // Listes blanche / noire
       lists: {
         title: "Listes de sites",
+        introShort: "Ajoutez un site dans la liste blanche pour l’autoriser, ou dans la liste noire pour le bloquer en toutes circonstances.",
+        helpToggle: "Comment fonctionnent ces listes ?",
         intro: "Une règle s’applique au site <b>entier</b> : « exemple.com » couvre aussi www.exemple.com et m.exemple.com (inutile de saisir « www. »). « Autoriser » passe avant un blocage de catégorie. « Bloquer » passe avant « Autoriser » et avant les services du téléphone : seules quelques adresses indispensables (connexion à Internet, heure, supervision) passent quoi qu’il arrive.",
+        allowCardTitle: "Liste blanche — sites autorisés",
+        blockCardTitle: "Liste noire — sites interdits",
+        allowEffect: "Ces sites restent autorisés même si leur catégorie est bloquée ou si « Liste blanche stricte » est activée.",
+        blockEffect: "Ces sites sont bloqués avant la liste blanche et les services du téléphone, sauf les quelques adresses toujours autorisées par le téléphone (connexion, heure, supervision).",
+        addAllowButton: "Autoriser",
+        addBlockButton: "Bloquer",
+        searchPlaceholder: "Rechercher un site dans cette liste…",
+        searchLabel: "Rechercher dans {list}",
+        searchEmpty: "Aucun site ne correspond à votre recherche.",
+        expandAll: "Tout afficher",
+        collapseList: "Réduire la liste",
         wwwStripped: "« www. » retiré : la règle couvre tout le site {domain}.",
         // Confirmation avant de bloquer un domaine qui touche des adresses protégées.
         // {domain} = domaine saisi, {list} = adresses protégées concernées
@@ -1314,6 +1378,7 @@ const fr = {
         actionLabel: "Action (bloquer ou autoriser)",
         // Bouton icône (accessible) de retrait d'un domaine.
         remove: "Retirer {domain}",
+        ruleChangedError: "Cette règle a changé entre-temps : les listes ont été mises à jour, rien d’autre n’a été retiré.",
       },
 
       // Conflit : « Autoriser » un site qu'une règle « Bloquer » couvre encore sous une
@@ -1331,6 +1396,18 @@ const fr = {
           one: "Dans votre liste blanche, mais encore bloqué par la règle {rules} de la liste noire.",
           other: "Dans votre liste blanche, mais encore bloqué par les règles {rules} de la liste noire.",
         },
+        allowConflictNote: {
+          one: "L’autorisation de liste blanche {rules} sera aussi retirée pour éviter toute contradiction.",
+          other: "Les autorisations de liste blanche {rules} seront aussi retirées pour éviter toute contradiction.",
+        },
+        blockAllowQuestion: {
+          one: "Retirer l’autorisation {rules} et bloquer {site} ?",
+          other: "Retirer les autorisations {rules} et bloquer {site} ?",
+        },
+        blockAllowConfirm: {
+          one: "Retirer l’autorisation et bloquer",
+          other: "Retirer les autorisations et bloquer",
+        },
       },
 
       // Journal des domaines (métadonnées)
@@ -1345,6 +1422,9 @@ const fr = {
         emptyTitle: "Aucun événement",
         emptyHint: "Les sites bloqués (et autorisés, si activé) remonteront ici.",
         viewsLabel: "Vue du journal",
+        periodLabel: "Période du journal des sites",
+        emptyPeriod: "Aucun site relevé sur cette période.",
+        showAllPeriod: "Afficher toute la période chargée",
         view: { sites: "Sites", search: "Moteurs de recherche", socialVideo: "Réseaux sociaux et vidéo" },
         searchLabel: "Rechercher un site",
         searchPlaceholder: "Rechercher un site…",
@@ -1365,11 +1445,21 @@ const fr = {
         openedCount: { one: "contacté {count} fois", other: "contacté {count} fois" },
         allowButton: "Autoriser",
         blockButton: "Bloquer",
+        blockProtectedButton: "Bloquer…",
+        blockAlwaysButton: "Bloquer toujours (liste noire)",
+        removeWhitelistButton: "Retirer de la liste blanche",
+        blockChoiceQuestion: "Que faire pour {site} ?",
         allowSite: "Autoriser {site}",
         blockSite: "Bloquer {site}",
-        // Site touchant une adresse protégée : pas de bouton en un clic (voir protectedNote).
-        protectedShort: "Adresse protégée",
-        protectedNote: "« Adresse protégée » : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas de « Bloquer » ni d’« Autoriser » en un clic : bloquer googleapis.com, par exemple, couperait les notifications et le Play Store. Pour agir quand même, passez par « Listes de sites », qui vous dira ce qui serait touché.",
+        // Site touchant une adresse protégée déjà présent dans la liste noire : modifiable dans « Listes de sites ».
+        protectedShort: "Déjà en liste noire (adresse protégée — modifiable dans Listes de sites)",
+        alwaysAllowedShort: "Toujours autorisé par le téléphone (connexion, heure ou serveur de supervision).",
+        protectedNote: "« Adresse protégée » : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas de « Bloquer » ni d’« Autoriser » en un clic : bloquer googleapis.com, par exemple, couperait les notifications et le Play Store. « Bloquer… » vous montre toujours ce qui serait touché avant d’agir.",
+        legendTitle: "Comprendre les motifs de blocage",
+        legendBlacklistTerm: "Liste noire",
+        legendBlacklistDesc: "bloqué parce que vous l’avez mis dans vos sites interdits (sauf les quelques adresses toujours autorisées par le téléphone : connexion, heure, supervision).",
+        legendNotWhitelistedTerm: "Hors liste blanche",
+        legendNotWhitelistedDesc: "absent de votre liste blanche alors que « Liste blanche stricte » est activée ; si vous la désactivez, il reste soumis aux autres règles (notamment les catégories bloquées).",
         loaded: { one: "{count} ligne chargée", other: "{count} lignes chargées" },
         loadMore: "Charger les lignes plus anciennes",
         loadingEvents: "Chargement du journal…",
@@ -1773,7 +1863,9 @@ const fr = {
       // Arrêts, trajets et trous d'une période, calculés dans l'application parent.
       steps: {
         title: "Arrêts et trajets",
-        hint: "Un arrêt : au moins 10 minutes au même endroit. Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
+        hint: "Un arrêt : au moins 5 minutes au même endroit (deux positions ou plus). Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
+        intervalHint: "Avec une position toutes les {minutes} min, un arrêt plus court ne peut pas être vu.",
+        intervalButton: "Régler la fréquence des positions",
         // « halt », pas « stop » : le téléphone virtuel retrouve « Arrêter le partage » par le nom de sa clé.
         halt: "Arrêt",
         move: "Trajet",
@@ -1822,6 +1914,9 @@ const fr = {
       },
       map: {
         title: "Carte",
+        recenter: "Recentrer",
+        recenterCurrent: "Recentrer sur la position actuelle",
+        fitAll: "Tout voir",
         realtime: "mise à jour automatique",
         noDevice: "Aucun appareil appairé",
         requestCheckIn: "Demander la position",
@@ -1837,6 +1932,7 @@ const fr = {
         traceDotLabel: "{date} · ±{accuracy} m",
         requestedDotLabel: "Position demandée · {date} · ±{accuracy} m",
         positionLabel: "Position · {date} · ±{accuracy} m",
+        currentPositionLabel: "Position actuelle · {date} · ±{accuracy} m",
         sosPositionLabel: "SOS — Position · {date} · ±{accuracy} m",
       },
       events: {
@@ -1848,6 +1944,18 @@ const fr = {
         colZone: "Zone",
         colWhen: "Quand",
         deletedZone: "Zone supprimée",
+      },
+      tripsHistory: {
+        title: "Historique des trajets",
+        periodLabel: "Période de l’historique des trajets",
+        hint: "Calculé sur cet appareil à partir des positions déjà gardées, sans aucune recherche d’adresse extérieure. Touchez un trajet pour le voir sur la carte.",
+        eraseNote: "Effacer un jour dans « Historique des positions » efface aussi ses trajets.",
+        emptyTitle: "Aucun trajet sur cette période",
+        emptyHint: "Les déplacements détectés à partir des positions enregistrées apparaissent ici.",
+        fromToZones: "{from} → {to}",
+        fromZone: "Départ : {zone}",
+        toZone: "Arrivée : {zone}",
+        noZone: "Trajet hors zone de sécurité",
       },
     },
     map: {
@@ -3225,10 +3333,55 @@ const fr = {
       displayModeLabel: "Comment l’afficher",
       modeConversation: "Dans la conversation",
       modeScreen: "À l’écran, tout de suite",
+      modeScreenShort: "À l’écran",
+      modeScreenActive: "Mode « À l’écran, tout de suite » : le message s’affiche immédiatement sur le téléphone de l’enfant.",
       screenMirrorBadge: "Affiché à l’écran",
       historyPeriodLabel: "Période de la conversation",
       historyStats: "{total} message(s) · {sent} envoyé(s) · {received} reçu(s)",
+      historyStatsUnread: { one: "1 non lu", other: "{count} non lus" },
       emptyPeriod: "Aucun message échangé sur cette période.",
+      hiddenUnread: { one: "1 message non lu plus ancien", other: "{count} messages non lus plus anciens" },
+      showHiddenUnread: "Les afficher",
+      showOlder: { one: "Voir 1 message plus ancien", other: "Voir les {count} messages plus anciens" },
+      newMessagesPill: { one: "1 nouveau message", other: "{count} nouveaux messages" },
+      receiptSent: "Envoyé",
+      receiptRead: "Lu par l’enfant",
+      composeHint: "Entrée pour envoyer · Maj+Entrée pour aller à la ligne",
+      searchButton: "Rechercher",
+      searchLabel: "Rechercher dans la conversation",
+      searchPlaceholder: "Rechercher un mot dans les messages…",
+      searchClose: "Fermer la recherche",
+      searchResults: { one: "1 message trouvé", other: "{count} messages trouvés" },
+      searchEmpty: "Aucun message ne correspond à votre recherche.",
+      soundOn: "Son discret activé à l’arrivée d’un message (cliquer pour couper)",
+      soundOff: "Son discret coupé (cliquer pour activer)",
+      soundShortOn: "Son",
+      soundShortOff: "Muet",
+      themes: {
+        label: "Thème de la conversation",
+        classic: "Classique",
+        warm: "Douceur",
+        forest: "Nature",
+        plum: "Soirée",
+      },
+      voice: {
+        start: "Enregistrer un vocal",
+        waiting: "En attente de votre autorisation…",
+        active: "Enregistrement en cours",
+        time: "{seconds} s sur {max} s",
+        finish: "Terminer",
+        cancel: "Annuler",
+        listen: "Écouter le vocal avant l’envoi",
+        ready: "Vocal prêt à écouter · {seconds} s",
+        restart: "Recommencer",
+        remove: "Retirer",
+        filename: "Vocal",
+        denied: "Accès au micro refusé. Autorisez le micro pour ce site ou utilisez « Joindre ».",
+        absent: "Aucun micro détecté. Branchez un micro ou utilisez « Joindre ».",
+        busy: "Le micro est occupé ou indisponible. Fermez les applications qui l’utilisent ou utilisez « Joindre ».",
+        unsupported: "Ce navigateur ne permet pas l’enregistrement ici. Utilisez « Joindre » pour choisir un fichier audio.",
+        failed: "Impossible d’enregistrer le vocal. Réessayez ou utilisez « Joindre ».",
+      },
       attachments: {
         button: "Joindre",
         pickAria: "Joindre une image, une courte vidéo, un message vocal ou un document",
@@ -3264,6 +3417,8 @@ const fr = {
     },
     overview: {
       tiles: {
+        exempt: "+ {duration} hors limite",
+        screenTimeDate: "Temps d’écran du {date}",
         screenTimeToday: "Temps d’écran aujourd’hui",
         installedApps: "Applications installées",
         battery: "Batterie",
@@ -3328,9 +3483,10 @@ const fr = {
       // <l>…</l> = mot mis sur sa propre ligne, au-dessus de la valeur.
       limitLabel: "<l>Limite</l> {value}",
       limitExceeded: {
-        one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
-        other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
+        one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus compris).",
+        other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus compris).",
       },
+      mostUsedDaily: "Pour chaque jour, seul le temps compté sur l’appareil le plus utilisé est affiché.",
       limitNeverExceeded: "Aucun jour au-delà de la limite actuelle sur ces 7 jours.",
       // Tendance : aujourd'hui (jusqu'ici) par rapport à hier (journée entière).
       trend: {
@@ -3370,7 +3526,7 @@ const fr = {
           notifications: "Le texte des notifications",
           pages: "Les pages web consultées",
           passwords: "Les mots de passe",
-          media: "L’image de l’écran, de la caméra ou du micro (sauf les photos que l’enfant joint lui-même à son SOS)",
+          media: "Les images de l’écran ou de la caméra et le son du micro, sauf les photos que l’enfant joint à son SOS et les pièces jointes qu’il choisit d’envoyer dans la messagerie",
         },
         sameList: "{name} voit cette même liste dans « Mes données » sur son appareil, ajustée à vos réglages et à ses autorisations.",
         link: "Voir la page Confidentialité",
@@ -3388,9 +3544,10 @@ const fr = {
       periods: {
         today: "Aujourd’hui",
         yesterday: "Hier",
-        month: "Mois en cours",
-        sinceMonth: "Depuis 1 mois",
-        custom: "Personnalisé",
+        label: "Période",
+        month: "Ce mois-ci",
+        all: "Tout",
+        custom: "De… à…",
         from: "Du",
         to: "Au",
         customRange: "du {from} au {to}",
@@ -3423,6 +3580,8 @@ const fr = {
       // {count} = nombre d'applications listées ; <muted>…</muted> = partie atténuée.
       listTitle: "Applications <muted>({count})</muted>",
       // Sous-titre de la liste : période du temps affiché.
+      totals: "Total par application",
+      day: "{day} · {duration}",
       listPeriod: { one: "Temps d’usage sur {count} jour", other: "Temps d’usage sur {count} jours" },
       searchPlaceholder: "Rechercher une application…",
       // Ligne de méta d'une app système : {category} = catégorie de l'app.
@@ -3439,7 +3598,7 @@ const fr = {
       },
       // Observation n° 14 & Lot A5 — applications de réseaux sociaux et de vidéo, jour par jour (lib/socialVideoApps.ts).
       socialVideo: {
-        title: "Réseaux sociaux et vidéo, jour par jour",
+        title: "Réseaux sociaux et vidéo",
         // {count} = nombre de jours de la période choisie en haut de la page
         sub: {
           one: "Applications de réseaux sociaux et de vidéo utilisées sur {count} jour : durée, ouvertures et dernière utilisation. Jamais ce qui a été regardé.",
@@ -3448,7 +3607,7 @@ const fr = {
         empty: "Aucune application de réseaux sociaux ou de vidéo utilisée sur la période",
         // Phrase de bilan (A5)
         summaryWeek: "Cette semaine : {social} de réseaux sociaux, {video} de vidéo.",
-        summaryPeriod: "Sur les {count} derniers jours : {social} de réseaux sociaux, {video} de vidéo.",
+        summaryPeriod: "Sur la période : {social} de réseaux sociaux, {video} de vidéo.",
         summaryBusiest: "Jour le plus chargé : {day} ({duration}).",
         zeroMinutes: "0 min",
         lessThanMinute: "moins d’une minute",
@@ -3542,6 +3701,7 @@ const fr = {
         month: "Ce mois",
         sinceMonth: "Depuis 1 mois",
       },
+      recentOnly: "Seuls les {count} appels les plus récents sont chargés. Les compteurs et les durées de la période peuvent être incomplets.",
       emptyPeriod: "Aucun appel sur cette période.",
       stats: {
         night: { one: "{count} appel de nuit (22 h – 7 h)", other: "{count} appels de nuit (22 h – 7 h)" },
@@ -3780,9 +3940,12 @@ const fr = {
     items: {
       nav_overview: "Affiche le résumé de la journée : temps d’écran, batterie, stockage et applications les plus utilisées. Lecture seule, rien n’est modifié chez l’enfant.",
       nav_alerts: "Ouvre la liste des alertes de la famille (SOS, zones, demandes, batterie faible). Lecture seule.",
-      nav_screen: "Affiche l’évolution détaillée du temps d’écran sur 7 ou 30 jours. Lecture seule.",
+      nav_screen: "Affiche l’évolution détaillée du temps d’écran sur la période choisie. Lecture seule.",
       nav_apps: "Montre toutes les applications installées ainsi que le bilan « Réseaux sociaux et vidéo ». Lecture seule.",
       nav_calls: "Affiche le journal des appels si votre enfant a accepté ce partage (jamais le contenu ni les numéros d’urgence).",
+      command_filter: "Affiche les dernières commandes du type choisi. La sélection est effacée quand le filtre change.",
+      rule_guide: "Ouvre le tableau qui compare les effets de chaque choix.",
+      rule_filter: "Filtre les applications selon leur règle ou leur installation récente. Le nombre tient compte de la recherche.",
       nav_rules: "Ouvre les réglages de contrôle : pause, blocage, limites de temps, plannings et règles par application. Chaque règle est visible par l’enfant.",
       nav_filter: "Règle le filtrage des sites Internet et affiche le journal des sites bloqués. L’enfant voit ses réglages dans « Mes données ».",
       nav_location: "Affiche la carte, les trajets et permet de demander la position. Chaque demande est notifiée à l’enfant.",
@@ -3809,6 +3972,29 @@ const fr = {
       family_pause: "Met en pause tous les appareils de tous vos enfants en même temps, avec votre message en grand. Le 112 et le SOS restent accessibles.",
       family_resume: "Lève la pause familiale sur tous les appareils de vos enfants.",
       locate: "Demande au téléphone d’envoyer sa position maintenant. Une notification prévient l’enfant à chaque demande.",
+      location_frequency: "Descend jusqu’au réglage de fréquence des positions sur cette page, sans rien modifier tout seul.",
+      map_recenter: "Replace la carte sur la dernière position affichée, au niveau de la rue, et reprend le suivi automatique.",
+      map_recenter_current: "Centre la carte sur la dernière position connue de l’enfant, au niveau de la rue.",
+      map_fit_all: "Recadre la carte pour afficher ensemble la position, le trajet et toutes les zones de sécurité.",
+      journal_block: "Propose d’ajouter ce site à vos sites interdits (liste noire) ou de le retirer de la liste blanche. Hors liste blanche : bloqué parce que « Liste blanche stricte » est activée (sans préjuger des catégories bloquées).",
+      journal_block_protected: "Ouvre la confirmation détaillée avant de bloquer une adresse protégée : effets sur le téléphone, les services publics et les adresses vitales.",
+      journal_block_always: "Ajoute ce site dans vos sites interdits (liste noire), sauf les adresses toujours autorisées par le téléphone (connexion, heure, supervision).",
+      journal_remove_whitelist: "Retire ce site de la liste blanche sans le mettre en liste noire : hors liste blanche, il suit « Liste blanche stricte » et les catégories bloquées.",
+      site_list_add_allow: "Ajoute ce site à la liste blanche : il reste autorisé même si sa catégorie est bloquée ou en mode « Liste blanche stricte ».",
+      site_list_add_block: "Ajoute ce site à la liste noire (sauf les adresses toujours autorisées par le téléphone). Demande confirmation pour une adresse protégée.",
+      site_list_expand: "Affiche toute la liste sans zone de défilement, ou la réduit.",
+      trip_show: "Affiche ce trajet sur la carte. Le bouton Retour en haut de page ou du navigateur ramène à la liste.",
+      chat_search: "Ouvre ou ferme la recherche dans les messages affichés de la conversation.",
+      chat_sound: "Active ou coupe le son discret à l’arrivée d’un message de l’enfant (jamais joué avant votre premier geste).",
+      chat_theme: "Change l’ambiance de cette conversation sur cet appareil uniquement.",
+      chat_scroll_bottom: "Redescend directement au dernier message de la conversation.",
+      chat_show_unread: "Affiche toute la conversation et amène directement au premier message non lu de l’enfant.",
+      chat_attach: "Choisit une image, une courte vidéo, un fichier audio ou un document à joindre au message.",
+      chat_record: "Enregistre votre voix sur cet appareil pendant 60 secondes au maximum. L’enfant ne reçoit le vocal que si vous choisissez « Envoyer ».",
+      chat_finish: "Coupe le micro et vous permet d’écouter le vocal avant de l’envoyer.",
+      chat_restart: "Retire ce vocal et démarre un nouvel enregistrement sur cet appareil.",
+      chat_discard: "Abandonne ce vocal sans rien envoyer à l’enfant.",
+      step_back: "Revient à l’étape précédente, comme le bouton Retour du navigateur.",
       period: "Change la période affichée sur la page ou la carte (lecture seule).",
       send_message: "Envoie votre message à l’enfant (dans la conversation ou affiché à l’écran selon votre choix).",
       message_mode: "Choisit si le message arrive dans la conversation ou s’affiche immédiatement à l’écran de l’enfant.",
@@ -3818,7 +4004,7 @@ const fr = {
       add_schedule: "Crée un planning (coucher, école, temps calme) applicable à un ou plusieurs enfants, visible dans « Mes règles ».",
       approve: "Accepte la demande de votre enfant. Il reçoit la réponse sur son téléphone.",
       deny: "Refuse la demande de votre enfant, avec la raison éventuelle que vous écrivez. Il la lit sur son téléphone.",
-      bonus: "Ajoute des minutes de temps d’écran en plus pour aujourd’hui. L’enfant voit aussitôt son bonus.",
+      bonus: "Ajoute des minutes aujourd’hui pour tout ou pour chaque application choisie. Une catégorie inclut les applications actuellement installées.",
       mark_read: "Marque cette alerte comme lue dans votre application parent uniquement.",
       mark_all_read: "Marque toutes les alertes comme lues dans votre application parent.",
       select_mode: "Affiche les cases à cocher pour choisir les éléments à supprimer.",
@@ -3994,7 +4180,7 @@ const fr = {
       },
       s3: {
         title: "3. Ce que le service n’enregistre jamais",
-        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le carnet d’adresses et le nom des contacts enregistrés sur le téléphone de l’enfant.\n• Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.\n• Les mots de passe et ce qui est tapé au clavier.\n• L’image de l’écran, de la caméra ou le son du micro. Deux seules exceptions approuvées : les photos que l’enfant choisit ou prend lui-même pour son SOS, et les pièces jointes (images, courte vidéo, vocal ou document) choisies ou prises volontairement avec les outils du système dans la messagerie interne (jamais d’autorisation CAMERA, RECORD_AUDIO ni d’accès aux fichiers, jamais en arrière-plan ni à distance).\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
+        body: "• Le contenu des SMS, des appels, des autres messageries (WhatsApp, Snapchat…) et des notifications.\n• Les pages web consultées et leur contenu.\n• Le carnet d’adresses et le nom des contacts enregistrés sur le téléphone de l’enfant.\n• Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.\n• Les mots de passe et ce qui est tapé au clavier.\n• Les images de l’écran ou de la caméra et le son du micro, sauf dans les cas décrits ci-dessous.\n\nL’enfant peut joindre à son SOS des photos qu’il choisit ou prend lui-même. Dans la messagerie, il peut choisir d’envoyer des images, une courte vidéo, un vocal ou un document. Pour enregistrer sa voix, il utilise le dictaphone du téléphone. L’application de l’enfant ne demande jamais l’accès à la caméra ni au micro. Elle ne demande pas non plus l’accès à tous les fichiers.\n\nLe parent peut enregistrer sa propre voix sur son appareil. Dans son application, il appuie lui-même sur « Enregistrer un vocal ». L’enregistrement dure 60 secondes au plus. Rien n’est envoyé avant qu’il appuie sur « Envoyer ».\n\nDans les deux applications, aucun enregistrement ne se fait automatiquement, en arrière-plan ou à distance.\n\nL’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.",
       },
       s4: {
         title: "4. Ce que le service enregistre sur les parents",

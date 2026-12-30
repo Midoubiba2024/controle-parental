@@ -658,6 +658,63 @@ test("U6 : recherche et filtre seulement en vue « Sites » ; remis à zéro pou
   }
 });
 
+// --- P14 : adresses inviolables que le téléphone laisse toujours passer -----------------------
+test("P14 : isAlwaysAllowedSite distingue les adresses inviolables des adresses essentielles blocables", () => {
+  assert.equal(m.isAlwaysAllowedSite("supabase.co", ["demo.supabase.co"]), true);
+  assert.equal(m.isAlwaysAllowedSite("gstatic.com", ["connectivitycheck.gstatic.com"]), true);
+  assert.equal(m.isAlwaysAllowedSite("ntp.org", ["pool.ntp.org"]), true);
+  assert.equal(m.isAlwaysAllowedSite("google.com", ["time.google.com"]), true);
+  // Essentielles mais blocables après confirmation (pas toujours autorisées).
+  assert.equal(m.isAlwaysAllowedSite("google.com", ["www.google.com"]), false);
+  assert.equal(m.isAlwaysAllowedSite("gstatic.com", ["fonts.gstatic.com"]), false);
+  assert.equal(m.isAlwaysAllowedSite("impots.gouv.fr", ["impots.gouv.fr"]), false);
+  assert.equal(m.isAlwaysAllowedSite("exemple.fr", ["www.exemple.fr"]), false);
+});
+
+// --- D02 : autorisations sur sous-domaine / ancien www. / annexe détectées avant blocage -------
+test("D02 : allowingRulesFor et rulesAllowingBlock repèrent les sous-domaines, www. et annexes YouTube", () => {
+  const ids = (rs) => rs.map((r) => r.id).sort();
+  const rules = [
+    rule("m.exemple.fr", "allow"),
+    rule("www.exemple.fr", "allow"),
+    rule("autre.fr", "allow"),
+    rule("exemple.fr", "block"),
+  ];
+  assert.deepEqual(ids(m.allowingRulesFor("exemple.fr", ["m.exemple.fr", "www.exemple.fr"], rules)), ["m.exemple.fr", "www.exemple.fr"]);
+  assert.deepEqual(ids(m.rulesAllowingBlock("exemple.fr", rules)), ["m.exemple.fr", "www.exemple.fr"]);
+  assert.deepEqual(ids(m.rulesAllowingBlock("exemple.fr", [rule("exemple.fr", "allow")])), [],
+    "règle exacte remplacée par l'upsert : pas un conflit");
+  assert.deepEqual(ids(m.allowingRulesFor("youtube.com", ["www.youtube.com"], [rule("googlevideo.com", "allow")])), ["googlevideo.com"]);
+  assert.deepEqual(ids(m.rulesAllowingBlock("youtube.com", [rule("googlevideo.com", "allow")])), ["googlevideo.com"],
+    "adresse annexe sous youtube.com : conflit à retirer");
+  // Autorisation sur un domaine parent plus large : PAS un conflit (la liste noire passe avant la liste blanche).
+  assert.deepEqual(m.rulesAllowingBlock("chat.exemple.fr", [rule("exemple.fr", "allow")]), [],
+    "autorisation du parent exemple.fr gardée lors du blocage de chat.exemple.fr");
+  assert.deepEqual(m.rulesAllowingBlock("m.youtube.com", [rule("youtube.com", "allow")]), [],
+    "autorisation du parent youtube.com gardée lors du blocage de m.youtube.com");
+});
+
+// --- D03 : honnêteté de la légende et de l'effet de la liste noire (fr.ts) ---------------------
+test("D03 : légende et effet de liste noire sans promesse excessive", () => {
+  const fr = readFileSync(join(root, "src/i18n/locales/fr.ts"), "utf8");
+  const get = (k) => {
+    const m1 = fr.match(new RegExp(`\\b${k}:\\s*"([^"]+)"`));
+    assert.ok(m1, `clé ${k} présente dans fr.ts`);
+    return m1[1];
+  };
+  const blockEffect = get("blockEffect");
+  assert.doesNotMatch(blockEffect, /quoi qu[’']il arrive/i, "blockEffect ne doit pas promettre quoi qu'il arrive");
+  assert.match(blockEffect, /toujours autorisées par le téléphone/i, "blockEffect rappelle l'exception du téléphone");
+
+  const blDesc = get("legendBlacklistDesc");
+  assert.doesNotMatch(blDesc, /quoi qu[’']il arrive/i, "legendBlacklistDesc ne doit pas promettre quoi qu'il arrive");
+  assert.match(blDesc, /toujours autorisées par le téléphone/i, "legendBlacklistDesc rappelle l'exception du téléphone");
+
+  const nwlDesc = get("legendNotWhitelistedDesc");
+  assert.doesNotMatch(nwlDesc, /redevient accessible/i, "legendNotWhitelistedDesc ne doit pas promettre que le site redevient accessible");
+  assert.match(nwlDesc, /catégories bloquées/i, "legendNotWhitelistedDesc rappelle les catégories bloquées");
+});
+
 if (failures.length) {
   console.error(`check:filter — ${failures.length} échec(s) :\n` + failures.map((f) => `  ✗ ${f}`).join("\n"));
   process.exit(1);

@@ -14,6 +14,7 @@
    E. Un lien ouvre la page suivante en haut.
    F. Réglages et Alertes ne sont pas remontées à l'arrivée de la liste des enfants.
    G. Plusieurs familles ; écran de connexion.
+   H. Infobulles : défilement ou retrait du bouton pendant le survol ou l'appui long.
    Famille fictive DURAND, enfants Léa et Hugo, console « v312 ». Réseau : Supabase
    est servi par des données fictives (e2e/fixtures.mjs) ; rien ne sort.
    ============================================================================= */
@@ -23,7 +24,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
-import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { mock } from "node:test";
+
+// Le mercredi 30 septembre donne la date française la plus longue. Les données, la session et
+// le navigateur partent de la même heure. Les délais réels de ce parcours restent mesurables.
+const instant = Date.parse("2026-09-30T12:00:00+02:00");
+process.env.TZ = "Europe/Paris";
+mock.timers.enable({ apis: ["Date"], now: instant });
+const { TABLES, RPC, USER } = await import("./fixtures.mjs");
+mock.timers.reset();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -61,9 +70,9 @@ const sansDefaut = (defauts, libelle) => verifier(defauts.length === 0, libelle,
 const LEA = TABLES.children[0];
 const HUGO = {
   ...LEA, id: "c0a1b2c3-0000-4000-8000-000000000012", display_name: "Hugo", age_profile: "preteen",
-  birth_date: `${new Date().getFullYear() - 12}-09-02`, created_at: new Date(Date.now() - 38 * 86_400_000).toISOString(),
+  birth_date: `${new Date(instant).getFullYear() - 12}-09-02`, created_at: new Date(instant - 38 * 86_400_000).toISOString(),
 };
-const ilYA = (s) => new Date(Date.now() - s * 1000).toISOString();
+const ilYA = (s) => new Date(instant - s * 1000).toISOString();
 const unSos = (n, enfant = LEA) => ({
   id: `sos-essai-${n}`, family_id: enfant.family_id, child_id: enfant.id, device_id: TABLES.devices[0].id,
   status: "active", message: null, started_at: ilYA(40 + n), acked_by: null, acked_at: null, ended_at: null,
@@ -71,7 +80,7 @@ const unSos = (n, enfant = LEA) => ({
 });
 
 function session() {
-  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const exp = Math.floor(instant / 1000) + 3600;
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp, email: USER.email, aal: "aal1", amr: [{ method: "password", timestamp: exp - 60 }] })}.c2lnbmF0dXJl`;
   return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
@@ -163,7 +172,8 @@ async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connect
   await context.addInitScript(([k, s, v, a]) => { if (s) localStorage.setItem(k, s); localStorage.setItem("cp.view", v); localStorage.setItem("cp.palette", a); },
     [STORAGE_KEY, connecte ? JSON.stringify(session()) : null, vue, apparence]);
   const page = await context.newPage();
-  if (horloge) await page.clock.install();
+  if (horloge) await page.clock.install({ time: instant });
+  else await page.clock.setFixedTime(instant);
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(String(e)));
   await page.goto(base + adresse);
@@ -208,8 +218,10 @@ async function posee(page, etat, delai = 30_000) {
 /** Ouvre une page par le menu (tiroir sur téléphone, menu latéral sur ordinateur). */
 async function allerA(page, etat, cle) {
   const [menu, titre] = PAGES[cle];
-  if (await page.locator(".menu-btn").isVisible()) await page.locator(".menu-btn").click();
+  const tiroir = await page.locator(".menu-btn").isVisible();
+  if (tiroir) await page.locator(".menu-btn").click();
   await page.locator(".nav-label").getByText(menu, { exact: true }).click();
+  if (tiroir) await page.locator(".sidebar").waitFor({ state: "hidden" });
   await titrePage(page, titre).waitFor();
   await posee(page, etat);
 }
@@ -245,10 +257,19 @@ function lireEntete() {
   const rect = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { g: r.left, h: r.top, d: r.right, b: r.bottom }; };
   const visible = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   // Utilisable : un doigt posé en cinq endroits du bouton atteint bien CE bouton.
-  const utilisable = (bouton) => {
+  const obstacles = (bouton) => {
     const r = bouton.getBoundingClientRect();
-    return [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]].every(([x, y]) =>
-      document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)?.closest("button") === bouton);
+    const points = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
+    const bloques = [];
+    for (const [x, y] of points) {
+      const gauche = r.left + r.width * x;
+      const haut = r.top + r.height * y;
+      const cible = document.elementFromPoint(gauche, haut);
+      if (cible?.closest("button") === bouton) continue;
+      const element = cible ? [cible.localName, ...cible.classList].join(".") : "hors écran";
+      bloques.push(`${element} en (${Math.round(gauche)}, ${Math.round(haut)})`);
+    }
+    return bloques.join(", ");
   };
   // Prénom plus large que la place laissée par la flèche de la liste : il est coupé.
   const coupe = (liste) => {
@@ -270,7 +291,7 @@ function lireEntete() {
     deborde: html.scrollWidth - html.clientWidth,
     bandeau: rect(bandeau),
     boutons: [...document.querySelectorAll(".header-top button")].filter(visible)
-      .map((b) => ({ nom: nomDuBouton(b), ...rect(b), utilisable: utilisable(b) })),
+      .map((b) => ({ nom: nomDuBouton(b), ...rect(b), obstacles: obstacles(b) })),
     ligneBoutons: rect(document.querySelector(".header-top")),
     // Une icône seule n'était pas reconnue : ces deux boutons gardent leur nom écrit, à toutes les tailles.
     libelles: [".refresh-btn span", ".signout-label"].every((s) => { const e = document.querySelector(s); return visible(e) && e.scrollWidth <= e.clientWidth + 1; }),
@@ -384,6 +405,8 @@ async function controlerTaille(taille) {
   const complete = barreComplete(taille);
   const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "aide", "notifications", "déconnexion"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
+  const jour = await page.locator(".header-date .date-longue").textContent();
+  verifier(jour.replace(/\s/g, " ") === "Mercredi 30 septembre", `${nom} : la date française la plus longue`, jour);
   const defauts = { fixe: [], haut: [], titre: [], place: [], actualiser: [], version: [], cotes: [] };
   let titreRef = null; let hauteurRef = null; let familleRef = null; let enfantRef = null; let boutonsRef = null; let defilees = 0;
 
@@ -473,7 +496,7 @@ async function controlerTaille(taille) {
     s.boutons.forEach((b, i) => {
       const r = boutonsRef[i];
       if (!r || !proche(b.g, r.g) || !proche(b.h, r.h)) defauts.fixe.push(`${cle} : « ${b.nom} » a bougé (${Math.round(b.g)}, ${Math.round(b.h)})`);
-      else if (!b.utilisable) defauts.fixe.push(`${cle} : « ${b.nom} » ne répond pas après défilement`);
+      if (b.obstacles) defauts.fixe.push(`${cle} : « ${b.nom} » ne répond pas après défilement : ${b.obstacles}`);
     });
     if (!s.libelles) defauts.fixe.push(`${cle} : libellé « Actualiser » ou « Déconnexion » masqué ou coupé`);
     if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
@@ -605,7 +628,10 @@ async function droiteAGauche(page, etat, nom) {
     await capture(page, `droite-a-gauche-${cle}-${nom}`);
     await defiler(page);
     const s = await page.evaluate(lireEntete);
-    s.boutons.forEach((b, i) => { if (!b.utilisable || !proche(b.g, m.boutons[i].g) || !proche(b.h, m.boutons[i].h)) defauts.push(`${cle} : « ${b.nom} » bouge ou ne répond pas après défilement`); });
+    s.boutons.forEach((b, i) => {
+      if (!proche(b.g, m.boutons[i].g) || !proche(b.h, m.boutons[i].h)) defauts.push(`${cle} : « ${b.nom} » bouge après défilement`);
+      if (b.obstacles) defauts.push(`${cle} : « ${b.nom} » ne répond pas après défilement : ${b.obstacles}`);
+    });
   }
   sansDefaut(defauts, `${nom} : de droite à gauche, tout l'en-tête est en miroir, fixe et sans débordement`);
 }
@@ -691,7 +717,10 @@ async function controlerApparence(apparence, police) {
     const m = await page.evaluate(lireEntete);
     const dit = (x) => defauts.push(`${nomTaille(taille)} : ${x}`);
     chevauchements(m).forEach(dit);
-    m.boutons.filter((b) => !b.utilisable || b.g < 0 || b.d > m.largeur).forEach((b) => dit(`« ${b.nom} » coupé ou recouvert`));
+    for (const b of m.boutons) {
+      if (b.g < 0 || b.d > m.largeur) dit(`« ${b.nom} » coupé`);
+      if (b.obstacles) dit(`« ${b.nom} » recouvert : ${b.obstacles}`);
+    }
     if (!m.libelles) dit("libellé « Actualiser » ou « Déconnexion » masqué ou coupé");
     if (barreComplete(taille)) defautsDeLaBarre(m).forEach(dit);
     defautsDuNom(m, taille).forEach(dit);
@@ -1066,7 +1095,7 @@ async function controlerActualiser(taille) {
   await page.mouse.move(1, 1);
   verifier(await attente.isVisible(), `${nom} : l'attente reste affichée jusqu'à la réponse, même sur une autre page`);
   etat.reponse = "acked";
-  etat.recuA = new Date().toISOString();
+  etat.recuA = new Date(instant).toISOString();
   const heure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).format(new Date(etat.recuA));
   const recu = message(page, `Relevé reçu à ${heure} : les données sont à jour.`);
   await recu.waitFor();
@@ -1077,6 +1106,50 @@ async function controlerActualiser(taille) {
   verifier(duree >= 6_500 && await page.locator(".zone-message").count() === 0,
     `${nom} : « Relevé reçu » s'efface seul, et ne revient pas en changeant de page`, `${duree} ms`);
   sansDefaut(erreurs, `${nom} : aucune erreur dans la page pendant « Actualiser »`);
+  await context.close();
+}
+
+/* =============================================================================
+   H. Infobulles des boutons de la page Applications
+   ============================================================================= */
+async function controlerInfobulles(taille) {
+  const nom = nomTaille(taille);
+  const { context, page, erreurs, etat } = await ouvrir(taille, { vue: "apps" });
+  const bouton = page.locator("main button.app-row").first();
+  const bulle = page.locator(".help-popover");
+  // Une vraie souris enverrait souvent un mouseout pendant le défilement,
+  // masquant le cas où le délai arrive à échéance sans événement de sortie.
+  for (const geste of ["survol", "appui long"]) {
+    const commencer = () => geste === "survol"
+      ? bouton.dispatchEvent("mouseover")
+      : bouton.dispatchEvent("pointerdown", { pointerType: "touch" });
+    await commencer();
+    await page.waitForTimeout(200);
+    const position = await defiler(page);
+    await page.waitForTimeout(600);
+    verifier(position > 0 && await bulle.count() === 0, `${nom} : ${geste} interrompu par défilement, aucune infobulle`, `défilement de ${position} px`);
+    await page.keyboard.press("Escape");
+    await defiler(page, 0);
+
+    await commencer();
+    await page.waitForTimeout(200);
+    await bouton.evaluate((b) => b.remove());
+    await page.waitForTimeout(600);
+    verifier(await bulle.count() === 0, `${nom} : ${geste} interrompu par retrait du bouton, aucune infobulle`);
+    await page.keyboard.press("Escape");
+  }
+  // En paysage, le survol de Playwright peut lui-même faire défiler la page.
+  await bouton.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  await posee(page, etat);
+  await bouton.hover();
+  await page.waitForTimeout(750);
+  verifier(await bulle.isVisible(), `${nom} : le survol réel ouvre l’infobulle`);
+  await page.mouse.move(0, 0);
+  await bulle.waitFor({ state: "hidden" });
+  await bouton.dispatchEvent("pointerdown", { pointerType: "touch" });
+  await page.waitForTimeout(750);
+  verifier(await bulle.isVisible(), `${nom} : l’appui long ouvre l’infobulle`);
+  sansDefaut(erreurs, `${nom} : aucune erreur pendant les essais des infobulles`);
   await context.close();
 }
 
@@ -1190,6 +1263,7 @@ async function controlerConnexion(taille) {
    Exécution : quatre consoles ouvertes à la fois, les plus longues d'abord
    ============================================================================= */
 const taches = [
+  ...[t(390, 844), t(640, 400), t(1280, 800)].map((x) => [`infobulles ${nomTaille(x)}`, () => controlerInfobulles(x)]),
   ...TAILLES.map((x) => [`pages ${nomTaille(x)}`, () => controlerTaille(x)]),
   ...[t(320, 568), t(667, 375), t(390, 844), t(1280, 800)].map((x) => [`SOS ${nomTaille(x)}`, () => controlerSos(x)]),
   ...[t(195, 332), t(195, 422), t(240, 410)].map((x) => [`SOS, texte grossi ${nomTaille(x)}`, () => controlerSosTexteGrossi(x)]),

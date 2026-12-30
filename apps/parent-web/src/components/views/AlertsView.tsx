@@ -1,3 +1,4 @@
+import { useStepValue, type AlertSource } from "../../lib/navigationSteps";
 import { useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -75,12 +76,12 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   data: AlertsData;
   familyId: string;
   children: Child[];
-  onNavigate: (view: View, childId: string | null) => void;
+  onNavigate: (view: View, childId: string | null, source: AlertSource) => void;
 }) {
   const { t, fmt } = useI18n();
-  const [status, setStatus] = useState<"all" | "unread">("all");
-  const [type, setType] = useState<AlertType | "">("");
-  const [child, setChild] = useState("");
+  const [status, setStatus] = useStepValue<"all" | "unread">("alerts.status", "all", "filter");
+  const [type, setType] = useStepValue<AlertType | "">("alerts.type", "", "filter");
+  const [child, setChild] = useStepValue("alerts.child", "", "filter");
   const [selecting, setSelecting] = useState(false);
 
   const endedSources = useMemo(() => new Set(
@@ -131,10 +132,12 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
 
   // Appui long sur une alerte : active le mode sélection et coche cette alerte (A10 / A4).
   const pressTimer = useRef<number | null>(null);
+  const held = useRef(false);
   const startLongPress = (id: string) => {
     if (pressTimer.current) window.clearTimeout(pressTimer.current);
     pressTimer.current = window.setTimeout(() => {
       pressTimer.current = null;
+      held.current = true;
       setSelecting(true);
       sel.toggle(id);
     }, 520);
@@ -153,6 +156,10 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
     const push = alertPushLabel(a);
     const childName = children.length > 1 && a.child_id ? childNames.get(a.child_id) : null;
     const isCritical = a.severity === "critical" || pinned;
+    const open = () => {
+      if (!read) void data.markRead(a);
+      onNavigate(alertView(a.type), a.child_id, { table: a.source_table, id: a.source_id });
+    };
     const openClass = pinned
       ? "btn-danger solid alert-open-btn"
       : !read
@@ -161,8 +168,17 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
     return (
       <li key={a.id}
         className={`alert-item${read ? " is-read" : " unread"}${isCritical ? " is-critical" : ""}${pinned ? " alert-pinned" : ""}`}
-        onPointerDown={pinned ? undefined : () => startLongPress(a.id)}
-        onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress}>
+        onPointerDown={(e) => {
+          held.current = false;
+          if (!pinned && !selecting && e.button === 0 && !(e.target as Element).closest("button, input")) startLongPress(a.id);
+        }}
+        onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress}
+        onPointerLeave={cancelLongPress}
+        onClick={(e) => {
+          if (held.current || (e.target as Element).closest("button, input") || window.getSelection()?.toString()) return;
+          if (!selecting) open();
+          else if (!pinned) sel.toggle(a.id);
+        }}>
         {selecting && !pinned && (
           <RowCheck sel={sel} id={a.id} label={`${typeLabel} — ${fmtDateTime(a.occurred_at)}`} />
         )}
@@ -185,7 +201,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
         </div>
         <div className="alert-actions">
           <button type="button" className={openClass}
-            onClick={() => { if (!read) void data.markRead(a); onNavigate(alertView(a.type), a.child_id); }}>
+            onClick={open}>
             <span>{t("views.alerts.open")}</span>
             <ArrowRight {...icSm} className="flip-rtl" />
           </button>

@@ -16,6 +16,7 @@
         d'office, plus rien de grisé pendant un enregistrement, historique des commandes en bas.
    Réseau : un serveur simulé qui garde les écritures (e2e/lib/serveur-regles.mjs).
    ============================================================================= */
+import { capturerPage } from "./lib/capture-page.mjs";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -561,6 +562,7 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.equal(serveur.ligne("app_rules", { target_value: "video" }).daily_limit_minutes, 50);
 
     await ouvrir(page, "apps");
+    await page.locator(".rule-filters button").first().click();
     await page.getByRole("searchbox", { name: "Rechercher une application" }).fill("duolingo");
     const appli = page.getByRole("combobox", { name: "Duolingo ABC" });
     await dansLaCarte(appli, () => choisir(appli, "limit"), "règle d'une application");
@@ -1193,7 +1195,9 @@ essai("Effacer des commandes : la sélection survit aux nouvelles", async () => 
   for (let i = 0; i < 6; i++) serveur.commande("message", { ilYaMs: (7 - i) * H, statut: "acked", resultat: "message_shown", payload: { message: `Bonjour ${i}`, level: "normal" } });
   await avecPage(serveur, async (page) => {
     await ouvrir(page, "history");
-    const cases = historique(page).locator("ul.plain input.row-check");
+    const cases = historique(page).locator("ul.alert-list input.row-check");
+    assert.equal(await historique(page).getByRole("checkbox").count(), 0);
+    await bouton(historique(page), "Sélectionner").click();
     await cases.last().check();
     const zone = await ouvrir(page, "instant");
     await bouton(zone, LOCK).click();
@@ -1224,7 +1228,7 @@ essai("Horloge du parent fausse, ou serveur sans public.server_now()", async () 
       await serveur.calme(page);
       assert.ok(await bouton(zone, LOCK).isDisabled());
       await ouvrir(page, "history");
-      assert.equal(await historique(page).locator("ul.plain").getByText("Expirée").count(), 0);
+      assert.equal(await historique(page).locator("ul.alert-list").getByText("Expirée").count(), 0);
       ok(`horloge du parent qui ${quoi} : pause, sonnerie et attente restent justes`);
     });
   }
@@ -1259,7 +1263,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
     await avecPage(serveur, async (page) => {
       await page.evaluate((dir) => { document.documentElement.dir = dir; }, sens);
       const verifierCartes = async (quoi) => {
-        const deborde = await page.evaluate(() => [...document.querySelectorAll(".rules-cols .card")].flatMap((carte) => {
+        const deborde = await page.evaluate(() => [...document.querySelectorAll(".rules-cols .card:not([open]), .rules-cols .regles-partie[open] > :is(summary, .reglages-corps)")].flatMap((carte) => {
           const cadre = carte.getBoundingClientRect();
           const vue = document.documentElement.clientWidth;
           return [carte, ...carte.querySelectorAll("*")].filter((el) => {
@@ -1269,7 +1273,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
         }));
         assert.deepEqual(deborde, [], `${largeur} px ${sens} (${quoi}) : contenu hors de sa carte`);
       };
-      // Page repliée : toutes les 8 parties tiennent sans déborder.
+      // Page repliée : toutes les 9 parties tiennent sans déborder.
       await verifierCartes("repliée");
       // Pause & verrouillage : durée de pause bien entière, boutons >= 40px.
       const zone = await ouvrir(page, "instant");
@@ -1287,7 +1291,7 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
       await categorie(page, "Jeux").locator("input").fill("25");
       await verifierCartes("categories");
       await ouvrir(page, "apps");
-      await page.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
+      await page.locator(".rule-filters button").first().click();
       await choisir(page.getByRole("combobox", { name: "YouTube Kids" }), "block");
       await serveur.calme(page);
       await verifierCartes("apps");
@@ -1304,14 +1308,14 @@ essai("Petits écrans, texte agrandi, écriture de droite à gauche", async () =
 });
 
 /* ------------------------------------------------------- 6. Demandes du parent (Lot A2) */
-essai("Page rangée : 8 parties repliées à l'arrivée, une seule ouverte à la fois, chacune avec son état", async () => {
+essai("Page rangée : 9 parties repliées à l'arrivée, une seule ouverte à la fois, chacune avec son état", async () => {
   const serveur = new ServeurRegles({ tables: { screen_time_limits: [limite(6, 60)] } });
   serveur.commande("lock_now", { ilYaMs: 3 * H, statut: "acked", resultat: "screen_locked" });
   await avecPage(serveur, async (page) => {
     const parties = page.locator(".rules-cols details.regles-partie");
     const ouvertes = () => page.locator(".rules-cols details.regles-partie[open]").evaluateAll((els) => els.map((el) => el.dataset.testid));
     assert.deepEqual(await parties.locator("summary h2").allInnerTexts(), [
-      "Pause & verrouillage", "Temps d’écran", "Plannings", "Règles par application",
+      "Pause & verrouillage", "Temps d’écran", "Offrir un bonus", "Plannings", "Règles par application",
       "Règles par catégorie", "Mode vacances & verrous", "Sauvegarde des réglages", "Dernières commandes",
     ]);
     assert.deepEqual(await ouvertes(), []);
@@ -1320,12 +1324,12 @@ essai("Page rangée : 8 parties repliées à l'arrivée, une seule ouverte à la
     assert.ok(etats.every((texte) => texte.trim().length > 0), `une partie sans état : ${JSON.stringify(etats)}`);
     assert.match(etats[0], /^Rien en cours$/);
     assert.match(etats[1], /^Aujourd’hui : /);
-    assert.match(etats[2], /^1 planning appliqué$/);
-    assert.match(etats[4], /^2 règles$/);
-    assert.match(etats[7], /^La dernière commande envoyée au téléphone$/);
+    assert.match(etats[3], /^1 planning appliqué$/);
+    assert.match(etats[5], /^2 règles$/);
+    assert.match(etats[8], /^La dernière commande envoyée au téléphone$/);
     const hauteur = await page.evaluate(() => document.querySelector(".rules-cols").getBoundingClientRect().height);
     if (captures) await page.screenshot({ path: join(captures, "page-rangee-390.png"), fullPage: true });
-    ok("8 parties repliées à l'arrivée dans l'ordre du parent, chacune avec son état en une ligne");
+    ok("9 parties repliées à l'arrivée dans l'ordre du parent, chacune avec son état en une ligne");
 
     await temps(page).locator("summary").click();
     assert.deepEqual(await ouvertes(), ["regles-time"]);
@@ -1372,16 +1376,26 @@ essai("« Nouvelles apps » coché d'office, et plus rien de grisé pendant un e
   const serveur = new ServeurRegles();
   await avecPage(serveur, async (page) => {
     const applis = await ouvrir(page, "apps");
-    const nouvelles = applis.getByRole("checkbox", { name: /Nouvelles apps/ });
+    const filtres = applis.locator(".rule-filters button");
+    assert.equal(await filtres.count(), 7);
+    assert.deepEqual((await filtres.allInnerTexts()).map((n) => n.replace(/\s*\(\d+\)$/, "")),
+      ["Toutes", "Libres", "Autorisées", "Toujours autorisées", "Limitées", "Bloquées", "Nouvelles"]);
     const listes = () => applis.getByRole("combobox").count();
-    assert.ok(await nouvelles.isChecked());
+    assert.equal(await filtres.last().getAttribute("aria-pressed"), "true");
     assert.equal(await listes(), 1);
-    await applis.getByRole("searchbox", { name: "Rechercher une application" }).fill("duolingo");
+    const recherche = applis.getByRole("searchbox");
+    await recherche.fill("duolingo");
+    assert.equal(await listes(), 0);
+    await applis.getByText("Aucune application ne correspond à ces filtres.").waitFor();
+    await filtres.first().click();
     await applis.getByRole("combobox", { name: "Duolingo ABC" }).waitFor();
-    await applis.getByRole("searchbox", { name: "Rechercher une application" }).fill("");
-    await nouvelles.uncheck();
+    await recherche.fill("");
     assert.ok(await listes() > 1);
-    ok("« Nouvelles apps » coché à l'ouverture : seule la nouvelle application est listée ; la recherche porte sur toutes ; décoché, tout revient");
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (captures) await applis.locator("> .reglages-corps").screenshot({ path: join(captures, `filtres-${width}.png`) });
+    }
+    ok("Filtre des nouvelles applications par défaut et recherche cumulable");
 
     // Demande n° 12 : cocher une case grisait une seconde les listes de « Règles par catégorie ».
     let laisserPasser;
@@ -1422,7 +1436,7 @@ essai("Aucune nouvelle application : la page le dit, et propose de tout voir", a
     assert.equal(await applis.getByRole("combobox").count(), 0);
     await bouton(applis, "Voir toutes les applications").click();
     assert.ok(await applis.getByRole("combobox").count() > 1);
-    assert.equal(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked(), false);
+    assert.equal(await applis.locator(".rule-filters button").last().getAttribute("aria-pressed") === "true", false);
     ok("aucune application récente : « Aucune nouvelle application depuis 3 jours. », et un bouton montre toutes les applications");
   });
 });
@@ -1437,7 +1451,7 @@ essai("Application en attente de validation depuis plus de 3 jours : elle reste 
     const applis = await ouvrir(page, "apps");
     const valider = applis.getByRole("button", { name: `Valider la nouvelle application ${cible.app_label}` });
     await valider.waitFor();
-    assert.ok(await applis.getByRole("checkbox", { name: /Nouvelles apps/ }).isChecked());
+    assert.ok(await applis.locator(".rule-filters button").last().getAttribute("aria-pressed") === "true");
     assert.equal(await applis.getByText("Aucune nouvelle application depuis 3 jours.").count(), 0);
     assert.equal(await applis.getByRole("combobox").count(), 1);
     ok("« Nouvelles apps » coché : l'application en attente de validation est listée, même vue il y a 20 jours");
@@ -1468,7 +1482,9 @@ if (captures) essai("Captures pour le parent", async () => {
         await preparer(serveur, page);
         await serveur.calme(page);
         await page.mouse.move(0, 0);   // un bouton survolé paraît grisé
-        await cadrer(page).screenshot({ path: join(captures, `parent-${nom}-${suffixe}.png`), animations: "disabled" });
+        const zone = cadrer(page);
+        const cible = await zone.evaluate((el) => el.matches(".regles-partie")) ? zone.locator("> .reglages-corps") : zone;
+        await cible.screenshot({ path: join(captures, `parent-${nom}-${suffixe}.png`), animations: "disabled" });
       }, { largeur, hauteur, echelle: 2 });
     };
     await prendre("1-repos", async () => {});
@@ -1512,6 +1528,174 @@ if (captures) essai("Captures pour le parent", async () => {
     });
     ok(`captures en ${suffixe}`);
   }
+});
+
+essai("Catégories sur une ligne, quota à côté du choix", async () => {
+  await avecPage(new ServeurRegles(), async (page) => {
+    const panneau = await ouvrir(page, "categories");
+    for (const width of [1280, 768, 390, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => document.fonts.ready);
+      const lignes = await panneau.locator(".rules-cat tbody tr").evaluateAll((rows) => rows.map((row) => {
+        const badge = row.querySelector(".badge");
+        const champ = row.querySelector("input")?.getBoundingClientRect();
+        const choix = row.querySelector("select").getBoundingClientRect();
+        const texte = document.createRange();
+        texte.selectNodeContents(badge.lastChild);
+        return { nom: badge.innerText, lignes: texte.getClientRects().length,
+          aligne: !champ || Math.abs(champ.y - choix.y) < 6 };
+      }));
+      assert.ok(lignes.length > 3);
+      for (const l of lignes) {
+        assert.equal(l.lignes, 1, l.nom + " à " + width);
+        assert.ok(l.aligne, "Quota de " + l.nom + " à " + width);
+      }
+      if (captures) await panneau.locator("> .reglages-corps").screenshot({ path: join(captures, `categories-${width}.png`) });
+      ok("Catégories et quotas à " + width);
+    }
+  });
+});
+
+essai("Bonus accordé sans retrait", async () => {
+  const grant = { id: "bonus", child_id: LEA, grant_date: new Date().toISOString().slice(0, 10), bonus_minutes: 17 };
+  await avecPage(new ServeurRegles({ tables: { time_grants: [grant] } }), async (page) => {
+    const panneau = await ouvrir(page, "time");
+    assert.match(await panneau.getByTestId("time-bonus-today").innerText(), /Limite de base.*17.min de bonus/);
+    assert.equal(await panneau.getByRole("button", { name: /Retirer.*bonus/ }).count(), 0);
+    for (const width of [390, 360, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const mesure = await panneau.locator("> .reglages-corps").evaluate((corps) => {
+        const ligne = corps.querySelector(".time-today-line");
+        const valeur = ligne.querySelector(".time-today-value");
+        const barre = ligne.querySelector(".meter").getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(valeur);
+        const fragments = [...range.getClientRects()];
+        const v = valeur.getBoundingClientRect();
+        return { fragments: fragments.length, valeur: v.y + v.height / 2, barre: barre.y + barre.height / 2 };
+      });
+      assert.equal(mesure.fragments, 1, `fraction sur une ligne à ${width}`);
+      assert.ok(Math.abs(mesure.valeur - mesure.barre) < 4, `barre sur la ligne des durées à ${width} : ${JSON.stringify(mesure)}`);
+      if (captures) await panneau.locator("> .reglages-corps").screenshot({ path: join(captures, `bonus-jour-${width}.png`) });
+    }
+    ok("Le bonus reste détaillé, la fraction et sa barre ne se coupent pas");
+  });
+});
+
+essai("Comprendre les choix sur chaque liste", async () => {
+  await avecPage(new ServeurRegles(), async (page) => {
+    for (const id of ["apps", "categories"]) {
+      const panneau = await ouvrir(page, id);
+      const guide = bouton(panneau, "Comprendre les choix");
+      assert.equal(await guide.count(), 1);
+      await guide.click();
+      assert.equal(await guide.getAttribute("aria-expanded"), "true");
+      const lignes = panneau.locator(".rule-guide tbody tr");
+      assert.equal(await lignes.count(), id === "apps" ? 5 : 4);
+      const liste = panneau.locator(".rule-cell select").first();
+      const description = panneau.locator(".rule-description").first();
+      assert.equal(await liste.getAttribute("aria-describedby"), await description.getAttribute("id"));
+      const awaited = await description.innerText();
+      assert.ok((await lignes.allInnerTexts()).some((texte) => texte.includes(awaited)));
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        if (captures) await capturerPage(page, join(captures, `guide-${id}-${width}.png`));
+      }
+      await guide.click();
+      await choisir(liste, "block");
+      assert.match(await description.innerText(), /bloqu/i);
+    }
+    ok("Descriptions reliées, tableau et changement de choix");
+  });
+});
+
+essai("La carte ouverte reste dans sa rangée", async () => {
+  await avecPage(new ServeurRegles(), async (page) => {
+    for (const width of [1280, 1024, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const positions = () => page.locator(".rules-cols > details > summary").evaluateAll((els) =>
+        els.map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y + scrollY, b.bottom + scrollY]; }));
+      const avant = await positions();
+      const carte = await ouvrir(page, "time");
+      const apres = await positions();
+      assert.deepEqual(apres[1].slice(0, 2), avant[1].slice(0, 2));
+      const panneau = await carte.locator("> .reglages-corps").evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return [b.y + scrollY, b.bottom + scrollY, b.width];
+      });
+      const suivante = width === 1280 ? 4 : width === 1024 ? 3 : 2;
+      assert.ok(panneau[0] >= apres[1][2] && panneau[1] <= apres[suivante][1]);
+      assert.ok(panneau[2] >= (await page.locator(".rules-cols").boundingBox()).width - 4);
+      if (captures) await capturerPage(page, join(captures, `rangee-${width}.png`));
+      await carte.locator("> summary").click();
+      assert.equal(await carte.getAttribute("open"), null);
+      ok("Carte fixe et panneau sous sa rangée à " + width);
+    }
+  });
+});
+
+essai("Bonus ciblé par catégorie et application", async () => {
+  const serveur = new ServeurRegles();
+  const jeux = serveur.tables.app_inventory.filter((a) => a.category === "game");
+  serveur.tables.app_inventory.push({ ...jeux[0], id: "doublon" }, { ...jeux[0], id: "retire", package_name: "retire", removed_at: serveur.heure() });
+  await avecPage(serveur, async (page) => {
+    assert.equal(await page.getByTestId("regles-bonus").count(), 1);
+    const zone = await ouvrir(page, "bonus");
+    const cible = zone.getByLabel("Pour", { exact: true });
+    assert.equal(await cible.inputValue(), "all");
+    assert.match(await zone.innerText(), /\+ 15 min sur toutes les limites aujourd’hui/);
+    const champs = await zone.locator(".inline").evaluate((ligne) => {
+      const labels = [...ligne.querySelectorAll(":scope > label")].map((el) => el.getBoundingClientRect());
+      const controle = [...ligne.querySelectorAll("input, select")].map((el) => el.getBoundingClientRect());
+      const unite = ligne.querySelector(".unit-field").lastChild;
+      const range = document.createRange();
+      range.selectNode(unite);
+      const u = range.getBoundingClientRect();
+      return { labels: labels.map((b) => b.y), controles: controle.map((b) => b.y), unite: [u.y, u.bottom], champ: [controle[0].y, controle[0].bottom] };
+    });
+    assert.ok(Math.abs(champs.labels[0] - champs.labels[1]) < 2, "libellés du bonus sur la même ligne de base");
+    assert.ok(Math.abs(champs.controles[0] - champs.controles[1]) < 2, "champs du bonus alignés");
+    assert.ok(champs.unite[0] >= champs.champ[0] && champs.unite[1] <= champs.champ[1], "unité à côté du champ");
+    await cible.selectOption("category");
+    await zone.getByLabel("Catégorie", { exact: true }).selectOption("game");
+    await zone.getByLabel("Durée", { exact: true }).fill("17");
+    await bouton(zone, "Offrir").click();
+    await serveur.calme(page);
+    assert.deepEqual(serveur.tables.time_grants.map((g) => g.scope_package).sort(), jeux.map((a) => a.package_name).sort());
+    await cible.selectOption("apps");
+    await zone.getByRole("searchbox").fill("duolingo");
+    await zone.getByRole("checkbox", { name: /Duolingo/ }).check();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (captures) await capturerPage(page, join(captures, `bonus-cible-${width}.png`));
+    }
+    await bouton(zone, "Offrir").click();
+    await serveur.calme(page);
+    assert.equal(serveur.tables.time_grants.at(-1).scope_package, "com.duolingo");
+    const apps = await ouvrir(page, "apps");
+    await apps.locator(".rule-filters button").first().click();
+    await apps.getByRole("searchbox").fill("duolingo");
+    assert.match(await apps.locator(".app-rule-row", { hasText: "Duolingo" }).innerText(), /17.min de bonus/);
+    ok("Bonus ciblés sans doublon et visibles par application");
+  });
+});
+
+essai("Commandes groupées avec filtre par type", async () => {
+  const s = new ServeurRegles();
+  s.commande("pause", { ilYaMs: 25 * H, statut: "acked", resultat: "paused" });
+  s.commande("lock_now", { statut: "acked", resultat: "screen_locked" });
+  await avecPage(s, async (page) => {
+    const panneau = await ouvrir(page, "history");
+    assert.equal(await panneau.locator(".alerts-day-head").count(), 2);
+    assert.equal(await panneau.locator(".alert-item").count(), 2);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (captures) await capturerPage(page, join(captures, `commandes-${width}.png`));
+    }
+    await panneau.locator(".rule-filters button").last().click();
+    assert.equal(await panneau.locator(".alert-item").count(), 1);
+    ok("Deux jours puis un seul type de commande");
+  });
 });
 
 // `node e2e/regles.mjs Pause` : seulement les essais dont le nom contient « Pause ».

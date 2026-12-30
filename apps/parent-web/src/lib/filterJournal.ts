@@ -224,6 +224,18 @@ export function touchesProtected(domain: string): boolean {
   return INVIOLABLE_DOMAINS.some((p) => touches(d, p)) || essentialTouched(d).length > 0;
 }
 
+/** Vrai si le téléphone laisse TOUJOURS passer cet hôte (connexion, heure, notre serveur), même contre la liste noire. */
+export function isInviolableHost(host: string): boolean {
+  const h = cleanHost(host);
+  return INVIOLABLE_DOMAINS.some((p) => coversHost(p, h));
+}
+
+/** Vrai si une ligne du journal ne concerne que des adresses inviolables que le téléphone laisse toujours passer. */
+export function isAlwaysAllowedSite(site: string, hosts: readonly string[] = []): boolean {
+  if (isInviolableHost(ruleDomain(site))) return true;
+  return hosts.length > 0 && hosts.every((h) => isInviolableHost(h));
+}
+
 export interface ProtectedImpact {
   /** Adresses inviolables touchées : la règle n'aura AUCUN effet sur elles. */
   vital: string[];
@@ -317,6 +329,43 @@ export function blockingRulesFor<R extends RuleLike>(site: string, hosts: readon
   const targets = [s, ...hosts.map(cleanHost), ...(youtube ? ["youtube.com", ...companionsOf("youtube.com")] : [])];
   return rules.filter((r) => r.action === "block"
     && (targets.some((h) => ruleCoversHost(r.domain, h)) || (youtube && ruleDomain(r.domain) === "youtube.com")));
+}
+
+/**
+ * Règles « Autoriser » qui couvrent [site], l'un des hôtes vus pour lui, un
+ * sous-domaine, un ancien « www. » ou une adresse annexe de youtube.com.
+ * Sans les traiter, un blocage de [site] laisserait des règles contradictoires
+ * dans la liste blanche.
+ */
+export function allowingRulesFor<R extends RuleLike>(site: string, hosts: readonly string[], rules: readonly R[]): R[] {
+  const s = ruleDomain(site);
+  const youtube = siteOf(s) === "youtube.com";
+  const targets = [s, ...hosts.map(cleanHost), ...(youtube ? ["youtube.com", ...companionsOf("youtube.com")] : [])];
+  return rules.filter((r) => {
+    if (r.action !== "allow") return false;
+    const rd = ruleDomain(r.domain);
+    return targets.some((h) => ruleCoversHost(r.domain, h))
+      || coversHost(s, rd)
+      || (youtube && (rd === "youtube.com" || siteOf(rd) === "youtube.com"));
+  });
+}
+
+/**
+ * « Bloquer » [site] : règles « Autoriser » situées SUR ce site ou EN DESSOUS qui
+ * contrediraient le blocage sans être remplacées par l'upsert sur le nom normalisé
+ * (ancien « www. », sous-domaine, adresse annexe de youtube.com quand on bloque
+ * youtube.com). Une autorisation sur un domaine PLUS LARGE (ex. exemple.fr quand on
+ * bloque chat.exemple.fr) reste valide et n'est pas un conflit : la liste noire passe
+ * avant la liste blanche sur le téléphone.
+ */
+export function rulesAllowingBlock<R extends RuleLike>(site: string, rules: readonly R[]): R[] {
+  const s = ruleDomain(site);
+  const ytCompanions = s === "youtube.com" ? companionsOf("youtube.com") : [];
+  return rules.filter((r) => {
+    if (r.action !== "allow" || r.domain === s) return false;
+    const rd = ruleDomain(r.domain);
+    return coversHost(s, rd) || ytCompanions.some((c) => coversHost(c, rd));
+  });
 }
 
 /**

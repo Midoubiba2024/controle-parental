@@ -65,17 +65,25 @@ Garde-fous exigés (à vérifier par des tests) :
 
 Approuvée par le parent. **Règle** : dans la messagerie interne, l'enfant ou le parent peut
 joindre à un message qu'il envoie lui-même des images, une courte vidéo, un message vocal ou un
-document, qu'il choisit ou qu'il prend lui-même avec les applications du système. L'application
-ne demande jamais `CAMERA`, `RECORD_AUDIO` ni l'accès aux fichiers, ne filme ni n'enregistre
-jamais elle-même, jamais automatiquement, en arrière-plan ni à la demande de quelqu'un d'autre.
+document. L'enfant choisit les fichiers ou utilise les applications du téléphone, dont le
+dictaphone pour sa voix. L'application enfant ne filme ni n'enregistre elle-même. Seul le
+parent peut enregistrer sa propre voix dans l'application parent, sur son appareil et après
+un geste explicite. Dans les deux applications, aucun enregistrement automatique, en
+arrière-plan ou à distance, aucun envoi automatique de vocal.
 
-Garde-fous (testés : banc SQL `55_lot_b_pieces_jointes_test.sql`, garde-fous manifeste APK) :
-- **Aucune autorisation sensible** : sélecteurs et applications du système uniquement
+Le banc SQL `55_lot_b_pieces_jointes_test.sql`, le contrôle du manifeste de l'APK,
+les essais Robolectric `VocalTest` et le parcours Playwright `vocaux` vérifient ces garde-fous.
+
+- **Application enfant** — sélecteurs et applications du système uniquement
   (`PickMultipleVisualMedia`, `OpenDocument`, `TakePicture`, `RECORD_SOUND_ACTION` avec repli
   vers un fichier audio) ; le manifeste livré ne déclare ni `CAMERA`, ni `RECORD_AUDIO`, ni
   accès large aux fichiers.
-- **Aperçu et validation avant envoi**, côté parent comme côté enfant (« Envoyer » ou « Annuler »).
-  Côté parent, pas d'enregistrement au micro du navigateur : le parent joint un fichier audio.
+- **Aperçu et validation avant envoi**, côté parent comme côté enfant (« Envoyer » ou « Retirer »).
+- **Application parent** — le parent choisit un fichier ou appuie sur « Enregistrer un vocal »
+  dans la conversation pour demander le micro du navigateur. Le temps écoulé reste visible.
+  La prise s'arrête à 60 s au plus tard. Le micro est libéré à la fin, en cas d'erreur ou
+  d'annulation, au changement de page ou d'enfant, au masquage de l'onglet et à la déconnexion,
+  même si le navigateur accorde l'autorisation tardivement. Le vocal reste local jusqu'à l'envoi.
 - **Quotas et types fermés** : 3 images max par message (réduites et EXIF supprimés), 1 vidéo
   ≤ 30 s et 20 Mo, 1 vocal ≤ 60 s, 1 document ≤ 10 Mo (PDF, Word, Excel, PowerPoint, texte ;
   aucun APK, exécutable ni script), 20 pièces par jour et par personne, plafond familial 700 Mo.

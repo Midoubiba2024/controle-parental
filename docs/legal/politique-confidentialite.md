@@ -39,7 +39,13 @@ Surtout des informations générales et des totaux. Exceptions : les messages é
 - Le carnet d’adresses et le nom des contacts enregistrés sur le téléphone de l’enfant.
 - Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.
 - Les mots de passe et ce qui est tapé au clavier.
-- L’image de l’écran, de la caméra ou le son du micro. Deux seules exceptions approuvées : les photos que l’enfant choisit ou prend lui-même pour son SOS, et les pièces jointes (images, courte vidéo, vocal ou document) choisies ou prises volontairement avec les outils du système dans la messagerie interne (jamais d’autorisation CAMERA, RECORD_AUDIO ni d’accès aux fichiers, jamais en arrière-plan ni à distance).
+- Les images de l’écran ou de la caméra et le son du micro, sauf dans les cas décrits ci-dessous.
+
+L’enfant peut joindre à son SOS des photos qu’il choisit ou prend lui-même. Dans la messagerie, il peut choisir d’envoyer des images, une courte vidéo, un vocal ou un document. Pour enregistrer sa voix, il utilise le dictaphone du téléphone. L’application de l’enfant ne demande jamais l’accès à la caméra ni au micro. Elle ne demande pas non plus l’accès à tous les fichiers.
+
+Le parent peut enregistrer sa propre voix sur son appareil. Dans son application, il appuie lui-même sur « Enregistrer un vocal ». L’enregistrement dure 60 secondes au plus. Rien n’est envoyé avant qu’il appuie sur « Envoyer ».
+
+Dans les deux applications, aucun enregistrement ne se fait automatiquement, en arrière-plan ou à distance.
 
 L’application n’est jamais cachée : une notification permanente indique à l’enfant que la supervision est active, et l’écran « Mes données » lui montre ce qui est partagé. L’appel d’urgence (112) n’est jamais bloqué.
 

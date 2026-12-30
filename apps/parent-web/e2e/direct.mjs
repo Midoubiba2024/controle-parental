@@ -48,7 +48,6 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
-import { TABLES, RPC, USER, dayKey } from "./fixtures.mjs";
 import { fuseauDeMidi } from "./lib/fuseau.mjs";
 import { deplierLesRegles } from "./lib/regles-ouvertes.mjs";
 
@@ -56,6 +55,8 @@ import { deplierLesRegles } from "./lib/regles-ouvertes.mjs";
 // universelle et une page à l'heure de Paris, leurs dates différaient d'un jour entre minuit et 1 h.
 const FUSEAU = fuseauDeMidi();
 process.env.TZ = FUSEAU;
+// Les relevés relatifs doivent eux aussi être créés dans ce fuseau.
+const { TABLES, RPC, USER, dayKey } = await import("./fixtures.mjs");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -113,7 +114,8 @@ function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, 
   etat.appels = TABLES.comm_events.map((c) => ({ ...c, created_at: c.occurred_at }));
   // Un relevé du téléphone : 30 minutes de plus aujourd'hui, état inchangé (aucune ligne device_status).
   etat.releve = () => {
-    etat.usage.find((u) => u.day === dayKey(0)).total_foreground_ms += 30 * MIN;
+    // L’application toujours autorisée n’alimente plus le temps compté de la tuile.
+    etat.usage.find((u) => u.day === dayKey(0) && u.category === "video").total_foreground_ms += 30 * MIN;
     etat.dernierReleve = etat.iso();
     etat.dernierSignal = etat.iso();
   };
@@ -329,6 +331,7 @@ try {
     await page.getByRole("searchbox").fill(retiree.app_label);
     await attendre(async () => await page.locator(".app-row").count() === 0, "application retirée pendant le direct");
     await page.locator(".sidebar .nav-item", { hasText: "Appels" }).click();
+    await page.getByRole("button", { name: "Tout", exact: true }).click();
     await attendre(async () => await page.locator(".tbl tbody tr").count() === etat.appels.length, "nouvel appel");
     ok("l'application installée apparaît, celle qui a été retirée disparaît, le nouvel appel s'ajoute");
 
@@ -408,7 +411,11 @@ try {
   {
     const etat = serveur();
     const { context, page, erreurs, pastille } = await ouvrir(etat);
-    await avancer(page, etat, 9 * MIN);
+    for (let pas = 0; pas < 18; pas++) {
+      const avant = etat.battements.length;
+      await avancer(page, etat, 30 * S);
+      await attendre(() => etat.battements.length === avant + 1, `battement ${pas + 1} des 9 minutes`);
+    }
     const actif = etat.battements.length;
     assert.ok(actif >= 18, `${actif} battements en 9 min`);
     await avancer(page, etat, 2 * MIN);
@@ -771,7 +778,7 @@ try {
     if (vue === "rules") await page.getByTestId("regles-apps").locator("> summary").click();
     const carte = page.locator(".card").filter({ has: page.getByRole("searchbox") });
     // Règles d'accès : « Nouvelles apps » est coché d'office (27/12/2026) ; l'essai porte sur toute la liste.
-    if (vue === "rules") await carte.getByRole("checkbox", { name: /Nouvelles apps/ }).uncheck();
+    if (vue === "rules") await carte.locator(".rule-filters button").first().click();
     const noms = async () => (await carte.locator(".nm").allInnerTexts()).map((n) => n.trim());
     await attendre(async () => (await noms()).length >= 3, `${quoi} : liste d'applications`);
     const avant = await noms();

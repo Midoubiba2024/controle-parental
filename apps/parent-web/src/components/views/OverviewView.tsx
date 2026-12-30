@@ -1,3 +1,6 @@
+import { useStepValue } from "../../lib/navigationSteps";
+import { PeriodPicker } from "../PeriodPicker";
+import { periodRange, type Period, PERIODS } from "../../lib/periods";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowRight, Battery, BatteryCharging, Check, ChevronRight, Clock3, Database, EyeOff, Globe, LayoutGrid, ShieldCheck,
@@ -12,9 +15,9 @@ import { supabase } from "../../lib/supabase";
 import { reportSensitiveView } from "../../lib/family";
 import {
   appLabelOf, categoryColor, categoryLabel, dayLabelFor, dayTick, dayTickMin, fmtBytes,
-  fmtDuration, fmtDurationShort, shiftDay,
+  dayKey, fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
-import { useDailyLimits } from "../../lib/rules";
+import { dailyUsage, useDailyLimits } from "../../lib/rules";
 import { useReturnFocus } from "../../lib/focus";
 import { errorMessage, Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
@@ -35,7 +38,13 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   const { usage, inventory, status, devices, anchorDay } = obs;
   const today = anchorDay;                 // jour de référence issu des données
   const todayMs = totalForDay(usage, today);
-  const { limitFor } = useDailyLimits(child.id);
+  const rulesFor = useDailyLimits(child.id, anchorDay);
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(anchorDay, i - 6));
+  const week = days.map((day) => {
+    const rules = rulesFor(day);
+    return rules && dailyUsage({ ...obs, anchorDay: day }, rules);
+  });
+  const daily = week[6];
 
   // --- Tendance « par rapport à hier » (aujourd'hui jusqu'ici, hier en journée
   // entière) : seulement si la veille a des données RÉELLES et si le dernier
@@ -47,12 +56,11 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   const lastReading = status.filter((s) => !s.reduced)
     .reduce((max, s) => Math.max(max, new Date(s.captured_at).getTime() || 0), 0);
   const recent = lastReading > 0 && Date.now() - lastReading < 24 * 3_600_000;
-  const diffMs = hasYesterday && recent ? todayMs - totalForDay(usage, yesterday) : null;
+  const diffMs = daily && week[5] && hasYesterday && recent ? daily.counted - week[5].counted : null;
 
   // --- 7 jours + limite quotidienne de chaque jour (si une limite existe).
-  const days = Array.from({ length: 7 }, (_, i) => shiftDay(anchorDay, -(6 - i)));
-  const totals = dailyTotals(usage, days);
-  const limitsMs = days.map((d) => { const m = limitFor(d); return m == null ? null : m * 60_000; });
+  const totals = daily ? week.map((d) => d?.counted ?? 0) : dailyTotals(usage, days);
+  const limitsMs = week.map((d) => d?.limit == null ? null : d.limit * 60_000);
   const hasLimit = limitsMs.some((l) => l != null);
   const barData: Slice[] = days.map((d, i) => ({
     key: d, label: dayLabelFor(d, 7), value: totals[i], color: "var(--chart-bar)",
@@ -60,7 +68,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   }));
   const daysWithData = totals.filter((v) => v > 0).length;
   const avg = daysWithData > 0 ? totals.reduce((s, v) => s + v, 0) / daysWithData : 0;
-  const exceeded = hasLimit ? totals.filter((v, i) => limitsMs[i] != null && v > limitsMs[i]!).length : 0;
+  const exceeded = week.filter((d) => d?.exceeded).length;
   const constantLimit = hasLimit && limitsMs.every((l) => l === limitsMs[0]) ? limitsMs[0] : null;
 
   // --- Catégories du jour.
@@ -86,8 +94,17 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   return (
     <div className="stack overview">
       <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
-        <Tile label={t("views.overview.tiles.screenTimeToday")} value={fmtDuration(todayMs)} icon={Clock3} tone="accent"
-          foot={diffMs != null && (
+        <Tile label={today === dayKey() ? t("views.overview.tiles.screenTimeToday") : t("views.overview.tiles.screenTimeDate", { date: fmt.dayFull(today) })} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
+          foot={<>
+            {daily && <div className="daily-meter">
+              {daily.limit == null ? t("views.rules.timeLimits.noLimit")
+                : <Meter value={daily.counted / 60000} max={daily.limit}
+                    color={daily.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />}
+              {daily.deviceNote && <span>{daily.deviceNote}</span>}
+              {daily.targeted.map(({ pkg, text }) => <span key={pkg}>{text}</span>)}
+              {daily.exempt > 0 && <span>{t("views.overview.tiles.exempt", { duration: fmtDuration(daily.exempt) })}</span>}
+            </div>}
+            {diffMs != null && (
             <>
               <span className={`trend ${diffMs < 0 ? "down" : diffMs > 0 ? "up" : "flat"}`}>
                 {diffMs === 0 ? t("views.overview.trend.same")
@@ -95,7 +112,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
               </span>
               <span className="trend-caption">{t("views.overview.trend.caption")}</span>
             </>
-          )} />
+          )}</>} />
         <Tile label={t("views.overview.tiles.installedApps")} value={activeApps.length || t("common.none")} icon={LayoutGrid} tone="plum"
           foot={lastInstalled && t("views.overview.tiles.lastInstalled", {
             app: appLabelOf(lastInstalled.app_label, lastInstalled.package_name),
@@ -132,10 +149,11 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
                 {hasLimit && <span className="it"><span className="sw-line" />{t("views.overview.legend.dailyLimit")}</span>}
               </div>
             )} />
+          {daily?.deviceNote && <p className="card-sub">{t("views.overview.mostUsedDaily")}</p>}
           {totals.some((v) => v > 0) ? (
             <>
               <Bars data={barData} fmt={fmtDuration} valueFmt={fmtDurationShort} highlightKey={today}
-                limits={hasLimit ? limitsMs : undefined}
+                limits={hasLimit ? limitsMs : undefined} exceeded={week.map((d) => !!d?.exceeded)}
                 limitLabel={constantLimit != null ? <Trans k="views.overview.limitLabel" params={{ value: fmtDuration(constantLimit) }}
                   tags={{ l: (c) => <span style={{ display: "block" }}>{c}</span> }} /> : undefined} />
               {hasLimit && (
@@ -198,9 +216,6 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   );
 }
 
-type OverviewPeriod = 1 | 7 | 30;
-const OVERVIEW_PERIODS: readonly OverviewPeriod[] = [1, 7, 30];
-
 /**
  * Accueil : réseaux sociaux & vidéo (depuis le temps d'écran) + sites internet
  * (chargés à la demande avec trace au journal), classés du plus utilisé au moins utilisé.
@@ -212,14 +227,13 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
   onNavigate: (view: View) => void;
 }) {
   const { t } = useI18n();
-  const [period, setPeriod] = useState<OverviewPeriod>(7);
+  const [period, setPeriod] = useStepValue<Period>("overview.period", "today", "filter");
   const [showSites, setShowSites] = useState(false);
   const [siteEvents, setSiteEvents] = useState<Pick<DomainEvent, "domain" | "action" | "occurred_at">[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
   const [sitesErr, setSitesErr] = useState<string | null>(null);
 
-  const to = obs.anchorDay;
-  const from = shiftDay(to, -(period - 1));
+  const { from, to } = periodRange(period, obs.anchorDay);
 
   // Réseaux sociaux & vidéo cumulés sur la période choisie, triés du plus utilisé au moins utilisé.
   const socialApps = useMemo(() => {
@@ -257,6 +271,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
       .select("domain,action,occurred_at")
       .eq("child_id", child.id)
       .gte("occurred_at", sinceIso)
+      .lt("occurred_at", new Date(`${shiftDay(to, 1)}T00:00:00`).toISOString())
       .order("occurred_at", { ascending: false })
       .limit(2000)
       .then(({ data, error }) => {
@@ -266,7 +281,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
         setSiteEvents((data ?? []) as Pick<DomainEvent, "domain" | "action" | "occurred_at">[]);
       });
     return () => { active = false; };
-  }, [showSites, child.id, from]);
+  }, [showSites, child.id, from, to]);
 
   const topSites = useMemo(() => {
     const acc = new Map<string, { site: string; label: string; count: number; blocked: number; isSocial: boolean }>();
@@ -286,11 +301,6 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
   }, [siteEvents]);
   const siteMax = Math.max(1, ...topSites.map((s) => s.count));
 
-  const periodLabel = (p: OverviewPeriod) =>
-    p === 1 ? t("views.overview.socialWeb.periodToday")
-      : p === 7 ? t("views.overview.socialWeb.period7d")
-        : t("views.overview.socialWeb.period30d");
-
   const openSites = () => {
     if (viewerId) reportSensitiveView("filter", child.id, viewerId);
     setShowSites(true);
@@ -300,12 +310,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
     <section className="card stack-card" aria-labelledby="ov-social-web" data-testid="overview-social-web">
       <CardHead id="ov-social-web" title={t("views.overview.socialWeb.title")} sub={t("views.overview.socialWeb.subtitle")}
         action={
-          <div className="seg ov-sw-period" role="group" aria-label={t("views.overview.socialWeb.periodLabel")}>
-            {OVERVIEW_PERIODS.map((p) => (
-              <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
-                onClick={() => setPeriod(p)}>{periodLabel(p)}</button>
-            ))}
-          </div>
+          <PeriodPicker value={period} options={PERIODS} onChange={setPeriod} />
         } />
 
       <div className="ov-sw-block">
@@ -402,7 +407,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
  */
 function TransparencyCard({ name, active, onPrivacy }: { name: string; active: boolean; onPrivacy: () => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useStepValue("overview.transparency", false, "dialog");
   const opener = useReturnFocus<HTMLButtonElement>(open, { preventScroll: true });
   const title = active ? t("views.overview.transparency.title", { name }) : t("views.overview.transparency.titleNoDevice", { name });
   const see = [

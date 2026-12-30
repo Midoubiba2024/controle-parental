@@ -26,10 +26,13 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
    arrière-plan (détail et garde-fous : `docs/02-CONFORMITE.md` §2 bis).
    **Deuxième exception, approuvée par le parent** : dans la messagerie interne, l'enfant ou
    le parent peut joindre à un message qu'il envoie lui-même des images, une courte vidéo, un
-   message vocal ou un document, qu'il choisit ou qu'il prend lui-même avec les applications du
-   système. L'application ne demande jamais CAMERA, RECORD_AUDIO ni l'accès aux fichiers, ne
-   filme ni n'enregistre jamais elle-même, jamais automatiquement, en arrière-plan ni à la
-   demande de quelqu'un d'autre (détail et garde-fous : `docs/02-CONFORMITE.md` §2 bis).
+   message vocal ou un document. L'application enfant utilise les sélecteurs du système et le
+   dictaphone du téléphone. Elle ne demande jamais CAMERA, RECORD_AUDIO ni d'accès large aux
+   fichiers et ne filme ni n'enregistre elle-même. Dans l'application parent uniquement, le
+   parent peut aussi enregistrer sa propre voix sur son appareil par un geste explicite dans
+   la conversation (60 s maximum), puis écouter et décider de l'envoi. Dans les deux applications,
+   aucun enregistrement automatique, en arrière-plan ou à distance, aucun envoi automatique de
+   vocal (détail et garde-fous dans `docs/02-CONFORMITE.md` §2 bis).
 2. **Invariants à vérifier par des tests** :
    - (a) aucune restriction active sans signal visible pour l'enfant ;
    - (b) aucune collecte ni analyse sans notification de supervision VISIBLE — seul le SOS

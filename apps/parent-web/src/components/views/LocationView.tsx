@@ -4,7 +4,7 @@ import { useLocation, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
 import { GEOFENCE_TYPE_LABEL } from "../../lib/location";
 import { isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
 import { fmtAgo, fmtDateTime, fmtDuration, localDayKey } from "../../lib/format";
-import { Crosshair, DoorOpen, House, Map as MapIcon, MapPin, Radio, ShieldCheck, Siren } from "lucide-react";
+import { Crosshair, DoorOpen, House, LocateFixed, Map as MapIcon, MapPin, Maximize2, Radio, ShieldCheck, Siren } from "lucide-react";
 import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { useI18n, Trans } from "../../i18n";
@@ -13,7 +13,10 @@ import { PositionSharingCard } from "../map/PositionSharingCard";
 import { PeriodPicker } from "../map/PeriodPicker";
 import { TrackSteps, stepPoints, useStepTexts } from "../map/TrackSteps";
 import { LocateStatus } from "../map/LocateStatus";
+import { TripsHistoryCard } from "../map/TripsHistoryCard";
 import { adressePourPosition } from "../../lib/adresses";
+import { useStepValue } from "../../lib/navigationSteps";
+import { periodRange, type Period as SharedPeriod } from "../../lib/periods";
 import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -23,8 +26,9 @@ import { dayStillThere } from "../../lib/pageLogic";
 import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
 import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
 import {
-  byDevice, dayKeyOf, dayStart, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf, stepsOf, zoneRefs,
-  type DayInfo, type Period, type Step,
+  byDevice, dayKeyOf, dayStart, fixesToTrack, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, periodOf, retentionGap, runsOf,
+  STOP_MIN_MS, stepsOf, tripsFromTrack, typicalIntervalMinutes, zoneRefs,
+  type DayInfo, type Period, type Step, type TripSummary,
 } from "../../lib/trajets";
 
 /* =============================================================================
@@ -56,12 +60,23 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const loc = useLocation(familyId, child.id);
   const days = useLocationDays(child.id);
   const texts = useStepTexts();
+  const today = dayKeyOf(new Date());
   // Serveur d'avant la migration 0109 : jour choisi parmi ceux des positions chargées.
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  // Période choisie, pour CET enfant (jamais reportée sur un autre).
-  const [choice, setChoice] = useState<{ childId: string; period: Period | null }>({ childId: child.id, period: null });
+  // Période choisie, pour CET enfant (P1 : « Aujourd'hui » par défaut, jamais reportée sur un autre).
+  const [choice, setChoice] = useState<{ childId: string; period: Period | null }>(() => ({
+    childId: child.id, period: periodOf("day", today),
+  }));
   const [trackVersion, setTrackVersion] = useState(0);
   const [focus, setFocus] = useState<(MapFocus & { step: Step | null }) | null>(null);
+  const [mapMoved, setMapMoved] = useState(false);
+  const [recenterSeq, setRecenterSeq] = useState(0);
+  const [fitAllSeq, setFitAllSeq] = useState(0);
+  // P18 / P2 — Historique des trajets et étapes sur la carte (retour d'étape).
+  const [tripsPeriod, setTripsPeriod] = useStepValue<SharedPeriod>("location.tripsPeriod", "today", "filter");
+  const [tripsTrackVersion, setTripsTrackVersion] = useState(0);
+  const [selectedTripKey, setSelectedTripKey] = useStepValue<string | null>("location.trip", null);
+  const [selectedStepKey, setSelectedStepKey] = useStepValue<string | null>("location.step", null);
   // Lot B4 : adresse exacte cherchée UNIQUEMENT sur clic explicite du parent (« Afficher l'adresse exacte »).
   const [addressLookup, setAddressLookup] = useState<{
     key: string; state: "loading" | "ok" | "empty" | "error"; label?: string;
@@ -69,12 +84,13 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const addressAbort = useRef<AbortController | null>(null);
   const mapBox = useRef<HTMLDivElement | null>(null);
 
-  const wanted = days.state === "ok" && choice.childId === child.id ? choice.period : null;
+  const wanted = days.state === "ok"
+    ? (choice.childId === child.id ? choice.period : periodOf("day", today))
+    : null;
   const track = useLocationTrack(child.id, wanted, trackVersion);
   // Les deux fonctions arrivent ensemble ; si la seconde manque quand même, comme un serveur d'avant.
   const byPeriod = days.state === "ok" && !track.absent;
   const period = byPeriod ? wanted : null;
-  const today = dayKeyOf(new Date());
   const choosePeriod = (p: Period | null) => { setChoice({ childId: child.id, period: p }); setFocus(null); };
 
   const last = loc.fixes[0] ?? null;
@@ -150,6 +166,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     return {
       groups, total: track.track.points.length, stepSec: track.track.stepSec, truncated: track.track.truncated,
       stops: steps.filter((s) => s.kind === "stop").length, moves: steps.filter((s) => s.kind === "move").length,
+      intervalMin: typicalIntervalMinutes(track.track.points, gapMs, cadence, track.track.stepSec),
     };
   }, [period, track.track, cadence, zones]);
   const retention = loc.settings?.retention_days ?? 90;
@@ -189,6 +206,33 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     label: t("views.location.map.zoneLabel", { type: GEOFENCE_TYPE_LABEL[g.type], name: g.name, radius: g.radius_m }),
   })), [loc.geofences, locale]);
 
+  // P16 — Cadrage de la carte : position actuelle au centre (vue récente et jour), trajet sur plusieurs jours.
+  const isMultiDay = period != null && period.from !== period.to;
+  const periodLastPoint = useMemo(() => {
+    let best: { lat: number; lng: number; ms: number } | null = null;
+    for (const g of periodView?.groups ?? []) {
+      const p = g.points[g.points.length - 1];
+      if (p && (!best || p.ms > best.ms)) best = { lat: p.lat, lng: p.lng, ms: p.ms };
+    }
+    return best;
+  }, [periodView]);
+  const currentPos = useMemo(() => (last ? { lat: last.latitude, lng: last.longitude } : null), [last]);
+  const followPoint = useMemo(() => {
+    if (isMultiDay) return currentPos ?? (periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : null);
+    if (period) {
+      if (periodIsLive(period, today) && last && localDayKey(last.captured_at) === today) {
+        const lastMs = Date.parse(last.captured_at);
+        if (!periodLastPoint || lastMs >= periodLastPoint.ms) return currentPos;
+      }
+      return periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : (periodIsLive(period, today) ? currentPos : null);
+    }
+    if (selectedDay) {
+      const head = shown[shown.length - 1];
+      return head ? { lat: head.latitude, lng: head.longitude } : null;
+    }
+    return currentPos;
+  }, [isMultiDay, period, periodLastPoint, currentPos, last, today, selectedDay, shown]);
+
   const markers: MapMarker[] = useMemo(() => {
     const out: MapMarker[] = [];
     const spot = (date: string, accuracy: number | null) => ({ date: fmtDateTime(date), accuracy: Math.round(accuracy ?? 0) });
@@ -212,6 +256,28 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         });
         for (const s of g.steps) {
           if (s.kind === "stop") out.push({ id: s.key, lat: s.lat, lng: s.lng, color: "var(--series-5)", kind: "stop", label: texts.label(s) });
+        }
+      }
+      // D09 : repère « position actuelle » distinct et daté quand le point visé n'est pas
+      // dans le tracé affiché (ex. avant la relecture de 30 s, ou recentrage depuis une période passée),
+      // jamais relié au trajet.
+      if (last && followPoint === currentPos) {
+        const lastMs = Date.parse(last.captured_at);
+        const inTrack = (periodView?.groups ?? []).some((g) =>
+          g.points.some((p) => Math.abs(p.ms - lastMs) <= 1000
+            && Math.abs(p.lat - last.latitude) < 1e-5
+            && Math.abs(p.lng - last.longitude) < 1e-5),
+        );
+        if (!inTrack) {
+          const isSos = sos != null && isSosFixOf(sos, last);
+          out.push({
+            id: `current-${last.id}`,
+            lat: last.latitude,
+            lng: last.longitude,
+            color: isSos ? "var(--danger)" : "var(--c-accent)",
+            kind: "current",
+            label: t(isSos ? "views.location.map.sosPositionLabel" : "views.location.map.currentPositionLabel", spot(last.captured_at, last.accuracy_m)),
+          });
         }
       }
     } else {
@@ -243,24 +309,101 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         label: focus.step ? texts.label(focus.step) : answer ?? "" });
     }
     return out;
-  }, [shown, last, selectedDay, sos, locale, period, periodView, focus, answer]);
+  }, [shown, last, selectedDay, sos, locale, period, periodView, focus, answer, followPoint, currentPos]);
+
+  // --- P18 : Historique des trajets (positions déjà gardées, sans appel extérieur) ---------
+  const tripsRange = useMemo(() => periodRange(tripsPeriod, today), [tripsPeriod, today]);
+  const oldestLoadedMs = useMemo(() => {
+    const oldest = loc.fixes[loc.fixes.length - 1];
+    return oldest ? Date.parse(oldest.captured_at) : NaN;
+  }, [loc.fixes]);
+  const todayCoveredLocally = tripsPeriod === "today"
+    && (loc.fixes.length < 1000 || (!Number.isNaN(oldestLoadedMs) && oldestLoadedMs < dayStart(today).getTime()));
+  const sameAsMapPeriod = period != null && period.from === tripsRange.from && period.to === tripsRange.to;
+  const tripsRpcPeriod: Period | null = useMemo(() => {
+    if (!byPeriod || todayCoveredLocally || sameAsMapPeriod) return null;
+    return { kind: "custom", from: tripsRange.from, to: tripsRange.to };
+  }, [byPeriod, todayCoveredLocally, sameAsMapPeriod, tripsRange.from, tripsRange.to]);
+  const tripsTrackRpc = useLocationTrack(child.id, tripsRpcPeriod, trackVersion + tripsTrackVersion);
+  // D11 : l'historique des trajets se rafraîchit selon SA propre période si elle contient
+  // aujourd'hui, même quand la carte affiche une période passée ou « Récent » (délai ≥ 30 s).
+  const tripsPeriodKey = tripsRpcPeriod ? `${tripsRpcPeriod.from}|${tripsRpcPeriod.to}` : null;
+  const tripsLive = tripsRpcPeriod != null && periodIsLive(tripsRpcPeriod, today);
+  const tripsLiveStep = tripsTrackRpc.track ? tripsTrackRpc.track.stepSec : null;
+  const tripsLiveRef = useRef({ seen: newestId, readAt: 0, timer: 0 });
+  useEffect(() => {
+    const s = tripsLiveRef.current;
+    s.readAt = Date.now();
+    return () => { window.clearTimeout(s.timer); s.timer = 0; };
+  }, [child.id, tripsPeriodKey]);
+  useEffect(() => {
+    const s = tripsLiveRef.current;
+    if (!tripsLive) { s.seen = newestId; return; }
+    if (tripsLiveStep === null || newestId === s.seen) return;
+    s.seen = newestId;
+    if (newestId === null || s.timer) return;
+    s.timer = window.setTimeout(() => {
+      s.timer = 0;
+      s.readAt = Date.now();
+      setTripsTrackVersion((n) => n + 1);
+    }, liveRereadDelayMs(tripsLiveStep, s.readAt, Date.now()));
+  }, [tripsLive, tripsLiveStep, newestId]);
+  const tripsSourceTrack = useMemo(() => {
+    if (sameAsMapPeriod && track.track) return track.track;
+    if (tripsRpcPeriod && !tripsTrackRpc.absent) return tripsTrackRpc.track;
+    return fixesToTrack(loc.fixes, tripsRange.from, tripsRange.to);
+  }, [sameAsMapPeriod, track.track, tripsRpcPeriod, tripsTrackRpc.absent, tripsTrackRpc.track, loc.fixes, tripsRange.from, tripsRange.to]);
+  const tripsHistory = useMemo(() => (
+    tripsSourceTrack ? tripsFromTrack(tripsSourceTrack, { cadenceSec: cadence, zones }) : []
+  ), [tripsSourceTrack, cadence, zones]);
+  const selectedTrip = useMemo(
+    () => (selectedTripKey ? tripsHistory.find((tr) => tr.key === selectedTripKey) ?? null : null),
+    [selectedTripKey, tripsHistory],
+  );
+  const tripShows = useRef(0);
+  const showHistoryTrip = (trip: TripSummary) => {
+    tripShows.current += 1;
+    setSelectedTripKey(trip.key);
+    setFocus({ key: `${trip.key}#${tripShows.current}`, points: trip.path, step: null });
+    mapBox.current?.scrollIntoView({ block: "nearest" });
+  };
+  useEffect(() => {
+    if (selectedTripKey === null) {
+      setFocus((cur) => (cur && cur.key.startsWith("trip-") ? null : cur));
+    }
+  }, [selectedTripKey]);
 
   // Un trait par suite de positions : jamais par-dessus un trou, jamais d'un appareil à l'autre.
-  const paths = useMemo(() => (period
-    ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
-    : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))]), [period, periodView, shown]);
+  const paths = useMemo(() => {
+    const base = period
+      ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
+      : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))];
+    return selectedTrip ? [...base, selectedTrip.path] : base;
+  }, [period, periodView, shown, selectedTrip]);
 
-  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernière position connue).
+  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernier point
+  // réellement affiché). D07 : jamais la position actuelle quand elle n'est pas dans la période ou
+  // le jour affiché — le bouton disparaît s'il n'y a aucun point à viser.
   const addressTarget = useMemo(() => {
     if (focus && focus.points.length === 1) {
       const p = focus.points[0];
       return { key: `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`, lat: p.lat, lng: p.lng };
     }
-    if (!period && last) {
-      return { key: `${last.latitude.toFixed(5)},${last.longitude.toFixed(5)}`, lat: last.latitude, lng: last.longitude };
+    let base: { lat: number; lng: number } | null = null;
+    if (period) {
+      if (!isMultiDay) {
+        if (periodLastPoint && followPoint) base = followPoint;
+        else if (last && localDayKey(last.captured_at) === period.from) base = currentPos;
+      }
+    } else if (selectedDay) {
+      const head = shown[shown.length - 1];
+      base = head ? { lat: head.latitude, lng: head.longitude } : null;
+    } else {
+      base = currentPos;
     }
+    if (base) return { key: `${base.lat.toFixed(5)},${base.lng.toFixed(5)}`, lat: base.lat, lng: base.lng };
     return null;
-  }, [focus, period, last]);
+  }, [focus, period, isMultiDay, periodLastPoint, followPoint, currentPos, last, selectedDay, shown]);
 
   useEffect(() => () => { addressAbort.current?.abort(); }, []);
 
@@ -280,12 +423,50 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
 
   // Chaque appui replace la carte, même sur la ligne déjà désignée (la carte a pu être déplacée).
   const shows = useRef(0);
+  const prevSelectedStepRef = useRef<string | null>(selectedStepKey);
   const showStep = (step: Step) => {
     shows.current += 1;
+    prevSelectedStepRef.current = step.key;
+    setSelectedStepKey(step.key);
     setFocus({ key: `${step.key}#${shows.current}`, points: stepPoints(step), step });
     // Petit écran : la carte est plus haut que la liste.
     mapBox.current?.scrollIntoView({ block: "nearest" });
   };
+  // D08 : un recadrage explicite (« Recentrer » / « Tout voir ») retire toute sélection
+  // d'arrêt ou de trajet afin qu'une relecture ultérieure ne ramène jamais sur l'ancien arrêt.
+  const clearSelection = () => {
+    prevSelectedStepRef.current = null;
+    setFocus(null);
+    setSelectedStepKey(null);
+    setSelectedTripKey(null);
+  };
+  useEffect(() => {
+    if (selectedStepKey === null) {
+      prevSelectedStepRef.current = null;
+      setFocus((cur) => (cur?.step ? null : cur));
+      return;
+    }
+    const found = (periodView?.groups ?? []).flatMap((g) => g.steps).find((s) => s.key === selectedStepKey);
+    if (!found) {
+      // D06 : la relecture confirme que l'étape n'existe plus (jour effacé) : on vide la
+      // sélection, son anneau et la cible d'adresse exacte. Jamais pendant une lecture.
+      if (period && !track.loading && track.track !== null && !track.error) {
+        prevSelectedStepRef.current = null;
+        setSelectedStepKey(null);
+        setFocus((cur) => (cur?.step ? null : cur));
+      }
+      return;
+    }
+    // D08 : ne recadrer sur une étape que sur un choix explicite du parent (ou navigation d'historique),
+    // jamais lors d'une simple relecture alors que la carte a été déplacée ou recadrée.
+    if (prevSelectedStepRef.current === selectedStepKey) return;
+    prevSelectedStepRef.current = selectedStepKey;
+    setFocus((cur) => {
+      if (cur?.step?.key === found.key) return cur;
+      shows.current += 1;
+      return { key: `${found.key}#${shows.current}`, points: stepPoints(found), step: found };
+    });
+  }, [selectedStepKey, periodView, period, track.loading, track.track, track.error]);
 
   // LOT 25 — effacement : positions par JOUR (période locale), entrées et sorties par ligne.
   const [allDays, setAllDays] = useState(false);
@@ -387,8 +568,28 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       </div>
 
       <div className="card" ref={positions.kept}>
-        <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <div className="row between" style={{ gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
+          {(markers.length > 0 || circles.length > 0) && (
+            <div className="map-controls">
+              {!isMultiDay && mapMoved && followPoint && (
+                <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter"
+                  onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
+                  <LocateFixed {...ic} size={17} />{t("views.location.map.recenter")}
+                </button>
+              )}
+              {isMultiDay && followPoint && (
+                <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter_current"
+                  onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
+                  <LocateFixed {...ic} size={17} />{t("views.location.map.recenterCurrent")}
+                </button>
+              )}
+              <button type="button" className="ghost" data-testid="map-fit-all" data-help="map_fit_all"
+                onClick={() => { clearSelection(); setFitAllSeq((n) => n + 1); }}>
+                <Maximize2 {...ic} size={17} />{t("views.location.map.fitAll")}
+              </button>
+            </div>
+          )}
         </div>
 
         {loc.fixes.length === 0 && circles.length === 0 && !period ? (
@@ -397,6 +598,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         ) : (
           <div className="map-frame" ref={mapBox}>
             <MapCanvas markers={markers} circles={circles} paths={paths} focus={focus} height={440}
+              framing={isMultiDay ? "fitTrack" : "followPosition"}
+              followPoint={followPoint}
+              onUserMove={setMapMoved}
+              recenterTrigger={recenterSeq}
+              fitAllTrigger={fitAllSeq}
               resetKey={`${child.id}|${period ? `${period.from}|${period.to}` : selectedDay ?? "recent"}`} />
           </div>
         )}
@@ -469,6 +675,19 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
               <>
                 <h3 className="trip-title">{t("views.location.steps.title")}</h3>
                 <p className="muted small" style={{ marginTop: 0 }}>{t("views.location.steps.hint")}</p>
+                {periodView.intervalMin != null && periodView.intervalMin > STOP_MIN_MS / 60_000 && (
+                  <p className="muted small" data-testid="steps-interval-hint" style={{ marginTop: 0 }}>
+                    {t("views.location.steps.intervalHint", { minutes: periodView.intervalMin })}{" "}
+                    <button type="button" className="link" data-help="location_frequency" onClick={() => {
+                      const target = document.querySelector<HTMLElement>("#location-frequency select")
+                        ?? document.getElementById("location-mode");
+                      target?.focus();
+                      target?.scrollIntoView({ block: "center" });
+                    }}>
+                      {t("views.location.steps.intervalButton")}
+                    </button>
+                  </p>
+                )}
                 {periodView.groups.map((g, n) => (
                   <section key={g.device ?? n} aria-label={periodView.groups.length > 1 ? deviceName(g.device) : undefined}>
                     {periodView.groups.length > 1 && <p className="trip-device">{deviceName(g.device)}</p>}
@@ -580,6 +799,17 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           </table></div>
         )}
       </div>
+
+      <TripsHistoryCard
+        period={tripsPeriod}
+        onPeriodChange={(next) => { setTripsPeriod(next); }}
+        trips={tripsHistory}
+        loading={tripsRpcPeriod !== null && tripsTrackRpc.loading}
+        error={tripsRpcPeriod !== null ? tripsTrackRpc.error : null}
+        onRetry={tripsRpcPeriod !== null ? tripsTrackRpc.retry : undefined}
+        selectedKey={selectedTripKey}
+        onSelectTrip={showHistoryTrip}
+      />
     </div>
   );
 }

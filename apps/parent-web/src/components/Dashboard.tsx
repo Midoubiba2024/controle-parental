@@ -2,10 +2,11 @@ import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef,
 import type { Session } from "@supabase/supabase-js";
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowRight, Bell, Blocks, CalendarClock, Clock3, Funnel, HelpCircle, House, Inbox, Gauge, Lock, LogOut, MapPin,
+  ArrowLeft, ArrowRight, Bell, Blocks, CalendarClock, Clock3, Funnel, HelpCircle, House, Inbox, Gauge, Lock, LogOut, MapPin,
   Menu, MessageCircle, Monitor, Moon, Phone, Settings, ShieldAlert, ShieldCheck, Sun, TriangleAlert, UserRoundCheck, Users, X,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import { NavigationContext, useDashboardSteps } from "../lib/navigationSteps";
 import { useTheme } from "../lib/theme";
 import { useMedia } from "../lib/media";
 import { flushAppearance } from "../lib/appearanceSync";
@@ -155,6 +156,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
       return saved && ALL_VIEWS.includes(saved) ? saved : "overview";
     } catch { return "overview"; }
   });
+  const steps = useDashboardSteps(view, familyId, childId, setView, setChildId);
   const [loading, setLoading] = useState(true);
   const [focusSos, setFocusSos] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -568,6 +570,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
    * enregistrée ; cet appareil ne reçoit plus les alertes ; puis fin de session.
    */
   async function signOutHere() {
+    window.dispatchEvent(new Event("cp:signout"));
     if ((await receivingHere()) !== false
       && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
     await flushAppearance();
@@ -581,6 +584,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
    * redemander la page affichée ramène aussi en haut, et rien ne bouge sans geste du parent.
    */
   function go(v: View, forChild?: string) {
+    steps.root(v, forChild ?? childId);
     if (forChild) setChildId(forChild);
     setView(v);
     if (drawerOpen) closeDrawer();
@@ -678,6 +682,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             {wide && <div className="header-ctl">{identity}</div>}
             <div className="header-where">
               {/* Lot A9 : le nom de la page reprend la couleur de son groupe (PC et mobile). */}
+              {steps.canGoBack && (
+                <button type="button" className="icon-btn step-back" data-help="step_back"
+                  title={t("dashboard.back")} aria-label={t("dashboard.back")} onClick={() => history.back()}>
+                  <ArrowLeft {...ic} className="flip-rtl" />
+                </button>
+              )}
               <h1><span key={view} className="page-name-pill" data-group={VIEW_SECTION[view]}><PageIcon {...ic} /><span>{t(`dashboard.viewTitle.${view}`)}</span></span></h1>
               <p className="header-date">
                 {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
@@ -780,6 +790,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             l'enfant dans la clé : remontée au changement de famille et au premier
             chargement des enfants (bonus manuel jamais adressé à un enfant périmé). */}
         <ViewErrorBoundary key={`${view}:${view === "family" ? "" : view === "settings" || view === "alerts" ? familyId ?? "" : childId ?? ""}`} onRetry={resetFailedViews}>
+        <NavigationContext.Provider value={steps.navigation}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
             <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
@@ -788,7 +799,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} luLe={obs.fetchedAt} />
           ) : view === "alerts" ? (
             <AlertsView data={alerts} children={children} familyId={familyId!}
-              onNavigate={(v, c) => openTarget(v, null, c)} />
+              onNavigate={(v, c, source) => {
+                steps.enter(v, c ?? childId, source);
+                if (v === "security") setSosRequest((n) => n + 1);
+              }} />
           ) : view === "requests" ? (
             <RequestsView familyId={familyId!} children={children} onChanged={onRequestsChanged} />
           ) : !currentChild && (children.length > 0 || !childrenRead) ? (
@@ -812,11 +826,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               onChanged={() => { void loadFamilies(); void loadChildren(); }} />
           ) : obs.loading ? (
             <ViewSkeleton />
-          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} viewerId={session.user.id} onNavigate={go} />
+          ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} viewerId={session.user.id} onNavigate={(v) => steps.enter(v, childId)} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
             : view === "apps" ? <ApplicationsView obs={obs} childId={currentChild?.id ?? null} />
             : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}
         </Suspense>
+        </NavigationContext.Provider>
         </ViewErrorBoundary>
       </main>
       <HelpTooltipLayer helpMode={helpMode} onExitHelpMode={() => setHelpMode(false)} />

@@ -284,8 +284,8 @@ const browserEndpoint = (page) => page.evaluate(async () =>
   (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint ?? null);
 /** Attend (≤ ms) qu'une condition sur l'état simulé devienne vraie ; renvoie son état final. */
 async function until(page, cond, ms = 5000) {
-  for (let i = 0; i < ms / 100 && !cond(); i++) await page.waitForTimeout(100);
-  return cond();
+  for (let i = 0; i < ms / 100 && !(await cond()); i++) await page.waitForTimeout(100);
+  return await cond();
 }
 /** Adresses enregistrées par un abonnement EXPLICITE (hors rafraîchissement), dans l'ordre. */
 const subscribes = (state) => state.calls.filter((c) => c.fn === "push_subscribe" && !c.args.p_refresh_only).map((c) => c.args.p_endpoint);
@@ -805,6 +805,51 @@ try {
   // 3 — Cloche, page « Alertes », bandeau SOS
   // ===========================================================================
   console.log("3. Cloche, page « Alertes », bandeau SOS");
+  {
+    const state = serverState({ alerts: [alert("demande", "request", { source_table: "requests", source_id: TABLES.requests[1].id })] });
+    const { context, page } = await openConsole(state, { view: "alerts" });
+    const ligne = page.locator(".alert-item");
+    const texte = ligne.locator(".alert-text");
+    await texte.waitFor();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (process.env.E2E_CAPTURES) await page.screenshot({ path: join(process.env.E2E_CAPTURES, `ligne-${width}.png`) });
+    }
+    await texte.selectText();
+    await texte.dispatchEvent("click");
+    assert.equal(await ligne.count(), 1);
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await texte.click({ delay: 650 });
+    const caseLigne = ligne.getByRole("checkbox");
+    assert.ok(await caseLigne.isChecked());
+    await texte.click();
+    assert.equal(await caseLigne.isChecked(), false);
+    await page.getByTestId("alerts-selection-bar").getByRole("button", { name: "Annuler" }).click();
+    assert.equal(state.reads.size, 0);
+    await texte.click();
+    await until(page, () => state.reads.has("demande"));
+    await page.waitForFunction(() => localStorage.getItem("cp.view") === "requests");
+    const demande = page.locator(".requests-pending .step-source");
+    await demande.waitFor({ timeout: 5000 });
+    await until(page, async () => /LEGO/i.test(await demande.innerText()));
+    assert.match(await demande.innerText(), /LEGO/i);
+    await page.locator(".topbar").getByRole("button", { name: "Retour", exact: true }).click();
+    await ligne.waitFor();
+    ok("Texte sélectionné, appui long, sélection, ouverture de la demande et retour aux alertes");
+    await context.close();
+  }
+  {
+    const cible = TABLES.app_inventory[3];
+    const state = serverState({ alerts: [alert("installation", "new_app", { source_table: "app_inventory", source_id: cible.id })] });
+    const { context, page } = await openConsole(state, { view: "alerts" });
+    await page.locator(".alert-item .alert-text").click();
+    await page.locator(".app-row.active.step-source").waitFor({ timeout: 5000 });
+    assert.equal(await page.locator(".app-row.active .nm").innerText(), cible.app_label);
+    await page.goBack();
+    await page.locator(".alert-item").waitFor();
+    ok("Installation ouverte sur l’application concernée et retour par le navigateur");
+    await context.close();
+  }
   {
     const state = serverState({
       alerts: [

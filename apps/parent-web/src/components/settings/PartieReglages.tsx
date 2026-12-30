@@ -38,15 +38,15 @@ type AttributsDetails = Omit<ComponentPropsWithoutRef<"details">, "open" | "onTo
  * Un <details> dont l'état React décide seul. L'en-tête touché reste à sa place à l'écran,
  * même quand sa voisine du dessus se referme en même temps (une seule ouverte à la fois).
  */
-export function Depliant({ ouvert, onOuvert, idTete: idEnTete, tete, className = "", children, ...attributs }: AttributsDetails & {
-  ouvert: boolean; onOuvert: (ouvert: boolean) => void; idTete?: string; tete: ReactNode; children: ReactNode;
+export function Depliant({ ouvert, onOuvert, panneau, idTete: idEnTete, tete, className = "", children, ...attributs }: AttributsDetails & {
+  ouvert: boolean; panneau?: string; onOuvert: (ouvert: boolean) => void; idTete?: string; tete: ReactNode; children: ReactNode;
 }) {
   return (
     <details {...attributs} className={`depliant ${className}`} open={ouvert}
       /* Ouvert par le navigateur (recherche dans la page) : l'état suit. Les replis du
          contenu remontent aussi jusqu'ici : seul currentTarget compte. */
       onToggle={(e) => { if (e.currentTarget.open !== ouvert) onOuvert(e.currentTarget.open); }}>
-      <summary id={idEnTete} onClick={(e) => {
+      <summary id={idEnTete} aria-controls={panneau} aria-expanded={panneau ? ouvert : undefined} onClick={(e) => {
         e.preventDefault();   // le geste natif ferait double emploi
         garderEnPlace(e.currentTarget, () => flushSync(() => onOuvert(!ouvert)));
       }}>

@@ -106,7 +106,7 @@ export function Donut({
  * - valeurs affichées au-dessus des barres quand il y en a peu (≤ 10).
  */
 export function Bars({
-  data, height = 200, fmt, valueFmt, highlightKey, limits, limitLabel,
+  data, height = 200, fmt, valueFmt, highlightKey, limits, exceeded, limitLabel,
 }: {
   data: Slice[];
   height?: number;
@@ -114,6 +114,7 @@ export function Bars({
   valueFmt?: (v: number) => string;
   highlightKey?: string;
   limits?: (number | null)[];
+  exceeded?: boolean[];
   limitLabel?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -146,7 +147,7 @@ export function Bars({
           const lim = limits?.[i] ?? null;
           const h = Math.max((d.value / max) * plotH, d.value > 0 ? 3 : 0);
           const hot = d.key === highlightKey;
-          const over = lim != null && d.value > lim * 1;
+          const over = exceeded?.[i] ?? (lim != null && d.value > lim);
           const bg = hot ? "var(--c-accent)" : over ? "var(--chart-bar-over)" : d.color;
           return (
             <div key={d.key} className={`bars-col${hot ? " hot" : ""}${over && !hot ? " over" : ""}${dense ? " dense" : ""}`}>
