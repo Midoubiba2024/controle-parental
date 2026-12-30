@@ -179,19 +179,21 @@ object Unenrollment {
         //    alors qu'elle ne supervise plus rien. Étape irréversible : jamais sur une
         //    simple lecture vide (DEVICE_REVOKED) ni une perte de session (un nouvel
         //    appairage est attendu ; toutes les restrictions sont déjà levées).
+        var teardownCompleted = true
         if (shown == SupervisionStore.UnenrollReason.DEVICE_REMOVED) {
-            runCatching { ReinforcedEnforcer(context).relinquishDeviceControl() }
-            // Android achève le retrait de l'administrateur peu après l'appel : on
-            // l'attend un court instant, puis le message suit l'état RÉEL.
-            var waitedMs = 0L
-            while (!deviceControlReleased(context) && waitedMs < RELEASE_WAIT_MS) {
-                delay(RELEASE_POLL_MS)
-                waitedMs += RELEASE_POLL_MS
-            }
+            val release = DeviceControlRelease.run(
+                isEnrolled = { store.isEnrolled },
+                relinquish = { ReinforcedEnforcer(context).relinquishDeviceControl() },
+                isReleased = { deviceControlReleased(context) },
+                wait = { delay(it) },
+            )
+            teardownCompleted = release.released
+            // Succès ou échec : la notification décrit l'état réellement constaté.
             runCatching { notifyUnenrolled(context, shown) }
         }
 
-        store.finishTeardown()
+        // Un statut non rendu reste « en attente » : le démarrage et le boot réessaieront.
+        if (teardownCompleted) store.finishTeardown()
         _finished.value = _finished.value + 1
     }
 
@@ -205,7 +207,7 @@ object Unenrollment {
         SupervisionStore.UnenrollReason.SESSION_LOST -> R.string.pairing_session_expired
         SupervisionStore.UnenrollReason.DEVICE_REVOKED -> R.string.pairing_device_revoked
         SupervisionStore.UnenrollReason.DEVICE_REMOVED ->
-            if (deviceControlReleased(context)) R.string.pairing_device_removed_released else R.string.pairing_device_revoked
+            if (deviceControlReleased(context)) R.string.pairing_device_removed_released else R.string.pairing_device_removed_retry
     }
 
     private fun deviceControlReleased(context: Context): Boolean = runCatching {
@@ -227,9 +229,7 @@ object Unenrollment {
             remove(context.packageName)
         }
         enforcer.applySuspensions(emptyList(), packages)
-        enforcer.setSystemSettingsLock(false)
-        enforcer.setUninstallProtection(false)
-        enforcer.setAlwaysOnVpn(false)
+        enforcer.releaseBaseProtections()
     }
 
     private fun notifyUnenrolled(context: Context, reason: SupervisionStore.UnenrollReason) {
@@ -263,6 +263,4 @@ object Unenrollment {
 
     private const val CHANNEL_ID = "pairing_status"
     private const val NOTIF_ID = NotificationIds.UNENROLLED
-    private const val RELEASE_WAIT_MS = 3_000L
-    private const val RELEASE_POLL_MS = 200L
 }

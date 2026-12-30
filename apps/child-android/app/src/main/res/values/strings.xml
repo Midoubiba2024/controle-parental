@@ -224,6 +224,7 @@
     <string name="pairing_error_network_rate_limited">Trop de tentatives depuis ce réseau. Réessaie dans une heure.</string>
     <string name="pairing_session_expired">La connexion de cet appareil a expiré : demande un nouveau code à ton parent.</string>
     <string name="pairing_device_revoked">Cet appareil a été retiré par ton parent : il n\'est plus supervisé et toutes les restrictions sont levées. Pour le relier à nouveau, demande un nouveau code à ton parent.</string>
+    <string name="pairing_device_removed_retry">Ton parent a retiré ce téléphone et les restrictions sont levées. Android n\'a pas encore rendu tous les droits d\'administration : l\'application réessaie automatiquement. Tu peux toujours appeler, utiliser Internet, le mode sans échec ou réinitialiser le téléphone.</string>
     <string name="notifications_off_banner">Active les notifications : elles indiquent que la supervision est en cours.</string>
     <string name="notifications_off_button">Ouvrir les réglages des notifications</string>
     <string name="unenroll_channel">État de l\'appairage</string>
@@ -464,7 +465,7 @@
          peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
          dans l'écran système des applis d'administration de l'appareil. -->
     <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
-    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, le mode sans échec, la réinitialisation, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112) restent toujours possibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
+    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation et son arrêt forcé, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112), les appels, les SMS et Internet restent toujours possibles. Le mode sans échec et la réinitialisation restent toujours disponibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
     <string name="device_admin_removed_title">Autorisation retirée</string>
     <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
     <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
@@ -679,7 +680,7 @@
     <string name="reinforced_status_active">Actif</string>
     <string name="reinforced_status_pending">En attente d\'activation</string>
     <string name="reinforced_protection_uninstall">Désinstallation protégée</string>
-    <string name="reinforced_protection_settings">Réglages système verrouillés (heure, comptes, mode sans échec, réinitialisation, VPN, DNS privé, développeur)</string>
+    <string name="reinforced_protection_settings">Réglages système verrouillés (heure, comptes, ajout d\'utilisateur, VPN, DNS privé, développeur)</string>
     <string name="reinforced_protection_vpn">Filtrage web relancé automatiquement au démarrage</string>
     <string name="reinforced_protection_suspensions">Mise en pause des applis garantie par Android</string>
     <string name="reinforced_transparency_note">Tout reste visible : les appels d\'urgence (%1$s) fonctionnent toujours, et le mode Renforcé s\'arrête quand tes parents retirent cet appareil depuis leur application parent.</string>

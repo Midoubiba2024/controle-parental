@@ -143,6 +143,9 @@ class SupervisionStore(context: Context) {
             .remove(KEY_PAIRING_BLOCKED_UNTIL)
             .remove(KEY_UNENROLL_REASON)
             .remove(KEY_UNENROLL_MAJORITY)
+            // Un nouvel appairage annule définitivement les reprises de l'ancien démontage.
+            .remove(KEY_TEARDOWN_REASON)
+            .remove(KEY_TEARDOWN_PENDING)
             .commit()
         _unenrolled.value = null
         _callConsents.value = null

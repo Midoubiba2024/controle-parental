@@ -21,9 +21,8 @@ object ReinforcedPolicy {
         // Heure & comptes : empêche de contourner les horaires ou limites.
         add(UserManager.DISALLOW_CONFIG_DATE_TIME)
         add(UserManager.DISALLOW_MODIFY_ACCOUNTS)
-        // Anti-contournement du contrôle parental : mode sans échec, réinitialisation, invité, VPN.
-        add(UserManager.DISALLOW_SAFE_BOOT)
-        add(UserManager.DISALLOW_FACTORY_RESET)
+        // Anti-contournement du contrôle parental : ajout d'utilisateur et VPN.
+        // Le mode sans échec et la remise à zéro restent des voies de secours hors ligne.
         add(UserManager.DISALLOW_ADD_USER)
         add(UserManager.DISALLOW_CONFIG_VPN)
         // Options développeur (ADB) : API 28+.
@@ -33,8 +32,9 @@ object ReinforcedPolicy {
     }
 
     /**
-     * Restrictions STRICTEMENT INTERDITES : ne jamais entraver le 112, la téléphonie ou le réseau.
-     * Vérifié par ReinforcedPolicyTest.
+     * Restrictions STRICTEMENT INTERDITES : ne jamais entraver le 112, la téléphonie,
+     * le réseau ni les voies de secours hors ligne (mode sans échec, remise à zéro).
+     * Elles sont aussi levées sur les appareils venant d'une version précédente.
      */
     val FORBIDDEN_RESTRICTIONS: Set<String> = setOf(
         UserManager.DISALLOW_OUTGOING_CALLS,
@@ -42,8 +42,13 @@ object ReinforcedPolicy {
         UserManager.DISALLOW_CONFIG_WIFI,
         UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
         UserManager.DISALLOW_AIRPLANE_MODE,
+        UserManager.DISALLOW_SAFE_BOOT,
+        UserManager.DISALLOW_FACTORY_RESET,
     )
 
     /** La désinstallation de l'appli enfant est bloquée tant que l'appareil est appairé en propriétaire. */
     fun shouldBlockUninstall(enrolled: Boolean, isDeviceOwner: Boolean): Boolean = enrolled && isDeviceOwner
+
+    /** Android 11+ : seule notre appli est protégée contre l'arrêt forcé et l'effacement de ses données. */
+    fun userControlPackages(self: String, enabled: Boolean): List<String> = if (enabled) listOf(self) else emptyList()
 }

@@ -53,7 +53,6 @@ import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
-import fr.controleparental.child.enforce.ReinforcedPolicy
 import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
@@ -667,18 +666,16 @@ class SupervisionService : Service() {
             // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
             // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
             runCatching { reinforced.applySupportMessages(enrolled = true) }
-            // Contrôle renforcé : désinstallation protégée tant que l'appareil est appairé en propriétaire.
-            runCatching {
-                reinforced.setUninstallProtection(
-                    ReinforcedPolicy.shouldBlockUninstall(enrolled = true, isDeviceOwner = reinforced.isDeviceOwner()),
-                )
-            }
+            // Protections de base maintenues à chaque synchro, y compris hors ligne
+            // avec le dernier réglage connu. Les anciennes voies de secours sont levées.
+            val settingsLocked = fetched?.ruleSet?.policy?.lockSystemSettings
+                ?: ReinforcedActivation.cachedSettingsLock(policyCache)
+            runCatching { reinforced.applyBaseProtections(enrolled = true, settingsLocked = settingsLocked) }
             if (fetched != null) {
                 // Base des applis connues : seulement d'après un inventaire de CE cycle.
                 policyClient.commitToCache(policyCache, fetched, inventory ?: emptySet())
                 manager.setRules(fetched.ruleSet)
                 manager.applyStaticSuspensions(reinforced, inventory ?: lastInstalled ?: emptySet())
-                reinforced.setSystemSettingsLock(fetched.ruleSet.policy?.lockSystemSettings == true)
             } else {
                 manager.loadFromCache()
             }

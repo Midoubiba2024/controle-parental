@@ -48,9 +48,21 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
         val app = context.applicationContext ?: context
-        // Réactivé : un retrait resté en attente n'est plus à signaler.
-        SupervisionSignal.reportProtectionsAsync(app) {
-            runCatching { PolicyCache(app).adminRemovalUnreported = false }
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                // dpm rappelle onEnabled : les protections et les règles en cache
+                // s'appliquent immédiatement, puis le parent reçoit l'état réel.
+                runCatching { ReinforcedActivation.applyNow(app) }
+                val store = runCatching { SupervisionStore(app) }.getOrNull()
+                val sent = store?.let {
+                    runCatching { withTimeoutOrNull(SIGNAL_TIMEOUT_MS) { SupervisionSignal.reportProtections(app, it) } }
+                        .getOrNull()
+                }
+                if (sent == true) runCatching { PolicyCache(app).adminRemovalUnreported = false }
+            } finally {
+                pending.finish()
+            }
         }
     }
 
