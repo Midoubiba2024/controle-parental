@@ -1385,6 +1385,18 @@ const fr = {
           one: "Dans votre liste blanche, mais encore bloqué par la règle {rules} de la liste noire.",
           other: "Dans votre liste blanche, mais encore bloqué par les règles {rules} de la liste noire.",
         },
+        allowConflictNote: {
+          one: "L’autorisation de liste blanche {rules} sera aussi retirée pour éviter toute contradiction.",
+          other: "Les autorisations de liste blanche {rules} seront aussi retirées pour éviter toute contradiction.",
+        },
+        blockAllowQuestion: {
+          one: "Retirer l’autorisation {rules} et bloquer {site} ?",
+          other: "Retirer les autorisations {rules} et bloquer {site} ?",
+        },
+        blockAllowConfirm: {
+          one: "Retirer l’autorisation et bloquer",
+          other: "Retirer les autorisations et bloquer",
+        },
       },
 
       // Journal des domaines (métadonnées)

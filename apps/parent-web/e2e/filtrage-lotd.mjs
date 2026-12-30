@@ -280,6 +280,40 @@ try {
     await fermerD01();
     console.log("✓ D01 — Garde d'action lors du retrait de règle (liste blanche et déblocage)");
   }
+
+  // ---- D02 : autorisation sur un sous-domaine / ancien www. détectée, nommée et retirée avec accord + normalisation ----
+  {
+    const sD02 = creerServeur((t) => {
+      t.filter_policy[0].log_allowed = true;
+      t.filter_rules = [
+        { id: "r-sub-allow", family_id: FAM, child_id: CHILD, domain: "m.exemple.fr", action: "allow", note: null, created_at: il(60 * MIN) },
+        { id: "r-www-allow", family_id: FAM, child_id: CHILD, domain: "www.exemple.fr", action: "allow", note: null, created_at: il(60 * MIN) },
+      ];
+      t.domain_events = [
+        ev("ed2-1", "m.exemple.fr", "allowed", 5),
+        ev("ed2-2", "www.exemple.fr", "allowed", 4),
+      ];
+    });
+    const { page: pD02, erreurs: errD02, fermer: fermerD02 } = await app.ouvrir(sD02, "filter", { taille: { width: 1280, height: 900 } });
+    const jD02 = pD02.locator("#filter-journal");
+    const rowEx = jD02.locator("tbody tr", { has: pD02.locator("code", { hasText: "exemple.fr" }) }).first();
+    await rowEx.getByRole("button", { name: "Bloquer exemple.fr" }).click();
+    // Les deux autorisations d'hôtes contradictoires sont nommées DANS la confirmation, et « Retirer de la liste blanche » est proposé.
+    const boxD02 = jD02.locator(".confirm-box");
+    await boxD02.getByRole("button", { name: "Retirer de la liste blanche" }).waitFor();
+    await boxD02.getByText(/m\.exemple\.fr/).waitFor();
+    await boxD02.getByText(/www\.exemple\.fr/).waitFor();
+    await boxD02.getByRole("button", { name: "Bloquer toujours (liste noire)" }).click();
+    await jusquA(() => sD02.tables.filter_rules.some((r) => r.domain === "exemple.fr" && r.action === "block"), "exemple.fr bloqué (normalisé)");
+    await repos(pD02);
+    assert.equal(sD02.tables.filter_rules.filter((r) => r.action === "allow").length, 0,
+      "D02 : les autorisations contradictoires (m.exemple.fr, www.exemple.fr) doivent être retirées");
+    assert.equal(sD02.tables.filter_rules.filter((r) => r.domain === "www.exemple.fr").length, 0,
+      "D02 : aucune ligne www.exemple.fr résiduelle");
+    assert.deepEqual(errD02, []);
+    await fermerD02();
+    console.log("✓ D02 — Autorisations d'hôtes / www. détectées, nommées et retirées lors du blocage");
+  }
 } finally {
   await app.arreter();
 }

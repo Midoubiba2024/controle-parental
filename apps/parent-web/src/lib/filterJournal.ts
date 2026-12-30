@@ -332,6 +332,35 @@ export function blockingRulesFor<R extends RuleLike>(site: string, hosts: readon
 }
 
 /**
+ * Règles « Autoriser » qui couvrent [site], l'un des hôtes vus pour lui, un
+ * sous-domaine, un ancien « www. » ou une adresse annexe de youtube.com.
+ * Sans les traiter, un blocage de [site] laisserait des règles contradictoires
+ * dans la liste blanche.
+ */
+export function allowingRulesFor<R extends RuleLike>(site: string, hosts: readonly string[], rules: readonly R[]): R[] {
+  const s = ruleDomain(site);
+  const youtube = siteOf(s) === "youtube.com";
+  const targets = [s, ...hosts.map(cleanHost), ...(youtube ? ["youtube.com", ...companionsOf("youtube.com")] : [])];
+  return rules.filter((r) => {
+    if (r.action !== "allow") return false;
+    const rd = ruleDomain(r.domain);
+    return targets.some((h) => ruleCoversHost(r.domain, h))
+      || coversHost(s, rd)
+      || (youtube && (rd === "youtube.com" || siteOf(rd) === "youtube.com"));
+  });
+}
+
+/**
+ * « Bloquer » [site] : règles « Autoriser » qui contrediraient le blocage sans
+ * être remplacées par l'upsert sur le nom normalisé (sous-domaine, ancien « www. »,
+ * adresse annexe de youtube.com).
+ */
+export function rulesAllowingBlock<R extends RuleLike>(site: string, rules: readonly R[]): R[] {
+  const s = ruleDomain(site);
+  return allowingRulesFor(s, [s], rules).filter((r) => r.domain !== s);
+}
+
+/**
  * « Autoriser » [site] saisi à la main dans les listes : règles « Bloquer » qui
  * le bloqueraient ENCORE, en tout ou partie — celles de blockingRulesFor, plus
  * les règles PLUS PRÉCISES (m.exemple.fr pour exemple.fr), même jamais vues dans

@@ -12,9 +12,9 @@ import { answerRequest } from "../../lib/rules";
 import type { RequestAnswerChoice } from "../../lib/requestAnswer";
 import { RequestAnswer } from "../RequestAnswer";
 import {
-  blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
+  allowingRulesFor, blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
   effectivePolicy, groupJournal, isAlwaysAllowedSite, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
-  reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, socialVideoUsed, touchesProtected, listExtent,
+  reasonKey, ruleDomain, rulesAllowingBlock, rulesBlockingAllow, rulesCovering, searchEnginesUsed, socialVideoUsed, touchesProtected, listExtent,
   type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
   type SiteGroup, type SocialVideoUsage,
   matchingPreset,
@@ -81,8 +81,9 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
         return { error: t("views.filtering.lists.ruleChangedError") };
       }
     }
+    const domain = ruleDomain(site);
     const { error } = await supabase.from("filter_rules").upsert(
-      { family_id: familyId, child_id: childId, domain: site, action: "allow" },
+      { family_id: familyId, child_id: childId, domain, action: "allow" },
       { onConflict: "child_id,domain" });
     return { error: error ? errorMessage(error) : null };
   }
@@ -614,8 +615,8 @@ function AskToBrowseCard({ f }: Base) {
   );
 }
 
-function ProtectedBlockConfirm({ id, domain, impact, onConfirm, onCancel }: {
-  id?: string; domain: string; impact: ProtectedImpact; onConfirm: () => void; onCancel: () => void;
+function ProtectedBlockConfirm({ id, domain, impact, allowConflicts = [], onConfirm, onCancel }: {
+  id?: string; domain: string; impact: ProtectedImpact; allowConflicts?: FilterRule[]; onConfirm: () => void; onCancel: () => void;
 }) {
   const { t } = useI18n();
   const promptId = useId();
@@ -633,6 +634,14 @@ function ProtectedBlockConfirm({ id, domain, impact, onConfirm, onCancel }: {
       {impact.vital.length > 0 && (
         <p className="small" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
           {t("views.filtering.lists.impactVital", { list: shortList(impact.vital) })}
+        </p>
+      )}
+      {allowConflicts.length > 0 && (
+        <p className="small" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
+          {t("views.filtering.conflict.allowConflictNote", {
+            count: allowConflicts.length,
+            rules: allowConflicts.map((r) => r.domain).join(", "),
+          })}
         </p>
       )}
       <div className="row" style={{ gap: 8, marginTop: 10 }}>
@@ -656,9 +665,19 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
   const allow = useMemo(() => f.rules.filter((r) => r.action === "allow"), [f.rules]);
   const block = useMemo(() => f.rules.filter((r) => r.action === "block"), [f.rules]);
 
-  async function saveRule(d: string, a: FilterRuleAction) {
+  async function saveRule(d: string, a: FilterRuleAction, allowConflicts: FilterRule[] = []) {
+    const domain = ruleDomain(d);
+    if (a === "block" && allowConflicts.length > 0) {
+      const { data, error: delErr } = await supabase.from("filter_rules")
+        .delete().in("id", allowConflicts.map((r) => r.id)).eq("action", "allow").select("id");
+      if (delErr) return { error: errorMessage(delErr) };
+      if ((data?.length ?? 0) < allowConflicts.length) {
+        void f.reloadSettings();
+        return { error: t("views.filtering.lists.ruleChangedError") };
+      }
+    }
     const { error } = await supabase.from("filter_rules").upsert(
-      { family_id: familyId, child_id: childId, domain: d, action: a },
+      { family_id: familyId, child_id: childId, domain, action: a },
       { onConflict: "child_id,domain" });
     return { error: error ? errorMessage(error) : null };
   }
@@ -695,7 +714,7 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
           onRemove={(id) => actions.run(id, () => removeRule(id, "allow"), f.reloadSettings)}
           reloadSettings={f.reloadSettings} />
         <SiteListCard action="block" rules={block} allRules={f.rules} actions={actions}
-          onSave={(d) => saveRule(d, "block")}
+          onSave={(d, allowConflicts) => saveRule(d, "block", allowConflicts)}
           onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
           onRemove={(id) => actions.run(id, () => removeRule(id, "block"), f.reloadSettings)}
           reloadSettings={f.reloadSettings} />
@@ -709,7 +728,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
   rules: FilterRule[];
   allRules: FilterRule[];
   actions: Actions;
-  onSave: (domain: string) => Promise<{ error: string | null }>;
+  onSave: (domain: string, allowConflicts?: FilterRule[]) => Promise<{ error: string | null }>;
   onAllowWithConflict: AllowSiteFn;
   onRemove: (id: string) => void;
   reloadSettings: () => Promise<unknown>;
@@ -722,8 +741,9 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
   const [sent, setSent] = useState("");
   const [inputErr, setInputErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ domain: string; impact: ProtectedImpact } | null>(null);
+  const [pending, setPending] = useState<{ domain: string; impact: ProtectedImpact; allowConflicts: FilterRule[] } | null>(null);
   const [conflict, setConflict] = useState<{ domain: string; blockers: FilterRule[] } | null>(null);
+  const [allowConflict, setAllowConflict] = useState<{ domain: string; allows: FilterRule[] } | null>(null);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useStepValue<boolean>(`filtering.list.${action}.expanded`, false);
 
@@ -740,12 +760,16 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
 
   function submit() {
     const n = normalizeDomainInput(domain);
-    setPending(null); setConflict(null);
+    setPending(null); setConflict(null); setAllowConflict(null);
     if (!n) { setInputErr(t("views.filtering.lists.invalidDomain")); setNotice(null); return; }
     const d = n.domain;
     setInputErr(null);
     setNotice(n.strippedWww ? t("views.filtering.lists.wwwStripped", { domain: d }) : null);
-    if (!isAllow && touchesProtected(d)) { setPending({ domain: d, impact: protectedImpact(d) }); return; }
+    if (!isAllow) {
+      const allows = rulesAllowingBlock(d, allRules);
+      if (touchesProtected(d)) { setPending({ domain: d, impact: protectedImpact(d), allowConflicts: allows }); return; }
+      if (allows.length) { setAllowConflict({ domain: d, allows }); return; }
+    }
     if (isAllow) {
       const blockers = rulesBlockingAllow(d, allRules);
       if (blockers.length) { setConflict({ domain: d, blockers }); return; }
@@ -755,7 +779,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
 
   function send(d: string, write: () => Promise<{ error: string | null }>) {
     const [key, typed, address] = [`${action} ${d}`, domain, addressField.current];
-    setPending(null); setConflict(null);
+    setPending(null); setConflict(null); setAllowConflict(null);
     setSent(key);
     void actions.run(key, async () => {
       const res = await write();
@@ -788,7 +812,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
           aria-label={`${t("views.filtering.lists.domainLabel")} — ${title}`}
           placeholder={t("views.filtering.lists.domainPlaceholder")}
           value={domain}
-          onChange={(e) => { setDomain(e.target.value); setPending(null); setConflict(null); }} />
+          onChange={(e) => { setDomain(e.target.value); setPending(null); setConflict(null); setAllowConflict(null); }} />
         <button type="submit" disabled={!domain.trim()} aria-busy={actions.busy(sent)}
           data-help={isAllow ? "site_list_add_allow" : "site_list_add_block"}
           className={isAllow ? "" : "btn-danger solid"}>
@@ -801,14 +825,45 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
       {notice && <p className="msg ok" role="status" style={{ marginTop: 6 }}>{notice}</p>}
 
       {pending && (
-        <ProtectedBlockConfirm domain={pending.domain} impact={pending.impact}
-          onConfirm={() => send(pending.domain, () => onSave(pending.domain))}
+        <ProtectedBlockConfirm domain={pending.domain} impact={pending.impact} allowConflicts={pending.allowConflicts}
+          onConfirm={() => send(pending.domain, () => onSave(pending.domain, pending.allowConflicts))}
           onCancel={() => setPending(null)} />
       )}
       {conflict && (
         <ConflictBox site={conflict.domain} blockers={conflict.blockers}
           onConfirm={() => send(conflict.domain, () => onAllowWithConflict(conflict.domain, conflict.blockers))}
           onCancel={() => setConflict(null)} />
+      )}
+      {allowConflict && (
+        <div className="confirm-box" role="group" style={{ marginTop: 6, width: "100%", whiteSpace: "normal", fontWeight: 400 }}
+          aria-label={t("views.filtering.conflict.blockAllowQuestion", {
+            count: allowConflict.allows.length,
+            rules: allowConflict.allows.map((r) => r.domain).join(", "),
+            site: allowConflict.domain,
+          })}>
+          <p style={{ margin: 0, overflowWrap: "anywhere" }}>
+            {t("views.filtering.conflict.allowConflictNote", {
+              count: allowConflict.allows.length,
+              rules: allowConflict.allows.map((r) => r.domain).join(", "),
+            })}
+          </p>
+          <p style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
+            {t("views.filtering.conflict.blockAllowQuestion", {
+              count: allowConflict.allows.length,
+              rules: allowConflict.allows.map((r) => r.domain).join(", "),
+              site: allowConflict.domain,
+            })}
+          </p>
+          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+            <button type="button" className="btn-danger solid" data-help="journal_block_always"
+              onClick={() => send(allowConflict.domain, () => onSave(allowConflict.domain, allowConflict.allows))}>
+              {t("views.filtering.conflict.blockAllowConfirm", { count: allowConflict.allows.length })}
+            </button>
+            <button type="button" className="ghost" onClick={() => setAllowConflict(null)}>
+              {t("views.filtering.lists.cancel")}
+            </button>
+          </div>
+        </div>
       )}
 
       {showSearch && (
@@ -907,9 +962,14 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
   const socialVideo = useMemo(() => socialVideoUsed(periodEvents), [periodEvents]);
   const anyProtected = useMemo(() => days.some((d) => d.sites.some((s) => touchesProtected(s.site))), [days]);
 
-  async function addBlock(site: string) {
+  async function addBlock(site: string, allowConflicts: FilterRule[] = []) {
+    const domain = ruleDomain(site);
+    if (allowConflicts.length > 0) {
+      const removed = await removeRules(allowConflicts.map((r) => r.id), "allow");
+      if (removed.error) return removed;
+    }
     const { error } = await supabase.from("filter_rules").upsert(
-      { family_id: familyId, child_id: childId, domain: site, action: "block" },
+      { family_id: familyId, child_id: childId, domain, action: "block" },
       { onConflict: "child_id,domain" });
     return { error: error ? errorMessage(error) : null };
   }
@@ -1035,7 +1095,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
                 {days.map((d) => (
                   <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} sel={webSel} selecting={selecting} actions={actions}
                     onAllow={(key, site, blockers) => actions.run(key, () => allowSite(site, blockers), f.reloadSettings)}
-                    onBlock={(key, site) => actions.run(key, () => addBlock(site), f.reloadSettings)}
+                    onBlock={(key, site, allowConflicts) => actions.run(key, () => addBlock(site, allowConflicts), f.reloadSettings)}
                     onRemoveAllow={(key, allowRules) => actions.run(key, () => removeRules(allowRules.map((r) => r.id)), f.reloadSettings)} />
                 ))}
                 <aside className="journal-legend" data-testid="journal-legend" aria-label={t("views.filtering.journal.legendTitle")}>
@@ -1110,7 +1170,7 @@ function ReasonBadge({ reason }: { reason: EventReason }) {
 function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlock, onRemoveAllow }: {
   day: string; sites: SiteGroup[]; rules: FilterRule[]; sel: EraseSelection; selecting: boolean; actions: Actions;
   onAllow: (key: string, site: string, blockers: FilterRule[]) => void;
-  onBlock: (key: string, site: string) => void;
+  onBlock: (key: string, site: string, allowConflicts: FilterRule[]) => void;
   onRemoveAllow: (key: string, allowRules: FilterRule[]) => void;
 }) {
   const { t } = useI18n();
@@ -1142,8 +1202,9 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
             // jamais de « Bloquer » / « Autoriser » en un clic.
             const prot = touchesProtected(s.site);
             const blockers = blockingRulesFor(s.site, s.hosts, rules);
-            const allowRules = rulesCovering(s.site, rules, "allow");
-            const allowedByRule = allowRules.length > 0;
+            const allowRules = allowingRulesFor(s.site, s.hosts, rules);
+            const allowConflicts = allowRules.filter((r) => r.domain !== ruleDomain(s.site));
+            const allowedByRule = rulesCovering(s.site, rules, "allow").length > 0;
             const blockedByRule = rulesCovering(s.site, rules, "block").length > 0;
             // « Autoriser » masqué seulement si une règle l'autorise ET qu'aucune ne le bloque encore.
             const canAllow = !prot && s.blocked > 0 && !(allowedByRule && blockers.length === 0);
@@ -1244,9 +1305,17 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
                     <td colSpan={cols} style={{ whiteSpace: "normal", fontWeight: 400 }}>
                       <div id={panelId} className="confirm-box" role="group" aria-label={t("views.filtering.journal.blockChoiceQuestion", { site: s.site })}>
                         <p style={{ margin: 0 }}>{t("views.filtering.journal.blockChoiceQuestion", { site: s.site })}</p>
+                        {allowConflicts.length > 0 && (
+                          <p className="small" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
+                            {t("views.filtering.conflict.allowConflictNote", {
+                              count: allowConflicts.length,
+                              rules: allowConflicts.map((r) => r.domain).join(", "),
+                            })}
+                          </p>
+                        )}
                         <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                           <button type="button" className="btn-danger solid" data-help="journal_block_always"
-                            onClick={() => { setConfirming(null); onBlock(key, s.site); }}>
+                            onClick={() => { setConfirming(null); onBlock(key, s.site, allowConflicts); }}>
                             {t("views.filtering.journal.blockAlwaysButton")}
                           </button>
                           {allowRules.length > 0 && (
@@ -1266,8 +1335,8 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
                 {openKind === "blockProtected" && (
                   <tr>
                     <td colSpan={cols} style={{ whiteSpace: "normal", fontWeight: 400 }}>
-                      <ProtectedBlockConfirm id={panelId} domain={s.site} impact={protectedImpact(s.site)}
-                        onConfirm={() => { setConfirming(null); onBlock(key, s.site); }}
+                      <ProtectedBlockConfirm id={panelId} domain={s.site} impact={protectedImpact(s.site)} allowConflicts={allowConflicts}
+                        onConfirm={() => { setConfirming(null); onBlock(key, s.site, allowConflicts); }}
                         onCancel={() => setConfirming(null)} />
                     </td>
                   </tr>

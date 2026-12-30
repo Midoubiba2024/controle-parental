@@ -671,6 +671,22 @@ test("P14 : isAlwaysAllowedSite distingue les adresses inviolables des adresses 
   assert.equal(m.isAlwaysAllowedSite("exemple.fr", ["www.exemple.fr"]), false);
 });
 
+// --- D02 : autorisations sur sous-domaine / ancien www. / annexe détectées avant blocage -------
+test("D02 : allowingRulesFor et rulesAllowingBlock repèrent les sous-domaines, www. et annexes YouTube", () => {
+  const ids = (rs) => rs.map((r) => r.id).sort();
+  const rules = [
+    rule("m.exemple.fr", "allow"),
+    rule("www.exemple.fr", "allow"),
+    rule("autre.fr", "allow"),
+    rule("exemple.fr", "block"),
+  ];
+  assert.deepEqual(ids(m.allowingRulesFor("exemple.fr", ["m.exemple.fr", "www.exemple.fr"], rules)), ["m.exemple.fr", "www.exemple.fr"]);
+  assert.deepEqual(ids(m.rulesAllowingBlock("exemple.fr", rules)), ["m.exemple.fr", "www.exemple.fr"]);
+  assert.deepEqual(ids(m.rulesAllowingBlock("exemple.fr", [rule("exemple.fr", "allow")])), [],
+    "règle exacte remplacée par l'upsert : pas un conflit");
+  assert.deepEqual(ids(m.allowingRulesFor("youtube.com", ["www.youtube.com"], [rule("googlevideo.com", "allow")])), ["googlevideo.com"]);
+});
+
 if (failures.length) {
   console.error(`check:filter — ${failures.length} échec(s) :\n` + failures.map((f) => `  ✗ ${f}`).join("\n"));
   process.exit(1);
