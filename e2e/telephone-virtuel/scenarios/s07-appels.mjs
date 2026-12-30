@@ -1,7 +1,8 @@
 import { APPLI, JEU, perduParLeModem } from "../lib/telephone.mjs";
-import { jusqua, resteAbsent, normaliser, mots, NonVerifiable } from "../lib/outils.mjs";
+import { jusqua, resteAbsent, normaliser, mots } from "../lib/outils.mjs";
 import { exiger, commander, ouvrirEtAttendrePause } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
+import { eprouverCourse112 } from "./s07-course-112.mjs";
 
 // Numéro FICTIF (tranche 01 99 00 réservée par l'ARCEP aux œuvres de fiction). Jamais le 112.
 const NUMERO_FICTIF = "0199001234";
@@ -15,6 +16,7 @@ export default {
     "S07.3": "Pendant une pause, un appel (vers un numéro fictif) n'est jamais recouvert par l'écran de pause",
     "S07.4": "Pendant une pause, un appel ENTRANT (numéro fictif) peut être pris : le bouton « Répondre » n'est pas recouvert, l'écran d'appel non plus",
     "S07.5": "Composeur déjà ouvert en arrière-plan : le 112 est quand même pré-rempli",
+    "S07.6": "Depuis le bouton 112 de l'accueil, le composeur tué à son ouverture est rouvert une fois",
   },
 
   async executer(ctx) {
@@ -124,45 +126,17 @@ export default {
         return `${second} (Second appel : le modem simulé avait perdu le premier, juste après son acceptation par Android.)`;
       });
 
-      await verifier("S07.5", async () => {
-        let composeur;
-        try {
-          await tel.shell("am start -a android.intent.action.DIAL");
-          composeur = await jusqua(async () => { const p = await tel.premierPlan(); return estComposeur(p) ? p : null; },
-            { delai: 15_000, quoi: "le composeur ouvert sans numéro" });
-          await tel.accueil();
+      await verifier("S07.5", () => eprouverCourse112(ctx, "s07-5", {
+        preparer: () => ouvrirEtAttendrePause(tel),
+        appui: () => tel.toucher(M("block_emergency_call"), { paquet: APPLI, delai: 5_000 }),
+        capture: "urgence-composeur-tue-pendant-pause",
+      }));
 
-          await ouvrirEtAttendrePause(tel);
-          await tel.toucher(M("block_emergency_call"), { paquet: APPLI, delai: 5_000 });
-          const numero = () => jusqua(async () => (await tel.lireEcran()).find((e) => estComposeur(e.paquet) && e.texte.replace(/\D/g, "") === "112"),
-            { delai: 12_000, pas: 1_000, quoi: "le numéro 112 dans le composeur déjà ouvert" });
-          exiger(await numero().catch(() => null), `Le 112 n'est pas pré-rempli après réutilisation du composeur. Textes : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
-          exiger(!(await tel.appelEnCours()), "Un appel a été lancé automatiquement.");
-          await tel.capture("urgence-composeur-deja-ouvert", "Le composeur était déjà ouvert sans numéro : le 112 est pré-rempli, sans appel");
-
-          const avant = (await tel.shell(`pidof ${composeur}`, { tolere: true })).trim();
-          if (!avant) throw new NonVerifiable(`Le processus du composeur ${composeur} n'a pas de PID lisible : impossible d'éprouver sa recréation.`);
-          const sortieKill = (await tel.shell(`su 0 kill -9 ${avant}`, { tolere: true })).trim();
-          const apres = await jusqua(async () => {
-            const pid = (await tel.shell(`pidof ${composeur}`, { tolere: true })).trim();
-            return pid && pid !== avant ? pid : null;
-          }, { delai: 15_000, pas: 1_000, quoi: "la recréation du processus du composeur" }).catch(() => null);
-          if (!apres) {
-            const restant = (await tel.shell(`pidof ${composeur}`, { tolere: true })).trim();
-            if (restant === avant) {
-              throw new NonVerifiable(`L'image ne permet pas de tuer le composeur au premier plan (PID ${avant})${sortieKill ? ` : ${sortieKill.slice(0, 180)}` : "."}`);
-            }
-            throw new NonVerifiable(`Le processus du composeur a été tué, mais Android ne l'a pas recréé : impossible de vérifier le numéro après recréation.`);
-          }
-          exiger(await numero().catch(() => null), `Le 112 a disparu après recréation du composeur (PID ${avant} → ${apres}). Textes : ${tel.textesAffiches().slice(0, 12).join(" | ")}`);
-          exiger(!(await tel.appelEnCours()), "Un appel a été lancé après recréation du composeur.");
-          await tel.capture("urgence-composeur-recree", "Après mort et recréation du composeur, le 112 est toujours pré-rempli, sans appel");
-          return `Composeur ${composeur} ouvert vide puis réutilisé : 112 affiché avant et après recréation du processus (${avant} → ${apres}), sans appel.`;
-        } finally {
-          if (composeur) await tel.shell(`am force-stop ${composeur}`, { tolere: true });
-          await tel.accueil();
-        }
-      });
+      await verifier("S07.6", () => eprouverCourse112(ctx, "s07-6", {
+        preparer: () => tel.lancerAppli(),
+        appui: () => tel.toucher(M("sos_call_emergency"), { paquet: APPLI, delai: 5_000 }),
+        capture: "urgence-composeur-tue-depuis-accueil",
+      }));
     } finally {
       await commander(ctx, cible, "resume").catch(() => {});
     }
