@@ -642,13 +642,13 @@ cas("Demandes : pendant l'envoi d'une décision, l'autre demande reste utilisabl
   egal(s.tables.time_grants.length, 1, "un seul bonus pour deux appuis");
 });
 
-const bonus = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Octroyer un bonus" }) });
+const bonus = (page) => page.locator(".card", { has: page.getByRole("heading", { name: "Offrir un bonus" }) });
 
 cas("Demandes : « Offrir » dit que le bonus est donné, un second appui pendant l'envoi est ignoré", "requests", null, async ({ s, page }) => {
   const enregistre = await ecouterEnregistre(page);
   const envoi = s.retenir("POST time_grants", { moment: "avant", fois: 1 });
   const offrir = bonus(page).getByRole("button", { name: "Offrir" });
-  await bonus(page).getByLabel("min", { exact: true }).fill("20");
+  await bonus(page).getByLabel("Durée", { exact: true }).fill("20");
   await offrir.click();
   await envoi.attendre();
   await enCours(offrir, "« Offrir »");
@@ -1685,6 +1685,7 @@ const debordements = (page) => page.evaluate(() => {
   const dehors = [];
   for (const el of document.querySelectorAll("main .card, main .card *, main .banner")) {
     if (el.closest(".tbl-wrap, .map-frame, .visually-hidden, svg")) continue;
+    if (el.parentElement?.closest(".period-picker-scroll")) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     if (r.right > large + 1 || r.left < -1) dehors.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} (${Math.round(r.left)} → ${Math.round(r.right)}) « ${(el.textContent ?? "").trim().slice(0, 40)} »`);

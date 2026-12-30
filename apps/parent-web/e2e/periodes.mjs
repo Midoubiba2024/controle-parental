@@ -4,6 +4,27 @@ import { join } from "node:path";
 import { creerServeur, demarrer } from "./lib/console-simulee.mjs";
 
 const app = await demarrer({ nom: "periodes", port: 4196 });
+
+async function verifierRangee(page, selector) {
+  const mesure = await page.locator(selector).evaluate((el) => {
+    const boutons = [...el.querySelectorAll("button")];
+    const actif = el.querySelector("[aria-pressed=true]").getBoundingClientRect();
+    const cadre = el.getBoundingClientRect();
+    return {
+      lignes: new Set(boutons.map((b) => Math.round(b.getBoundingClientRect().y))).size,
+      hauteurs: boutons.map((b) => b.getBoundingClientRect().height),
+      defilement: getComputedStyle(el).overflowX,
+      defile: el.scrollWidth > el.clientWidth,
+      actifVisible: actif.left >= Math.max(0, cadre.left) - 1 && actif.right <= Math.min(innerWidth, cadre.right) + 1,
+    };
+  });
+  assert.equal(mesure.lignes, 1, `${selector} reste sur une rangée`);
+  assert.ok(["auto", "scroll"].includes(mesure.defilement), `${selector} défile horizontalement`);
+  assert.ok(mesure.defile, `${selector} a réellement un défilement`);
+  assert.ok(mesure.hauteurs.every((h) => h >= 44), `${selector} garde des cibles de 44 px`);
+  assert.ok(mesure.actifVisible, `${selector} garde le choix actif visible`);
+}
+
 try {
   {
     const s = creerServeur((tables) => {
@@ -14,11 +35,16 @@ try {
     });
     const { page, fermer } = await app.ouvrir(s, "requests");
     assert.equal(await page.locator(".request-history .alert-item").count(), 1);
-    assert.match(await page.getByTestId("requests-summary").innerText(), /22.min/);
+    assert.match(await page.getByTestId("requests-summary").innerText(), /Bonus sur toutes les limites · 22.min/);
+    assert.match(await page.locator(".bonus-form").innerText(), /\+ 15 min sur toutes les limites aujourd’hui/);
+    assert.equal(await page.getByRole("heading", { name: "Offrir un bonus", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("heading", { name: "Octroyer un bonus", exact: true }).count(), 0);
     await page.getByRole("button", { name: /7.jours/ }).click();
     assert.equal(await page.locator(".request-history .alerts-day-head").count(), 2);
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 390, 360]) {
       await page.setViewportSize({ width, height: 844 });
+      if (width < 390) await page.locator(".request-history .screen-periods button").last().click();
+      if (width <= 390) await verifierRangee(page, ".request-history .screen-periods");
       const attente = await page.locator(".requests-pending").boundingBox();
       const historique = await page.locator(".request-history").boundingBox();
       assert.ok(attente.y + attente.height <= historique.y);
@@ -56,9 +82,21 @@ try {
     if (vue === "calls") attendus.push("Tout");
     assert.deepEqual((await choix.allInnerTexts()).map((s) => s.replaceAll(" ", " ")), attendus, vue);
     assert.equal(await choix.first().getAttribute("aria-pressed"), "true");
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 390, 360]) {
       await page.setViewportSize({ width, height: 844 });
+      if (width <= 390) {
+        await choix.last().click();
+        await verifierRangee(page, ".screen-periods");
+      }
       await capturerPage(page, join(app.captures, `${vue}-${width}.png`));
+      if (width === 360) {
+        await page.evaluate(() => { document.documentElement.dir = "rtl"; });
+        await choix.first().click();
+        await verifierRangee(page, ".screen-periods");
+        await choix.last().click();
+        await verifierRangee(page, ".screen-periods");
+        await page.evaluate(() => { document.documentElement.dir = "ltr"; });
+      }
     }
     await choix.nth(3).click();
     assert.equal(await choix.nth(3).getAttribute("aria-pressed"), "true");

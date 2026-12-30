@@ -1562,11 +1562,23 @@ essai("Bonus accordé sans retrait", async () => {
     const panneau = await ouvrir(page, "time");
     assert.match(await panneau.getByTestId("time-bonus-today").innerText(), /Limite de base.*17.min de bonus/);
     assert.equal(await panneau.getByRole("button", { name: /Retirer.*bonus/ }).count(), 0);
-    for (const width of [390, 1280]) {
+    for (const width of [390, 360, 1280]) {
       await page.setViewportSize({ width, height: 900 });
+      const mesure = await panneau.locator("> .reglages-corps").evaluate((corps) => {
+        const ligne = corps.querySelector(".time-today-line");
+        const valeur = ligne.querySelector(".time-today-value");
+        const barre = ligne.querySelector(".meter").getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(valeur);
+        const fragments = [...range.getClientRects()];
+        const v = valeur.getBoundingClientRect();
+        return { fragments: fragments.length, valeur: v.y + v.height / 2, barre: barre.y + barre.height / 2 };
+      });
+      assert.equal(mesure.fragments, 1, `fraction sur une ligne à ${width}`);
+      assert.ok(Math.abs(mesure.valeur - mesure.barre) < 4, `barre sur la ligne des durées à ${width} : ${JSON.stringify(mesure)}`);
       if (captures) await panneau.locator("> .reglages-corps").screenshot({ path: join(captures, `bonus-jour-${width}.png`) });
     }
-    ok("Le bonus reste détaillé sans bouton de retrait");
+    ok("Le bonus reste détaillé, la fraction et sa barre ne se coupent pas");
   });
 });
 
@@ -1631,9 +1643,22 @@ essai("Bonus ciblé par catégorie et application", async () => {
     const zone = await ouvrir(page, "bonus");
     const cible = zone.getByLabel("Pour", { exact: true });
     assert.equal(await cible.inputValue(), "all");
+    assert.match(await zone.innerText(), /\+ 15 min sur toutes les limites aujourd’hui/);
+    const champs = await zone.locator(".inline").evaluate((ligne) => {
+      const labels = [...ligne.querySelectorAll(":scope > label")].map((el) => el.getBoundingClientRect());
+      const controle = [...ligne.querySelectorAll("input, select")].map((el) => el.getBoundingClientRect());
+      const unite = ligne.querySelector(".unit-field").lastChild;
+      const range = document.createRange();
+      range.selectNode(unite);
+      const u = range.getBoundingClientRect();
+      return { labels: labels.map((b) => b.y), controles: controle.map((b) => b.y), unite: [u.y, u.bottom], champ: [controle[0].y, controle[0].bottom] };
+    });
+    assert.ok(Math.abs(champs.labels[0] - champs.labels[1]) < 2, "libellés du bonus sur la même ligne de base");
+    assert.ok(Math.abs(champs.controles[0] - champs.controles[1]) < 2, "champs du bonus alignés");
+    assert.ok(champs.unite[0] >= champs.champ[0] && champs.unite[1] <= champs.champ[1], "unité à côté du champ");
     await cible.selectOption("category");
     await zone.getByLabel("Catégorie", { exact: true }).selectOption("game");
-    await zone.getByLabel("min", { exact: true }).fill("17");
+    await zone.getByLabel("Durée", { exact: true }).fill("17");
     await bouton(zone, "Offrir").click();
     await serveur.calme(page);
     assert.deepEqual(serveur.tables.time_grants.map((g) => g.scope_package).sort(), jeux.map((a) => a.package_name).sort());

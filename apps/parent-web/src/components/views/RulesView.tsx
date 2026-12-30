@@ -209,12 +209,12 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
       aVerifier={w.notedIn("time") || (texts.daily ?? savedDaily) !== savedDaily || DOW_ORDER.some((d) => (texts[d] ?? savedDay(d)) !== savedDay(d))}
       resume={t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage })}>
 
-      <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+      <div className="time-today-line">
         <span className="muted small">{t("views.rules.timeLimits.today")}</span>
-        <span style={{ fontWeight: 700 }}>{usage}</span>
+        <span className="time-today-value">{usage}</span>
+        <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
+          color={effLimit != null && usageTodayTotal / 60000 > effLimit ? "var(--c-danger)" : "var(--c-accent)"} />
       </div>
-      <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
-        color={effLimit != null && usageTodayTotal / 60000 > effLimit ? "var(--c-danger)" : "var(--c-accent)"} />
       {bonusToday > 0 && (
         <div className="bonus-today-bar" data-testid="time-bonus-today">
           <span className="small">

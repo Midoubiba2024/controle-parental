@@ -101,13 +101,14 @@ function BonusForm({ familyId, child, onDone }: {
 
   return (
     <form className="bonus-form" onSubmit={grant} onChange={() => setDone(null)}>
-      <div className="inline">
+      <div className="inline bonus-fields">
         <label className="unit-field">
-          <input type="number" inputMode="numeric" min={1} max={1440} required value={minutes}
+          <span>{t("views.requests.grantBonus.duration")}</span>
+          <input aria-label={t("views.requests.grantBonus.duration")} type="number" inputMode="numeric" min={1} max={1440} required value={minutes}
             onChange={(e) => setMinutes(e.target.value)} />
-          {t("views.requests.grantBonus.unit")}
+          <span aria-hidden="true">{t("views.requests.grantBonus.unit")}</span>
         </label>
-        <label>{t("views.requests.grantBonus.for")}
+        <label><span>{t("views.requests.grantBonus.for")}</span>
           <select aria-label={t("views.requests.grantBonus.for")} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
             {(["all", "category", "apps"] as const).map((s) => <option key={s} value={s}>{t(`views.requests.grantBonus.${s}`)}</option>)}
           </select>
@@ -134,7 +135,9 @@ function BonusForm({ familyId, child, onDone }: {
             </label>)}
         </div>
       </>}
-      {valid && <strong aria-live="polite">{t("views.requests.grantBonus.review", { minutes: Number(minutes), recipients })}</strong>}
+      {valid && <strong aria-live="polite">{scope === "all"
+        ? t("views.requests.grantBonus.reviewAll", { minutes: Number(minutes) })
+        : t("views.requests.grantBonus.review", { minutes: Number(minutes), recipients })}</strong>}
       <button data-help="bonus" aria-busy={giving.busy("bonus")} disabled={!valid} type="submit">{t("views.requests.grantBonus.submit")}</button>
       <ActionError text={giving.errorOf("bonus")} />
       {done && <p className="msg ok" role="status">{done}</p>}

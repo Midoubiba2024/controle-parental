@@ -2870,6 +2870,11 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .alerts-card .alert-actions button { min-height: 44px; }
 
 .seg.screen-periods button { min-height: 44px; }
+.seg.screen-periods.period-picker-scroll {
+  width: 100%; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+  overscroll-behavior-inline: contain; scroll-padding-inline: 2px; scrollbar-width: thin;
+}
+.seg.screen-periods.period-picker-scroll button { flex: none; white-space: nowrap; }
 
 .app-days, .sv-chart-wrap .sv-bars {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 56px), 1fr));
@@ -2898,6 +2903,10 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 
 .daily-pair { font-size: clamp(17px, 2vw, 25px); white-space: normal; overflow-wrap: anywhere; }
 .daily-meter { width: 100%; display: grid; gap: 6px; margin-block-end: 4px; }
+.time-today-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; margin-bottom: 6px; }
+.time-today-line > .muted { grid-column: 1 / -1; }
+.time-today-value { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.time-today-line .meter { margin: 0; }
 
 /* Les deux enfants de la carte ouverte occupent chacun une place dans la grille.
    La ligne explicite du panneau laisse le placement automatique remplir les autres cases. */
@@ -2933,7 +2942,14 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .bonus-form { display: grid; gap: 12px; max-width: 640px; overflow-wrap: anywhere; }
 .bonus-form > *, .bonus-form label { min-width: 0; max-width: 100%; }
 .bonus-form :is(button, select, input:not([type=checkbox]), label) { min-height: 44px; }
-.bonus-form .inline label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bonus-form .bonus-fields { align-items: start; }
+.bonus-form .bonus-fields > label {
+  display: grid; grid-template-columns: auto auto; align-items: center; justify-content: start;
+  flex-wrap: nowrap; gap: 4px 8px;
+}
+.bonus-form .bonus-fields > label > span:first-child { grid-column: 1 / -1; }
+.bonus-form .bonus-fields > label:not(.unit-field) { grid-template-columns: minmax(0, 1fr); }
+.bonus-form .bonus-fields :is(input, select) { margin: 0; }
 .bonus-form p { margin: 0; }
 .bonus-targets { max-height: 250px; overflow: auto; }
 .bonus-targets .check { align-items: center; padding: 6px; border-bottom: 1px solid var(--c-divider); }

@@ -1155,7 +1155,7 @@ const fr = {
       emptyHistory: "Aucune décision sur cette période.",
       recentOnly: "L’historique porte sur les 100 dernières demandes.",
       summary: "Aujourd’hui en famille",
-      global: "Bonus pour tout · {minutes} min",
+      global: "Bonus sur toutes les limites · {minutes} min",
       targeted: "{name} · {app} · + {minutes} min",
       unblocked: "Déblocages · applications ({apps}) · sites ({sites})",
       changedError: "Cette demande a changé entre-temps. Vérifiez-la avant de répondre.",
@@ -1181,8 +1181,9 @@ const fr = {
 
       grantBonus: {
         childLabel: "Enfant qui reçoit le bonus",
-        title: "Octroyer un bonus",
+        title: "Offrir un bonus",
         for: "Pour",
+        duration: "Durée",
         all: "Tout",
         apps: "Des applications",
         category: "Une catégorie",
@@ -1190,6 +1191,7 @@ const fr = {
         appsHint: "Chaque application cochée reçoit ces minutes en plus sur ses limites. Le temps affiché est celui d’aujourd’hui.",
         categoryHint: "Chaque application actuellement installée de cette catégorie reçoit ces minutes. Les installations futures ne sont pas incluses.",
         review: "+ {minutes} min pour {recipients} aujourd’hui",
+        reviewAll: "+ {minutes} min sur toutes les limites aujourd’hui",
         hint: "Ajoute des minutes à toutes les limites du jour : temps d’écran, catégories et applications.",
         unit: "min",
         submit: "Offrir",
