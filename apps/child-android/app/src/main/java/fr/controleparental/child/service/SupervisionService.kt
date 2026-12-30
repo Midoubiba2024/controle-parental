@@ -311,25 +311,30 @@ class SupervisionService : Service() {
         val cb = object : ConnectivityManager.NetworkCallback() {
             // Le réseau déjà présent est couvert par la synchro de démarrage.
             private var initial = runCatching { cm.activeNetwork }.getOrNull()
-            private val validated = mutableSetOf<Network>()
-            private val interrupted = mutableSetOf<Network>()
+            private val awaitingValidation = mutableMapOf<Network, Long>()
 
             override fun onAvailable(network: Network) {
-                if (network != initial) recovery.available(SystemClock.elapsedRealtime())
+                val now = SystemClock.elapsedRealtime()
+                if (network != initial) {
+                    awaitingValidation[network] = now
+                    recovery.available(now)
+                }
                 initial = null
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                // Une box peut retrouver Internet sans perdre la connexion Wi-Fi.
+                val now = SystemClock.elapsedRealtime()
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                    validated.add(network)
-                    if (interrupted.remove(network)) recovery.available(SystemClock.elapsedRealtime())
-                } else if (validated.remove(network)) interrupted.add(network)
+                    awaitingValidation.remove(network)?.let { recovery.validated(now, it) }
+                } else {
+                    // Première validation encore attendue ou perte d'Internet
+                    // sans perte du Wi-Fi (box, portail captif).
+                    awaitingValidation.putIfAbsent(network, now)
+                }
             }
 
             override fun onLost(network: Network) {
-                validated.remove(network)
-                interrupted.remove(network)
+                awaitingValidation.remove(network)
                 if (initial == network) initial = null
             }
         }

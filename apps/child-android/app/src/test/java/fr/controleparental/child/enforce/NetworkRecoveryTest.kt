@@ -54,4 +54,69 @@ class NetworkRecoveryTest {
             assertTrue(r.take(120_000).isEmpty())
         }
     }
+
+    private fun apresDeuxEchecsDuFiltre(): NetworkRecovery {
+        val r = NetworkRecovery()
+        r.available(0)
+        r.take(0)
+        r.finished(Read.RULES, true, 10)
+        r.finished(Read.COMMANDS, true, 20)
+        r.finished(Read.FILTER, false, 30)
+        assertEquals(listOf(Read.FILTER), r.take(1_030))
+        r.finished(Read.FILTER, false, 1_100)
+        assertFalse(r.busy())
+        return r
+    }
+
+    @Test fun retourApresDeuxEchecsAvantCinqSecondes() {
+        val r = apresDeuxEchecsDuFiltre()
+        r.available(4_000)
+        assertEquals(listOf(Read.FILTER), r.take(4_000))
+    }
+
+    @Test fun signalPendantLePremierEssaiConserveSiLaRepriseEchoueAussi() {
+        val r = NetworkRecovery()
+        r.available(0)
+        r.take(0)
+        r.available(100)
+        r.finished(Read.FILTER, false, 200)
+        assertEquals(listOf(Read.FILTER), r.take(1_200))
+        r.finished(Read.FILTER, false, 1_300)
+        assertTrue(r.take(2_299).isEmpty())
+        assertEquals(listOf(Read.FILTER), r.take(2_300))
+        r.finished(Read.FILTER, false, 2_400)
+        assertTrue(r.take(20_000).isEmpty())
+    }
+
+    @Test fun signalPendantLaRepriseQuiEchoue() {
+        val r = NetworkRecovery()
+        r.available(0)
+        r.take(0)
+        r.finished(Read.FILTER, false, 30)
+        r.take(1_030)
+        r.available(1_100)
+        r.available(1_200)
+        r.finished(Read.FILTER, false, 1_300)
+        assertTrue(r.take(1_301).isEmpty())
+        assertEquals(listOf(Read.FILTER), r.take(2_300))
+        r.finished(Read.FILTER, false, 2_500)
+        assertTrue(r.take(20_000).isEmpty())
+    }
+
+    @Test fun premiereValidationTardiveRelanceSeulementLeFiltreEnEchec() {
+        val r = apresDeuxEchecsDuFiltre()
+        r.validated(8_000, availableAt = 0)
+        assertEquals(listOf(Read.FILTER), r.take(8_000))
+    }
+
+    @Test fun lesCinqSecondesPartentDuSuccesDeChaqueLecture() {
+        val r = NetworkRecovery()
+        r.available(0)
+        r.take(0)
+        r.finished(Read.FILTER, true, 4_500)
+        r.finished(Read.COMMANDS, true, 100)
+        r.finished(Read.RULES, true, 3_000)
+        r.available(5_100)
+        assertEquals(listOf(Read.COMMANDS), r.take(5_100))
+    }
 }

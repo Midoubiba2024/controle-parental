@@ -11,16 +11,24 @@ class NetworkRecovery {
     private val pending = mutableMapOf<Read, Long>()
     private val running = mutableSetOf<Read>()
     private val retried = mutableSetOf<Read>()
-    private var lastSignal: Long? = null
+    private val lastSuccess = mutableMapOf<Read, Long>()
+    private val signalledWhileRunning = mutableSetOf<Read>()
     private var reportPending = false
 
+    fun available(now: Long) = signal(now, null)
+
+    // Une validation tardive ne rejoue pas le travail déjà fait sur ce réseau.
+    fun validated(now: Long, availableAt: Long) = signal(now, availableAt)
+
     @Synchronized
-    fun available(now: Long) {
-        if (lastSignal?.let { now - it < 5_000L } == true) return
-        lastSignal = now
-        reportPending = true
+    private fun signal(now: Long, availableAt: Long?) {
         for (read in Read.entries) {
-            if (read !in running && read !in pending) {
+            val success = lastSuccess[read]
+            if (success != null && (now - success < 5_000L || (availableAt != null && success >= availableAt))) continue
+            if (read in running) {
+                signalledWhileRunning.add(read)
+            } else if (read !in pending) {
+                reportPending = true
                 pending[read] = now
                 retried.remove(read)
             }
@@ -39,7 +47,16 @@ class NetworkRecovery {
 
     @Synchronized
     fun finished(read: Read, success: Boolean, now: Long) {
-        if (running.remove(read) && !success && retried.add(read)) pending[read] = now + 1_000L
+        if (!running.remove(read)) return
+        if (success) {
+            signalledWhileRunning.remove(read)
+            lastSuccess[read] = now
+        } else {
+            lastSuccess.remove(read)
+            // Garder le signal reçu en vol jusqu'au résultat de la reprise
+            // automatique. Si elle échoue aussi, une seule lecture supplémentaire.
+            if (retried.add(read) || signalledWhileRunning.remove(read)) pending[read] = now + 1_000L
+        }
     }
 
     @Synchronized
