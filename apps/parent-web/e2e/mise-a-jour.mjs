@@ -536,7 +536,7 @@ cas("champ-occupe", "Le parent est déjà dans le champ : un ancien texte ne s'�
   // Au rechargement, le curseur est dans le champ dès que celui-ci apparaît.
   await p.page.addInitScript((nom) => {
     window.__occupe = true;
-    new MutationObserver(() => { if (window.__occupe) document.querySelector(`input[aria-label="${nom}"]`)?.focus(); })
+    new MutationObserver(() => { if (window.__occupe) document.querySelector(`input[aria-label="${nom}"], textarea[aria-label="${nom}"]`)?.focus(); })
       .observe(document, { childList: true, subtree: true });
   }, await p.champMessage().getAttribute("aria-label"));
   await p.page.reload();

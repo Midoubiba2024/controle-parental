@@ -730,7 +730,7 @@ function MessagingAppsCard({ obs }: { obs: ObservationData }) {
   const [period, setPeriod] = useStepValue<SharedPeriod>("messages.appsPeriod", "today", "filter");
   const { from, to } = useMemo(() => periodRange(period, obs.anchorDay), [obs.anchorDay, period]);
   const days = useMemo(() => messagingDays(obs.usage, from, to), [obs.usage, from, to]);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useStepValue<string | null>("messages.appsDay", null);
   const activeDay: MessagingDay | null = (picked && days.find((d) => d.day === picked)) || days[0] || null;
   const more = useShowMore(days, 7);
 
@@ -749,7 +749,7 @@ function MessagingAppsCard({ obs }: { obs: ObservationData }) {
         title={t("views.messages.appsCard.title")}
         sub={t("views.messages.appsCard.sub")} />
 
-      <PeriodPicker value={period} options={PERIODS} onChange={(next) => { setPicked(null); setPeriod(next); }}
+      <PeriodPicker value={period} options={PERIODS} onChange={(next) => { setPeriod(next); }}
         label={t("views.messages.appsCard.periodLabel")} />
 
       {days.length === 0 ? (
@@ -777,7 +777,7 @@ function MessagingAppsCard({ obs }: { obs: ObservationData }) {
               const on = activeDay?.day === d.day;
               return (
                 <button key={d.day} type="button" className={`msg-day-btn${on ? " on" : ""}`}
-                  aria-pressed={on} onClick={() => setPicked(d.day)}>
+                  aria-pressed={on} onClick={() => setPicked(picked === d.day ? null : d.day)}>
                   <span className="msg-day-name">{fmt.dayFull(d.day)}</span>
                   <span className="msg-day-dur">{fmtAppDur(d.ms, t)}</span>
                 </button>

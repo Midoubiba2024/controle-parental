@@ -714,7 +714,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
   const [pending, setPending] = useState<{ domain: string; impact: ProtectedImpact } | null>(null);
   const [conflict, setConflict] = useState<{ domain: string; blockers: FilterRule[] } | null>(null);
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useStepValue<boolean>(`filtering.list.${action}.expanded`, false);
 
   const sorted = useMemo(
     () => [...rules].sort((a, b) => a.domain.localeCompare(b.domain, locale)),
@@ -838,7 +838,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
           {canExpand && (
             <button type="button" className="link site-list-expand" data-help="site_list_expand"
               aria-expanded={expanded} aria-controls={listId}
-              onClick={() => setExpanded((v) => !v)}>
+              onClick={() => setExpanded(!expanded)}>
               {t(expanded ? "views.filtering.lists.collapseList" : "views.filtering.lists.expandAll")}
             </button>
           )}

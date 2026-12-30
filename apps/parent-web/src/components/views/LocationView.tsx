@@ -72,9 +72,10 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const [mapMoved, setMapMoved] = useState(false);
   const [recenterSeq, setRecenterSeq] = useState(0);
   const [fitAllSeq, setFitAllSeq] = useState(0);
-  // P18 — Historique des trajets : période partagée (« Aujourd'hui » par défaut) et trajet ouvert sur la carte (retour d'étape).
+  // P18 / P2 — Historique des trajets et étapes sur la carte (retour d'étape).
   const [tripsPeriod, setTripsPeriod] = useStepValue<SharedPeriod>("location.tripsPeriod", "today", "filter");
   const [selectedTripKey, setSelectedTripKey] = useStepValue<string | null>("location.trip", null);
+  const [selectedStepKey, setSelectedStepKey] = useStepValue<string | null>("location.step", null);
   // Lot B4 : adresse exacte cherchée UNIQUEMENT sur clic explicite du parent (« Afficher l'adresse exacte »).
   const [addressLookup, setAddressLookup] = useState<{
     key: string; state: "loading" | "ok" | "empty" | "error"; label?: string;
@@ -365,10 +366,24 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const shows = useRef(0);
   const showStep = (step: Step) => {
     shows.current += 1;
+    setSelectedStepKey(step.key);
     setFocus({ key: `${step.key}#${shows.current}`, points: stepPoints(step), step });
     // Petit écran : la carte est plus haut que la liste.
     mapBox.current?.scrollIntoView({ block: "nearest" });
   };
+  useEffect(() => {
+    if (selectedStepKey === null) {
+      setFocus((cur) => (cur?.step ? null : cur));
+      return;
+    }
+    const found = (periodView?.groups ?? []).flatMap((g) => g.steps).find((s) => s.key === selectedStepKey);
+    if (!found) return;
+    setFocus((cur) => {
+      if (cur?.step?.key === found.key) return cur;
+      shows.current += 1;
+      return { key: `${found.key}#${shows.current}`, points: stepPoints(found), step: found };
+    });
+  }, [selectedStepKey, periodView]);
 
   // LOT 25 — effacement : positions par JOUR (période locale), entrées et sorties par ligne.
   const [allDays, setAllDays] = useState(false);
@@ -704,7 +719,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
 
       <TripsHistoryCard
         period={tripsPeriod}
-        onPeriodChange={(next) => { setSelectedTripKey(null); setTripsPeriod(next); }}
+        onPeriodChange={(next) => { setTripsPeriod(next); }}
         trips={tripsHistory}
         loading={tripsRpcPeriod !== null && tripsTrackRpc.loading}
         error={tripsRpcPeriod !== null ? tripsTrackRpc.error : null}

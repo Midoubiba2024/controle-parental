@@ -17,13 +17,22 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { creerServeur, demarrer, jusquA, pause } from "./lib/console-simulee.mjs";
 import { capturerPage } from "./lib/capture-page.mjs";
-import { TABLES } from "./fixtures.mjs";
+import { TABLES, dayKey } from "./fixtures.mjs";
 
 const FAM = TABLES.families[0].id;
 const CHILD = TABLES.children[0].id;
-const MIN = 60_000;
-const H = 60 * MIN;
 const il = (ms) => new Date(Date.now() - ms).toISOString();
+const FUSEAU = "Europe/Paris";
+const cleJour = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: FUSEAU, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const aParis = (jourStr, h, min) => {
+  const [an, m, j] = jourStr.split("-").map(Number);
+  for (const dec of [1, 2]) {
+    const t = new Date(Date.UTC(an, m - 1, j, h - dec, min));
+    const lu = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t);
+    if (cleJour(t) === jourStr && lu === `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`) return t.toISOString();
+  }
+  return new Date(`${jourStr}T12:00:00Z`).toISOString();
+};
 
 const app = await demarrer({ nom: "messagerie-lotd", port: 4201 });
 
@@ -37,15 +46,16 @@ try {
   // ---- 1. Présentation, Aujourd'hui par défaut, émojis seuls, coches, thèmes, Entrée/Maj+Entrée, recherche, Plus, mode ----
   {
     const s = creerServeur((t) => {
-      const now = Date.now();
-      // 2 messages hier + 5 messages aujourd'hui (dont regroupés, lu, non lu, émoji seul)
+      const auj = dayKey(0);
+      const hier = dayKey(1);
+      // 2 messages hier + 4 messages aujourd'hui (dont regroupés, lu, non lu, émoji seul)
       t.messages = [
-        { id: "m-hier-1", family_id: FAM, child_id: CHILD, sender: "parent", body: "Message d’hier soir", read_at: new Date(now - 26 * H).toISOString(), created_at: new Date(now - 27 * H).toISOString() },
-        { id: "m-hier-2", family_id: FAM, child_id: CHILD, sender: "child", body: "Bonne nuit !", read_at: new Date(now - 25 * H).toISOString(), created_at: new Date(now - 26 * H).toISOString() },
-        { id: "m-auj-1", family_id: FAM, child_id: CHILD, sender: "parent", body: "Coucou Léa", read_at: il(8 * MIN), created_at: il(10 * MIN) },
-        { id: "m-auj-2", family_id: FAM, child_id: CHILD, sender: "parent", body: "Tu es bien arrivée ?", read_at: null, created_at: il(9 * MIN) },
-        { id: "m-auj-3", family_id: FAM, child_id: CHILD, sender: "child", body: "👍", read_at: il(5 * MIN), created_at: il(6 * MIN) },
-        { id: "m-auj-4", family_id: FAM, child_id: CHILD, sender: "child", body: "Oui je suis devant la bibliothèque", read_at: il(4 * MIN), created_at: il(5 * MIN) },
+        { id: "m-hier-1", family_id: FAM, child_id: CHILD, sender: "parent", body: "Message d’hier soir", read_at: aParis(hier, 19, 10), created_at: aParis(hier, 19, 0) },
+        { id: "m-hier-2", family_id: FAM, child_id: CHILD, sender: "child", body: "Bonne nuit !", read_at: aParis(hier, 19, 25), created_at: aParis(hier, 19, 20) },
+        { id: "m-auj-1", family_id: FAM, child_id: CHILD, sender: "parent", body: "Coucou Léa", read_at: aParis(auj, 0, 2), created_at: aParis(auj, 0, 1) },
+        { id: "m-auj-2", family_id: FAM, child_id: CHILD, sender: "parent", body: "Tu es bien arrivée ?", read_at: null, created_at: aParis(auj, 0, 2) },
+        { id: "m-auj-3", family_id: FAM, child_id: CHILD, sender: "child", body: "👍", read_at: aParis(auj, 0, 4), created_at: aParis(auj, 0, 3) },
+        { id: "m-auj-4", family_id: FAM, child_id: CHILD, sender: "child", body: "Oui je suis devant la bibliothèque", read_at: aParis(auj, 0, 5), created_at: aParis(auj, 0, 4) },
       ];
     });
     const exterieurs = [];
