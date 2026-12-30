@@ -82,6 +82,28 @@ class DialerIntentTest {
         assertTrue(intents.all { it.dataString == "tel:$NUMERO_FICTIF" })
     }
 
+    @Test fun `un composeur avérément disparu est rouvert une fois`() {
+        for (premierPlan in listOf(DialerIntent.Foreground.OTHER, DialerIntent.Foreground.OWN_APP)) {
+            assertTrue(DialerIntent.shouldRetry(premierPlan, callInProgress = false, alreadyRetried = false))
+        }
+    }
+
+    @Test fun `un composeur visible n'est jamais rouvert`() {
+        assertFalse(DialerIntent.shouldRetry(DialerIntent.Foreground.DIALER, callInProgress = false, alreadyRetried = false))
+    }
+
+    @Test fun `un appel en cours interdit la reprise`() {
+        assertFalse(DialerIntent.shouldRetry(DialerIntent.Foreground.OTHER, callInProgress = true, alreadyRetried = false))
+    }
+
+    @Test fun `un premier plan inconnu interdit la reprise`() {
+        assertFalse(DialerIntent.shouldRetry(DialerIntent.Foreground.UNKNOWN, callInProgress = false, alreadyRetried = false))
+    }
+
+    @Test fun `la reprise n'est jamais répétée`() {
+        assertFalse(DialerIntent.shouldRetry(DialerIntent.Foreground.OTHER, callInProgress = false, alreadyRetried = true))
+    }
+
     private companion object {
         const val NUMERO_FICTIF = "0199001234"
     }

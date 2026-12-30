@@ -144,6 +144,7 @@ class SupervisionService : Service() {
         // LOT 19 : le message des parents et l'écran « Arrêter la sonnerie » ne se
         // posent jamais par-dessus un écran d'urgence du système.
         AttentionCoordinator.foregroundProbe = { manager.foregroundProbe() }
+        AttentionCoordinator.dialerForegroundProbe = { manager.dialerForeground() }
         // LOT 19 × LOT 16 : jamais par-dessus l'écran de pause (son 112 fixé en haut).
         AttentionCoordinator.pauseScreenProbe = { overlay.isShowing }
         // Stockage chiffré et état d'enrôlement préparés hors du fil principal.

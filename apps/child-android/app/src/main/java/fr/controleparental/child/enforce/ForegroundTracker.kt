@@ -317,6 +317,12 @@ class ForegroundTracker(
         return (listOf(front) + listOfNotNull(current) + beside.keys + listOfNotNull(gone)).distinct()
     }
 
+    /** État brut pour la reprise du composeur, sans les tolérances anti-clignotement. */
+    fun onScreenNow(): List<String> {
+        val front = current ?: return emptyList()
+        return if (screenOff) listOf(front) else (listOf(front) + beside.keys).distinct()
+    }
+
     /**
      * Applis à l'écran À CÔTÉ de [foregroundPackage] depuis [BESIDE_SETTLE_MS] au moins : lors d'un
      * simple changement d'appli, l'ancienne n'est parfois mise en pause qu'un instant après.

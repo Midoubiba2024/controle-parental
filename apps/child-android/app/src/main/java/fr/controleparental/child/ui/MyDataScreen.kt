@@ -978,7 +978,10 @@ fun MyDataScreen(
 
         override fun dial(number: String?) {
             // Échec d'ouverture du composeur : l'explication se lit sur la carte SOS.
-            if (!openDialer(context, number)) { dialFailed = true; tab = ChildTab.HOME }
+            if (!openDialer(context, number, onRetryFailed = { dialFailed = true; tab = ChildTab.HOME })) {
+                dialFailed = true
+                tab = ChildTab.HOME
+            }
         }
 
         override fun requestExtraTime() {
@@ -1149,9 +1152,16 @@ fun MyDataScreen(
  * false si rien n'a pu s'ouvrir (tablette sans téléphone, refus du fabricant…) : on le
  * DIT alors à l'enfant (aller voir un adulte) au lieu d'un bouton qui ne fait rien.
  */
-private fun openDialer(context: Context, number: String?): Boolean {
+private fun openDialer(context: Context, number: String?, onRetryFailed: () -> Unit): Boolean {
     AttentionCoordinator.onDialerOpening()   // aucun message ne sonne ni ne recouvre le 112 (LOT 36)
-    return DialerIntent.open(context, number)
+    return DialerIntent.open(
+        context, number,
+        recovery = DialerIntent.Recovery(
+            foreground = AttentionCoordinator::dialerForeground,
+            beforeRetry = { it == DialerIntent.Foreground.OWN_APP },
+            onRetryFailed = onRetryFailed,
+        ),
+    )
 }
 
 /** Activité qui affiche cet écran (le contexte Compose peut l'envelopper). */

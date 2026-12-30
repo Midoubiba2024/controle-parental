@@ -485,6 +485,14 @@ class ForegroundTrackerTest {
         assertEquals(3 * MIN, t.usageSnapshot(T0 + 3 * MIN)[GAME])
     }
 
+    @Test fun retryProbeDoesNotInheritTheEmergencyDisplayGrace() {
+        val t = splitTracker()
+        t.apply(listOf(resumed(GAME, T0), resumed(DIALER, T0 + MIN), paused(DIALER, T0 + 2 * MIN)))
+
+        assertTrue(DIALER in t.onScreen(T0 + 2 * MIN + 700))
+        assertEquals(listOf(GAME), t.onScreenNow())
+    }
+
     /** Règle n° 3 : le composeur est vu à l'écran à chaque instant de [from] à [to]. */
     private fun assertDialerSeen(quoi: String, t: ForegroundTracker, from: Long, to: Long) {
         for (now in from..to step 100) assertTrue("$quoi : composeur oublié à +${now - from} ms", DIALER in t.onScreen(now))
