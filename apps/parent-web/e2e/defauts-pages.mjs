@@ -686,7 +686,16 @@ const dansLeFil = (page, texte) => fil(page).evaluate((f, texte) => {
 }, texte);
 const PETIT = { width: 390, height: 560 };
 
+const toutAfficherMessages = async (page) => {
+  const bouton = page.locator(".conversation .screen-periods button", { hasText: /^Tout$/ });
+  if (await bouton.count()) {
+    await bouton.click();
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  }
+};
+
 cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à une relecture", "messages", messages(60), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   await fil(page).locator(".bubble").nth(59).waitFor();
   await repos(page);
   egal(await defilement(page), 0, "défilement de la fenêtre à l'ouverture");
@@ -697,15 +706,17 @@ cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à 
 }, { taille: PETIT, avant: (s) => { s.tempsReel = true; } });
 
 cas("Messages : un accusé de lecture ne ramène pas au bas du fil", "messages", messages(60), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   await fil(page).locator(".bubble").nth(59).waitFor();
   await repos(page);
-  await fil(page).evaluate((f) => { f.scrollTop = 200; });
+  await fil(page).evaluate((f) => { f.scrollTop = 200; f.dispatchEvent(new Event("scroll")); });
   s.diffuser("UPDATE", "messages", message(58, { read_at: il(0) }));
   await pause(400);
   egal([await fil(page).evaluate((f) => f.scrollTop), await defilement(page)], [200, 0], "défilements du fil et de la fenêtre");
 }, { taille: PETIT, avant: (s) => { s.tempsReel = true; } });
 
 cas("Messages : au-delà de 300, les plus récents sont affichés et le message envoyé reste visible", "messages", messages(320), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   await jusquA(() => dansLeFil(page, "Message fictif n° 319"), "dernier message affiché");
   egal(await fil(page).locator(".bubble").count(), 300, "messages affichés");
   egal(await fil(page).locator(".bubble").first().innerText(), "Message fictif n° 20", "premier message affiché");
@@ -731,7 +742,7 @@ cas("Messages : un message envoyé est signalé une fois le champ vidé, pas un 
   await jusquA(async () => (await champ.inputValue()) === "", "champ vidé après l'envoi");
   // Vide au moment du signal : son brouillon, gardé 2 h, ne reviendra pas après un rechargement.
   await jusquA(async () => (await enregistre()).length > 0, "message envoyé signalé", 2_000);
-  egal(await enregistre(), ["INPUT «  »"], "champ signalé et sa valeur");
+  egal(await enregistre(), ["TEXTAREA «  »"], "champ signalé et sa valeur");
   const envoi = s.retenir("POST messages", { moment: "avant", fois: 1 });
   await champ.fill("Pense à ton sac");
   await champ.press("Enter");
@@ -876,6 +887,7 @@ cas("Localisation : effacer les entrées et sorties garde la barre et son messag
 });
 
 cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", "messages", messages(30), async ({ s, page }) => {
+  await toutAfficherMessages(page);
   const outils = barre(page, "messages");
   await ouvrirSelection(outils);
   await fil(page).locator("input.row-check").nth(28).check();
@@ -890,6 +902,7 @@ cas("Messages : effacer une partie du fil ne le vide pas pendant la relecture", 
 });
 
 cas("Effacement : la barre juste sous le bandeau ne bouge pas quand le message de réussite s'affiche en haut", "messages", messages(30), async ({ page }) => {
+  await toutAfficherMessages(page);
   const outils = barre(page, "messages");
   await ouvrirSelection(outils);
   await fil(page).locator("input.row-check").nth(28).check();
