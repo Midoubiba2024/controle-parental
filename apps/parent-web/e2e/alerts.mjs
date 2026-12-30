@@ -284,8 +284,8 @@ const browserEndpoint = (page) => page.evaluate(async () =>
   (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint ?? null);
 /** Attend (≤ ms) qu'une condition sur l'état simulé devienne vraie ; renvoie son état final. */
 async function until(page, cond, ms = 5000) {
-  for (let i = 0; i < ms / 100 && !cond(); i++) await page.waitForTimeout(100);
-  return cond();
+  for (let i = 0; i < ms / 100 && !(await cond()); i++) await page.waitForTimeout(100);
+  return await cond();
 }
 /** Adresses enregistrées par un abonnement EXPLICITE (hors rafraîchissement), dans l'ordre. */
 const subscribes = (state) => state.calls.filter((c) => c.fn === "push_subscribe" && !c.args.p_refresh_only).map((c) => c.args.p_endpoint);
