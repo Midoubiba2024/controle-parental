@@ -286,6 +286,80 @@ cas("P17 — Avec des positions toutes les 2 min, un arrêt de 5 min est vu et a
   egal(await page.getByTestId("steps-interval-hint").count(), 0, "positions toutes les 2 min : rien à avertir");
 });
 
+const LOIN = [46.2000, 5.2500];   // zone fictive à ~55 km : ne doit pas décentrer la position
+const zoneLoin = (t) => {
+  hierEtAujourdhui(t);
+  t.geofences.push({
+    id: "z-loin", family_id: FAM, child_id: CHILD, name: "Maison de vacances", type: "custom",
+    center_lat: LOIN[0], center_lng: LOIN[1], radius_m: 300, notify_enter: true, notify_exit: false, enabled: true,
+  });
+  // Dernière position actuelle à l'école, loin de la zone de vacances.
+  t.location_fixes.unshift(position(a(0, 10, 0), ECOLE));
+};
+const etatCarte = (page) => page.locator(".map-frame [data-map-zoom]").evaluate((el) => {
+  const [lat, lng] = (el.getAttribute("data-map-center") ?? "").split(",").map(Number);
+  return { lat, lng, zoom: Number(el.getAttribute("data-map-zoom")) };
+});
+const proche = (p, [lat, lng], tol = 0.003) => Math.abs(p.lat - lat) <= tol && Math.abs(p.lng - lng) <= tol;
+
+cas("P16 — Vue récente et jour : centrée sur la dernière position au niveau rue, suit les nouvelles positions, « Recentrer » et « Tout voir »", "location", zoneLoin, async ({ s, page }) => {
+  await repos(page);
+  const depart = await etatCarte(page);
+  verifier(proche(depart, ECOLE), `carte décentrée par la zone lointaine : ${JSON.stringify(depart)}`);
+  verifier(depart.zoom >= 15, `zoom trop éloigné (${depart.zoom}) : niveau rue attendu`);
+  egal(await page.getByTestId("map-recenter").count(), 0, "pas de « Recentrer » tant que le parent n'a pas déplacé la carte");
+  await page.getByTestId("map-fit-all").waitFor();
+
+  // Une nouvelle position arrive : la carte suit tant que le parent n'a pas bougé la carte.
+  await positionArrive(s, page, MAISON, a(0, 10, 5));
+  await jusquA(async () => proche(await etatCarte(page), MAISON), "la carte doit suivre la nouvelle position");
+
+  // Le parent déplace / dézoome la carte : « Recentrer » apparaît, et la carte ne saute plus.
+  await page.locator(".map-frame .leaflet-control-zoom-out").click();
+  await page.getByTestId("map-recenter").waitFor();
+  await jusquA(async () => (await etatCarte(page)).zoom < depart.zoom, "le parent a dézoomé");
+  const apresDeplacement = await etatCarte(page);
+  await positionArrive(s, page, ECOLE, a(0, 10, 10));
+  await repos(page);
+  egal((await etatCarte(page)).zoom, apresDeplacement.zoom, "après déplacement manuel, une nouvelle position ne recadre pas");
+
+  // « Recentrer » ramène au niveau rue sur la dernière position.
+  await page.getByTestId("map-recenter").click();
+  await repos(page);
+  const recentree = await etatCarte(page);
+  verifier(proche(recentree, ECOLE) && recentree.zoom >= 15, `recentrage attendu sur École : ${JSON.stringify(recentree)}`);
+  egal(await page.getByTestId("map-recenter").count(), 0, "« Recentrer » disparaît une fois recentré");
+
+  // « Tout voir » cadre la position, le trajet et la zone à 55 km.
+  await page.getByTestId("map-fit-all").click();
+  await repos(page);
+  const tout = await etatCarte(page);
+  verifier(tout.zoom <= 11, `« Tout voir » doit dézoomer pour inclure la zone lointaine (zoom ${tout.zoom})`);
+  await page.getByTestId("map-recenter").waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await repos(page);
+    await capturerPage(page, join(app.captures, `p16-carte-${width}.png`));
+  }
+});
+
+cas("P16 — Plusieurs jours : cadrage sur le trajet et bouton « Recentrer sur la position actuelle »", "location", zoneLoin, async ({ page }) => {
+  await choisir(page, "Semaine");
+  await resultat(page).getByText(/positions · /).waitFor();
+  await repos(page);
+  const trajet = await etatCarte(page);
+  verifier(trajet.zoom >= 13, `sur plusieurs jours, cadrage sur le trajet sans la zone lointaine (zoom ${trajet.zoom})`);
+  const btn = page.getByRole("button", { name: "Recentrer sur la position actuelle" });
+  await btn.waitFor();
+  await btn.click();
+  await repos(page);
+  const actuelle = await etatCarte(page);
+  verifier(proche(actuelle, ECOLE) && actuelle.zoom >= 15, `recentrage sur la position actuelle attendu : ${JSON.stringify(actuelle)}`);
+  await page.getByTestId("map-fit-all").click();
+  await repos(page);
+  verifier((await etatCarte(page)).zoom <= 11, "« Tout voir » inclut les zones lointaines");
+});
+
 cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul trait", "location", (t) => {
   hierEtAujourdhui(t);
   t.devices.push({ ...t.devices[0], id: AUTRE_APPAREIL, label: "Téléphone de Léa", model: "Téléphone" });
@@ -296,6 +370,9 @@ cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul t
   await resultat(page).getByText("38 positions · 5 arrêts · 2 trajets").waitFor();
   egal((await page.locator(".trip-device").allInnerTexts()).sort(), ["Tablette Android", "Téléphone de Léa"], "une liste par appareil");
   // La tablette : deux traits (trou de midi). Le téléphone, immobile : un trait à lui, pas relié à la tablette.
+  // Avec P16, la vue du jour est centrée sur la dernière position (niveau rue) ; « Tout voir » cadre les deux appareils.
+  await page.getByTestId("map-fit-all").click();
+  await repos(page);
   egal(await traits(page), 3, "traits sur la carte");
 });
 

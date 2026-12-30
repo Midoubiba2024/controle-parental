@@ -4,7 +4,7 @@ import { useLocation, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
 import { GEOFENCE_TYPE_LABEL } from "../../lib/location";
 import { isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
 import { fmtAgo, fmtDateTime, fmtDuration, localDayKey } from "../../lib/format";
-import { Crosshair, DoorOpen, House, Map as MapIcon, MapPin, Radio, ShieldCheck, Siren } from "lucide-react";
+import { Crosshair, DoorOpen, House, LocateFixed, Map as MapIcon, MapPin, Maximize2, Radio, ShieldCheck, Siren } from "lucide-react";
 import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
 import { ic } from "../icons";
 import { useI18n, Trans } from "../../i18n";
@@ -63,6 +63,9 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const [choice, setChoice] = useState<{ childId: string; period: Period | null }>({ childId: child.id, period: null });
   const [trackVersion, setTrackVersion] = useState(0);
   const [focus, setFocus] = useState<(MapFocus & { step: Step | null }) | null>(null);
+  const [mapMoved, setMapMoved] = useState(false);
+  const [recenterSeq, setRecenterSeq] = useState(0);
+  const [fitAllSeq, setFitAllSeq] = useState(0);
   // Lot B4 : adresse exacte cherchée UNIQUEMENT sur clic explicite du parent (« Afficher l'adresse exacte »).
   const [addressLookup, setAddressLookup] = useState<{
     key: string; state: "loading" | "ok" | "empty" | "error"; label?: string;
@@ -252,6 +255,27 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
     : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))]), [period, periodView, shown]);
 
+  // P16 — Cadrage de la carte : position actuelle au centre (vue récente et jour), trajet sur plusieurs jours.
+  const isMultiDay = period != null && period.from !== period.to;
+  const periodLastPoint = useMemo(() => {
+    let best: { lat: number; lng: number; ms: number } | null = null;
+    for (const g of periodView?.groups ?? []) {
+      const p = g.points[g.points.length - 1];
+      if (p && (!best || p.ms > best.ms)) best = { lat: p.lat, lng: p.lng, ms: p.ms };
+    }
+    return best ? { lat: best.lat, lng: best.lng } : null;
+  }, [periodView]);
+  const currentPos = useMemo(() => (last ? { lat: last.latitude, lng: last.longitude } : null), [last]);
+  const followPoint = useMemo(() => {
+    if (isMultiDay) return currentPos ?? periodLastPoint;
+    if (period) return periodLastPoint ?? (periodIsLive(period, today) ? currentPos : null);
+    if (selectedDay) {
+      const head = shown[shown.length - 1];
+      return head ? { lat: head.latitude, lng: head.longitude } : null;
+    }
+    return currentPos;
+  }, [isMultiDay, period, periodLastPoint, currentPos, today, selectedDay, shown]);
+
   // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernière position connue).
   const addressTarget = useMemo(() => {
     if (focus && focus.points.length === 1) {
@@ -389,8 +413,28 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       </div>
 
       <div className="card" ref={positions.kept}>
-        <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <div className="row between" style={{ gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
+          {(markers.length > 0 || circles.length > 0) && (
+            <div className="map-controls">
+              {!isMultiDay && mapMoved && followPoint && (
+                <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter"
+                  onClick={() => { setFocus(null); setRecenterSeq((n) => n + 1); }}>
+                  <LocateFixed {...ic} size={17} />{t("views.location.map.recenter")}
+                </button>
+              )}
+              {isMultiDay && followPoint && (
+                <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter_current"
+                  onClick={() => { setFocus(null); setRecenterSeq((n) => n + 1); }}>
+                  <LocateFixed {...ic} size={17} />{t("views.location.map.recenterCurrent")}
+                </button>
+              )}
+              <button type="button" className="ghost" data-testid="map-fit-all" data-help="map_fit_all"
+                onClick={() => { setFocus(null); setFitAllSeq((n) => n + 1); }}>
+                <Maximize2 {...ic} size={17} />{t("views.location.map.fitAll")}
+              </button>
+            </div>
+          )}
         </div>
 
         {loc.fixes.length === 0 && circles.length === 0 && !period ? (
@@ -399,6 +443,11 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
         ) : (
           <div className="map-frame" ref={mapBox}>
             <MapCanvas markers={markers} circles={circles} paths={paths} focus={focus} height={440}
+              framing={isMultiDay ? "fitTrack" : "followPosition"}
+              followPoint={followPoint}
+              onUserMove={setMapMoved}
+              recenterTrigger={recenterSeq}
+              fitAllTrigger={fitAllSeq}
               resetKey={`${child.id}|${period ? `${period.from}|${period.to}` : selectedDay ?? "recent"}`} />
           </div>
         )}
