@@ -224,6 +224,18 @@ export function touchesProtected(domain: string): boolean {
   return INVIOLABLE_DOMAINS.some((p) => touches(d, p)) || essentialTouched(d).length > 0;
 }
 
+/** Vrai si le téléphone laisse TOUJOURS passer cet hôte (connexion, heure, notre serveur), même contre la liste noire. */
+export function isInviolableHost(host: string): boolean {
+  const h = cleanHost(host);
+  return INVIOLABLE_DOMAINS.some((p) => coversHost(p, h));
+}
+
+/** Vrai si une ligne du journal ne concerne que des adresses inviolables que le téléphone laisse toujours passer. */
+export function isAlwaysAllowedSite(site: string, hosts: readonly string[] = []): boolean {
+  if (isInviolableHost(ruleDomain(site))) return true;
+  return hosts.length > 0 && hosts.every((h) => isInviolableHost(h));
+}
+
 export interface ProtectedImpact {
   /** Adresses inviolables touchées : la règle n'aura AUCUN effet sur elles. */
   vital: string[];

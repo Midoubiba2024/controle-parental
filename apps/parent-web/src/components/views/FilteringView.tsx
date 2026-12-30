@@ -13,7 +13,7 @@ import type { RequestAnswerChoice } from "../../lib/requestAnswer";
 import { RequestAnswer } from "../RequestAnswer";
 import {
   blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
-  effectivePolicy, groupJournal, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
+  effectivePolicy, groupJournal, isAlwaysAllowedSite, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
   reasonKey, rulesBlockingAllow, rulesCovering, searchEnginesUsed, socialVideoUsed, touchesProtected, listExtent,
   type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
   type SiteGroup, type SocialVideoUsage,
@@ -606,12 +606,42 @@ function AskToBrowseCard({ f }: Base) {
   );
 }
 
+function ProtectedBlockConfirm({ id, domain, impact, onConfirm, onCancel }: {
+  id?: string; domain: string; impact: ProtectedImpact; onConfirm: () => void; onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const promptId = useId();
+  const shortList = (items: string[], max = 4) => items.length <= max ? items.join(", ")
+    : t("views.filtering.lists.andMore", { list: items.slice(0, max).join(", "), count: items.length - max });
+  return (
+    <div id={id} className="confirm-box" role="group" aria-labelledby={promptId} style={{ marginTop: 6, width: "100%", whiteSpace: "normal", fontWeight: 400 }}>
+      <p id={promptId} style={{ margin: 0, overflowWrap: "anywhere" }}>
+        {t("views.filtering.lists.confirmBlockProtected", {
+          domain, list: shortList([...impact.essential, ...impact.vital]),
+        })}
+      </p>
+      {impact.phone && <p style={{ margin: "6px 0 0" }}>{t("views.filtering.lists.impactPhone")}</p>}
+      {impact.publicServices && <p style={{ margin: "6px 0 0" }}>{t("views.filtering.lists.impactPublic")}</p>}
+      {impact.vital.length > 0 && (
+        <p className="small" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
+          {t("views.filtering.lists.impactVital", { list: shortList(impact.vital) })}
+        </p>
+      )}
+      <div className="row" style={{ gap: 8, marginTop: 10 }}>
+        <button type="button" className="btn-danger solid" data-help="journal_block_always" onClick={onConfirm}>
+          {t("views.filtering.lists.confirmBlockButton")}
+        </button>
+        <button type="button" className="ghost" onClick={onCancel}>{t("views.filtering.lists.cancel")}</button>
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------- Listes blanche / noire (C2) ------------------- */
 function ListsCard({ f, familyId, childId, allowSite }: Base & {
   familyId: string; childId: string; allowSite: AllowSiteFn;
 }) {
   const { t } = useI18n();
-  const promptId = useId();
   const actions = useActions();
   const [sent, setSent] = useState("");   // clé du dernier envoi du formulaire
   const addressField = useRef<HTMLInputElement>(null);
@@ -674,8 +704,6 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
     const { error } = await supabase.from("filter_rules").delete().eq("id", id);
     return { error: error ? errorMessage(error) : null };
   }
-  const shortList = (items: string[], max = 4) => items.length <= max ? items.join(", ")
-    : t("views.filtering.lists.andMore", { list: items.slice(0, max).join(", "), count: items.length - max });
 
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
@@ -698,26 +726,8 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
       {inputErr && <p className="msg error" style={{ marginTop: 0 }}>{inputErr}</p>}
       {notice && <p className="msg ok" role="status" style={{ marginTop: 0 }}>{notice}</p>}
       {pending && (
-        <div className="confirm-box" role="group" aria-labelledby={promptId} style={{ marginTop: 6 }}>
-          <p id={promptId} style={{ margin: 0, overflowWrap: "anywhere" }}>
-            {t("views.filtering.lists.confirmBlockProtected", {
-              domain: pending.domain, list: shortList([...pending.impact.essential, ...pending.impact.vital]),
-            })}
-          </p>
-          {pending.impact.phone && <p style={{ margin: "6px 0 0" }}>{t("views.filtering.lists.impactPhone")}</p>}
-          {pending.impact.publicServices && <p style={{ margin: "6px 0 0" }}>{t("views.filtering.lists.impactPublic")}</p>}
-          {pending.impact.vital.length > 0 && (
-            <p className="small" style={{ margin: "6px 0 0", overflowWrap: "anywhere" }}>
-              {t("views.filtering.lists.impactVital", { list: shortList(pending.impact.vital) })}
-            </p>
-          )}
-          <div className="row" style={{ gap: 8, marginTop: 10 }}>
-            <button type="button" className="btn-danger solid" onClick={() => save(pending.domain, "block")}>
-              {t("views.filtering.lists.confirmBlockButton")}
-            </button>
-            <button type="button" className="ghost" onClick={() => setPending(null)}>{t("views.filtering.lists.cancel")}</button>
-          </div>
-        </div>
+        <ProtectedBlockConfirm domain={pending.domain} impact={pending.impact}
+          onConfirm={() => save(pending.domain, "block")} onCancel={() => setPending(null)} />
       )}
       {conflict && (
         <ConflictBox site={conflict.domain} blockers={conflict.blockers}
@@ -814,6 +824,12 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
     return { error: error ? errorMessage(error) : null };
   }
 
+  async function removeRules(ids: string[]) {
+    if (ids.length === 0) return { error: null };
+    const { error } = await supabase.from("filter_rules").delete().in("id", ids);
+    return { error: error ? errorMessage(error) : null };
+  }
+
   // Recherche et filtre ne servent qu'à la vue « Sites » : « Moteurs » et « Réseaux sociaux
   // et vidéo » se calculent sur le journal NON filtré (rechargé : recherche vide, filtre « Tout »).
   function changeView(v: JournalView) {
@@ -904,11 +920,28 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
           ) : view === "sites" ? (
             days.length === 0 ? (
               <p className="muted small" role="status">{t("views.filtering.journal.noMatch")}</p>
-            ) : days.map((d) => (
-              <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} sel={webSel} selecting={selecting} actions={actions}
-                onAllow={(key, site, blockers) => actions.run(key, () => allowSite(site, blockers), f.reloadSettings)}
-                onBlock={(key, site) => actions.run(key, () => addBlock(site), f.reloadSettings)} />
-            ))
+            ) : (
+              <>
+                {days.map((d) => (
+                  <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} sel={webSel} selecting={selecting} actions={actions}
+                    onAllow={(key, site, blockers) => actions.run(key, () => allowSite(site, blockers), f.reloadSettings)}
+                    onBlock={(key, site) => actions.run(key, () => addBlock(site), f.reloadSettings)}
+                    onRemoveAllow={(key, allowRules) => actions.run(key, () => removeRules(allowRules.map((r) => r.id)), f.reloadSettings)} />
+                ))}
+                <aside className="journal-legend" data-testid="journal-legend" aria-label={t("views.filtering.journal.legendTitle")}>
+                  <dl>
+                    <div>
+                      <dt>{t("views.filtering.journal.legendBlacklistTerm")}</dt>
+                      <dd>{t("views.filtering.journal.legendBlacklistDesc")}</dd>
+                    </div>
+                    <div>
+                      <dt>{t("views.filtering.journal.legendNotWhitelistedTerm")}</dt>
+                      <dd>{t("views.filtering.journal.legendNotWhitelistedDesc")}</dd>
+                    </div>
+                  </dl>
+                </aside>
+              </>
+            )
           ) : view === "search" ? (
             <ServiceList icon={Search} items={engines} safeLabel={t("views.filtering.journal.safeBadgeSearch")}
               intro={t("views.filtering.journal.searchIntro")} empty={t("views.filtering.journal.searchEmpty")} partial={partial} />
@@ -964,14 +997,18 @@ function ReasonBadge({ reason }: { reason: EventReason }) {
   );
 }
 
-function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlock }: {
+function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlock, onRemoveAllow }: {
   day: string; sites: SiteGroup[]; rules: FilterRule[]; sel: EraseSelection; selecting: boolean; actions: Actions;
-  onAllow: (key: string, site: string, blockers: FilterRule[]) => void; onBlock: (key: string, site: string) => void;
+  onAllow: (key: string, site: string, blockers: FilterRule[]) => void;
+  onBlock: (key: string, site: string) => void;
+  onRemoveAllow: (key: string, allowRules: FilterRule[]) => void;
 }) {
   const { t } = useI18n();
+  const panelBaseId = useId();
   const { visible, button, truncated } = useShowMore(sites);
-  const [confirming, setConfirming] = useState<string | null>(null);   // site en attente de confirmation
+  const [confirming, setConfirming] = useState<{ site: string; kind: "allowConflict" | "blockChoice" | "blockProtected" } | null>(null);
   const cell = (k: "colReason" | "colCount" | "colWhen") => t("common.cellLabel", { label: t(`views.filtering.journal.${k}`) });
+  const cols = selecting ? 6 : 5;
   return (
     <section style={{ marginTop: 14 }}>
       <div className="alerts-day-row">
@@ -990,16 +1027,23 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
         <tbody>
           {visible.map((s) => {
             const others = s.hosts.filter((h) => h !== s.site);
+            const alwaysAllowed = isAlwaysAllowedSite(s.site, s.hosts);
             // Adresse protégée (googleapis.com, google.com, gstatic.com, gouv.fr…) :
             // jamais de « Bloquer » / « Autoriser » en un clic.
             const prot = touchesProtected(s.site);
             const blockers = blockingRulesFor(s.site, s.hosts, rules);
-            const allowedByRule = rulesCovering(s.site, rules, "allow").length > 0;
+            const allowRules = rulesCovering(s.site, rules, "allow");
+            const allowedByRule = allowRules.length > 0;
             const blockedByRule = rulesCovering(s.site, rules, "block").length > 0;
             // « Autoriser » masqué seulement si une règle l'autorise ET qu'aucune ne le bloque encore.
             const canAllow = !prot && s.blocked > 0 && !(allowedByRule && blockers.length === 0);
-            const canBlock = !prot && s.blocked === 0 && !blockedByRule;
+            const canBlockOrdinary = !prot && s.allowed > 0 && !blockedByRule;
+            const canBlockProtected = prot && !alwaysAllowed && !blockedByRule;
             const key = `${day}|${s.site}`;
+            const openKind = confirming?.site === s.site ? confirming.kind : null;
+            const panelId = `${panelBaseId}-${s.site.replace(/[^a-z0-9_-]/gi, "_")}`;
+            const toggleConfirm = (kind: "allowConflict" | "blockChoice" | "blockProtected") =>
+              setConfirming((cur) => (cur?.site === s.site && cur.kind === kind ? null : { site: s.site, kind }));
             return (
               <Fragment key={s.site}>
                 <tr>
@@ -1035,28 +1079,85 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
                   </td>
                   <td className="muted small t-line" data-label={cell("colWhen")}>{fmt.dateTimeFull(s.lastAt)}</td>
                   <td className="t-actions">
-                    {prot ? (
-                      <span className="muted small">{t("views.filtering.journal.protectedShort")}</span>
-                    ) : canAllow ? (
-                      <button type="button" className="ghost" aria-busy={actions.busy(key)} aria-expanded={blockers.length ? confirming === s.site : undefined}
-                        onClick={() => (blockers.length ? setConfirming(s.site) : onAllow(key, s.site, []))}
-                        aria-label={t("views.filtering.journal.allowSite", { site: s.site })}>
-                        {t("views.filtering.journal.allowButton")}
-                      </button>
-                    ) : canBlock ? (
-                      <button type="button" className="ghost" aria-busy={actions.busy(key)} onClick={() => onBlock(key, s.site)}
-                        aria-label={t("views.filtering.journal.blockSite", { site: s.site })}>
-                        {t("views.filtering.journal.blockButton")}
-                      </button>
-                    ) : null}
+                    {alwaysAllowed ? (
+                      <span className="muted small">{t("views.filtering.journal.alwaysAllowedShort")}</span>
+                    ) : (
+                      <div className="row journal-row-actions">
+                        {canAllow && (
+                          <button type="button" className="ghost" aria-busy={actions.busy(key)}
+                            aria-expanded={blockers.length ? openKind === "allowConflict" : undefined}
+                            aria-controls={blockers.length && openKind === "allowConflict" ? panelId : undefined}
+                            onClick={() => (blockers.length ? toggleConfirm("allowConflict") : onAllow(key, s.site, []))}
+                            aria-label={t("views.filtering.journal.allowSite", { site: s.site })}>
+                            {t("views.filtering.journal.allowButton")}
+                          </button>
+                        )}
+                        {canBlockOrdinary && (
+                          <button type="button" className="ghost" data-help="journal_block" aria-busy={actions.busy(key)}
+                            aria-expanded={openKind === "blockChoice"}
+                            aria-controls={openKind === "blockChoice" ? panelId : undefined}
+                            onClick={() => toggleConfirm("blockChoice")}
+                            aria-label={t("views.filtering.journal.blockSite", { site: s.site })}>
+                            {t("views.filtering.journal.blockButton")}
+                          </button>
+                        )}
+                        {canBlockProtected && (
+                          <button type="button" className="ghost" data-help="journal_block_protected" aria-busy={actions.busy(key)}
+                            aria-expanded={openKind === "blockProtected"}
+                            aria-controls={openKind === "blockProtected" ? panelId : undefined}
+                            onClick={() => toggleConfirm("blockProtected")}
+                            aria-label={t("views.filtering.journal.blockSite", { site: s.site })}>
+                            {t("views.filtering.journal.blockProtectedButton")}
+                          </button>
+                        )}
+                        {prot && !canBlockProtected && (
+                          <span className="muted small">{t("views.filtering.journal.protectedShort")}</span>
+                        )}
+                      </div>
+                    )}
                     <ActionError text={actions.errorOf(key)} />
                   </td>
                 </tr>
-                {confirming === s.site && blockers.length > 0 && (
+                {openKind === "allowConflict" && blockers.length > 0 && (
                   <tr>
-                    <td colSpan={6} style={{ whiteSpace: "normal", fontWeight: 400 }}>
-                      <ConflictBox site={s.site} blockers={blockers}
-                        onConfirm={() => { setConfirming(null); onAllow(key, s.site, blockers); }}
+                    <td colSpan={cols} style={{ whiteSpace: "normal", fontWeight: 400 }}>
+                      <div id={panelId}>
+                        <ConflictBox site={s.site} blockers={blockers}
+                          onConfirm={() => { setConfirming(null); onAllow(key, s.site, blockers); }}
+                          onCancel={() => setConfirming(null)} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {openKind === "blockChoice" && (
+                  <tr>
+                    <td colSpan={cols} style={{ whiteSpace: "normal", fontWeight: 400 }}>
+                      <div id={panelId} className="confirm-box" role="group" aria-label={t("views.filtering.journal.blockChoiceQuestion", { site: s.site })}>
+                        <p style={{ margin: 0 }}>{t("views.filtering.journal.blockChoiceQuestion", { site: s.site })}</p>
+                        <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                          <button type="button" className="btn-danger solid" data-help="journal_block_always"
+                            onClick={() => { setConfirming(null); onBlock(key, s.site); }}>
+                            {t("views.filtering.journal.blockAlwaysButton")}
+                          </button>
+                          {allowRules.length > 0 && (
+                            <button type="button" className="ghost" data-help="journal_remove_whitelist"
+                              onClick={() => { setConfirming(null); onRemoveAllow(key, allowRules); }}>
+                              {t("views.filtering.journal.removeWhitelistButton")}
+                            </button>
+                          )}
+                          <button type="button" className="ghost" onClick={() => setConfirming(null)}>
+                            {t("views.filtering.lists.cancel")}
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {openKind === "blockProtected" && (
+                  <tr>
+                    <td colSpan={cols} style={{ whiteSpace: "normal", fontWeight: 400 }}>
+                      <ProtectedBlockConfirm id={panelId} domain={s.site} impact={protectedImpact(s.site)}
+                        onConfirm={() => { setConfirming(null); onBlock(key, s.site); }}
                         onCancel={() => setConfirming(null)} />
                     </td>
                   </tr>

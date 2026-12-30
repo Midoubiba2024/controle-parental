@@ -2975,3 +2975,15 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
 .map-controls button { min-height: 44px; }
+
+.journal-row-actions { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.journal-row-actions button { min-height: 44px; }
+.journal-legend {
+  margin-top: 14px; padding: 12px 14px; border-radius: var(--r-ctl);
+  background: var(--c-sunken); border: 1px solid var(--c-border); font-size: var(--fs-small);
+}
+.journal-legend dl { margin: 0; display: grid; gap: 6px; }
+.journal-legend dl > div { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.journal-legend dt { font-weight: 700; color: var(--c-ink); }
+.journal-legend dt::after { content: " :"; }
+.journal-legend dd { margin: 0; color: var(--c-ink-2); flex: 1 1 220px; }
