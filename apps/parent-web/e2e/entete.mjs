@@ -14,6 +14,7 @@
    E. Un lien ouvre la page suivante en haut.
    F. Réglages et Alertes ne sont pas remontées à l'arrivée de la liste des enfants.
    G. Plusieurs familles ; écran de connexion.
+   H. Infobulles : défilement ou retrait du bouton pendant le survol ou l'appui long.
    Famille fictive DURAND, enfants Léa et Hugo, console « v312 ». Réseau : Supabase
    est servi par des données fictives (e2e/fixtures.mjs) ; rien ne sort.
    ============================================================================= */
@@ -1094,6 +1095,50 @@ async function controlerActualiser(taille) {
 }
 
 /* =============================================================================
+   H. Infobulles des boutons de la page Applications
+   ============================================================================= */
+async function controlerInfobulles(taille) {
+  const nom = nomTaille(taille);
+  const { context, page, erreurs, etat } = await ouvrir(taille, { vue: "apps" });
+  const bouton = page.locator("main button.app-row").first();
+  const bulle = page.locator(".help-popover");
+  // Une vraie souris enverrait souvent un mouseout pendant le défilement,
+  // masquant le cas où le délai arrive à échéance sans événement de sortie.
+  for (const geste of ["survol", "appui long"]) {
+    const commencer = () => geste === "survol"
+      ? bouton.dispatchEvent("mouseover")
+      : bouton.dispatchEvent("pointerdown", { pointerType: "touch" });
+    await commencer();
+    await page.waitForTimeout(200);
+    const position = await defiler(page);
+    await page.waitForTimeout(600);
+    verifier(position > 0 && await bulle.count() === 0, `${nom} : ${geste} interrompu par défilement, aucune infobulle`, `défilement de ${position} px`);
+    await page.keyboard.press("Escape");
+    await defiler(page, 0);
+
+    await commencer();
+    await page.waitForTimeout(200);
+    await bouton.evaluate((b) => b.remove());
+    await page.waitForTimeout(600);
+    verifier(await bulle.count() === 0, `${nom} : ${geste} interrompu par retrait du bouton, aucune infobulle`);
+    await page.keyboard.press("Escape");
+  }
+  // En paysage, le survol de Playwright peut lui-même faire défiler la page.
+  await bouton.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  await posee(page, etat);
+  await bouton.hover();
+  await page.waitForTimeout(750);
+  verifier(await bulle.isVisible(), `${nom} : le survol réel ouvre l’infobulle`);
+  await page.mouse.move(0, 0);
+  await bulle.waitFor({ state: "hidden" });
+  await bouton.dispatchEvent("pointerdown", { pointerType: "touch" });
+  await page.waitForTimeout(750);
+  verifier(await bulle.isVisible(), `${nom} : l’appui long ouvre l’infobulle`);
+  sansDefaut(erreurs, `${nom} : aucune erreur pendant les essais des infobulles`);
+  await context.close();
+}
+
+/* =============================================================================
    E. Un lien ouvre la page suivante en haut   F. Clé des pages
    ============================================================================= */
 async function controlerLiens(taille) {
@@ -1203,6 +1248,7 @@ async function controlerConnexion(taille) {
    Exécution : quatre consoles ouvertes à la fois, les plus longues d'abord
    ============================================================================= */
 const taches = [
+  ...[t(390, 844), t(640, 400), t(1280, 800)].map((x) => [`infobulles ${nomTaille(x)}`, () => controlerInfobulles(x)]),
   ...TAILLES.map((x) => [`pages ${nomTaille(x)}`, () => controlerTaille(x)]),
   ...[t(320, 568), t(667, 375), t(390, 844), t(1280, 800)].map((x) => [`SOS ${nomTaille(x)}`, () => controlerSos(x)]),
   ...[t(195, 332), t(195, 422), t(240, 410)].map((x) => [`SOS, texte grossi ${nomTaille(x)}`, () => controlerSosTexteGrossi(x)]),
