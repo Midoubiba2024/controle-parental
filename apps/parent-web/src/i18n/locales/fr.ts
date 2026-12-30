@@ -1427,8 +1427,8 @@ const fr = {
         blockChoiceQuestion: "Que faire pour {site} ?",
         allowSite: "Autoriser {site}",
         blockSite: "Bloquer {site}",
-        // Site touchant une adresse protégée : pas de bouton en un clic (voir protectedNote).
-        protectedShort: "Adresse protégée",
+        // Site touchant une adresse protégée déjà présent dans la liste noire : modifiable dans « Listes de sites ».
+        protectedShort: "Déjà en liste noire (adresse protégée — modifiable dans Listes de sites)",
         alwaysAllowedShort: "Toujours autorisé par le téléphone (connexion, heure ou serveur de supervision).",
         protectedNote: "« Adresse protégée » : le téléphone en a besoin (notifications, Play Store, connexion au compte Google) ou c’est un site public de santé ou d’urgence. Pas de « Bloquer » ni d’« Autoriser » en un clic : bloquer googleapis.com, par exemple, couperait les notifications et le Play Store. « Bloquer… » vous montre toujours ce qui serait touché avant d’agir.",
         legendTitle: "Comprendre les motifs de blocage",

@@ -92,6 +92,9 @@ try {
   await journal.getByText(/Ces adresses indispensables restent ouvertes quoi qu’il arrive/).waitFor();
   await journal.getByRole("button", { name: "Bloquer quand même" }).click();
   await jusquA(() => s.tables.filter_rules.some((r) => r.domain === "google.com" && r.action === "block"), "bloqué après confirmation");
+  await repos(page);
+  // D-4 : une fois en liste noire, une adresse protégée explique pourquoi aucun bouton n'est proposé ici.
+  await ligne("google.com").getByText(/Déjà en liste noire.*adresse protégée.*Listes de sites/i).waitFor();
 
   // b bis) Adresses inviolables : aucun bouton et explication visible
   for (const inv of ["gstatic.com", "supabase.co"]) {
@@ -106,10 +109,40 @@ try {
   assert.match(txtLegende, /Liste noire.*sites interdits.*quoi qu’il arrive/);
   assert.match(txtLegende, /Hors liste blanche.*Liste blanche stricte.*désactivez/);
 
-  for (const width of [1280, 390]) {
+  // D-1 : à toutes les largeurs (1280, 1024, 768, 390, 360, 320), aucun site, bouton ni texte d'action
+  // n'est rogné hors de la zone visible de la carte (notamment sur la ligne à 2 boutons et « toujours autorisé »).
+  const carteJournal = journal.locator(".card").first();
+  for (const width of [1280, 1024, 768, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await repos(page);
-    await capturerPage(page, join(app.captures, `p14-journal-${width}.png`));
+    const cardBox = await carteJournal.boundingBox();
+    assert.ok(cardBox, `carte journal visible à ${width} px`);
+    const debordementTable = await carteJournal.locator(".tbl-wrap").first().evaluate((el) => el.scrollWidth - el.clientWidth);
+    assert.ok(debordementTable <= 1, `tableau journal déborde de ${debordementTable} px à ${width} px`);
+    const lignes = journal.locator("tbody tr");
+    const nb = await lignes.count();
+    assert.ok(nb >= 6, `au moins 6 lignes dans le journal à ${width} px`);
+    for (let i = 0; i < nb; i++) {
+      const tr = lignes.nth(i);
+      const code = tr.locator("code").first();
+      const cb = await code.boundingBox();
+      assert.ok(cb && cb.x >= cardBox.x - 1 && cb.x + cb.width <= cardBox.x + cardBox.width + 1,
+        `nom de site rogné ligne ${i} à ${width} px : ${JSON.stringify({ cb, cardBox })}`);
+      const btns = tr.getByRole("button");
+      const nBtns = await btns.count();
+      for (let j = 0; j < nBtns; j++) {
+        const bb = await btns.nth(j).boundingBox();
+        assert.ok(bb && bb.x >= cardBox.x - 1 && bb.x + bb.width <= cardBox.x + cardBox.width + 1,
+          `bouton ${j} rogné ligne ${i} à ${width} px : ${JSON.stringify({ bb, cardBox })}`);
+      }
+      const actionsTd = tr.locator("td.t-actions");
+      const ab = await actionsTd.boundingBox();
+      assert.ok(ab && ab.x >= cardBox.x - 1 && ab.x + ab.width <= cardBox.x + cardBox.width + 1,
+        `colonne d'action rognée ligne ${i} à ${width} px : ${JSON.stringify({ ab, cardBox })}`);
+    }
+    if (width === 1280 || width === 390) {
+      await capturerPage(page, join(app.captures, `p14-journal-${width}.png`));
+    }
   }
 
   assert.deepEqual(erreurs, []);

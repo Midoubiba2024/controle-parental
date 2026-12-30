@@ -1110,7 +1110,7 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
         </h3>
         <span className="alerts-day-rule" aria-hidden="true" />
       </div>
-      <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl compact">
+      <div className={`tbl-wrap journal-tbl-wrap${truncated ? " truncated" : ""}`}><table className={`tbl compact journal-tbl${selecting ? " has-check" : ""}`}>
         <thead><tr>
           {selecting && <th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>}
           <th>{t("views.filtering.journal.colSite")}</th><th>{t("views.filtering.journal.colReason")}</th>
