@@ -2424,6 +2424,22 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
 }
 .composer-attach-btn { min-height: 40px; }
+.composer-voice {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px;
+  border-radius: var(--r-ctl); background: var(--c-bg); border: 1px solid var(--c-divider);
+}
+.composer-voice.is-recording { background: var(--c-danger-soft); border-color: var(--c-danger); }
+.composer-voice strong { display: flex; align-items: center; gap: 6px; }
+.composer-voice strong svg { color: var(--c-danger); flex: none; }
+.composer-voice [role="timer"] { font-variant-numeric: tabular-nums; margin-inline-end: auto; }
+.composer-voice audio { flex: 1 1 260px; width: 100%; min-width: 0; }
+.composer-voice button { min-height: 44px; }
+@media (max-width: 480px) {
+  .composer-voice button, .composer-attach-btn {
+    flex: 1 0 auto; padding-inline: 8px; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  }
+  .composer-voice strong { min-width: 0; overflow-wrap: anywhere; }
+}
 .composer-pending-list {
   list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px;
 }

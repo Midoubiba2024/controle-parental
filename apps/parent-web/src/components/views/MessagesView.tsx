@@ -10,13 +10,14 @@ import {
   Search, Send, Smartphone, Volume2, VolumeX, X,
 } from "lucide-react";
 import {
-  ATTACHMENT_ACCEPT, fmtFileSize, loadAttachmentsByMessage, preparePendingFiles,
+  ATTACHMENT_ACCEPT, MAX_AUDIO_SEC, fmtFileSize, loadAttachmentsByMessage, preparePendingFiles,
   purgeExpiredAttachments, uploadAttachmentsForMessage,
   type MessageAttachment, type PendingAttachment,
 } from "../../lib/attachments";
 import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { ChatComposerField } from "../messages/ChatComposerField";
+import { useVoiceRecorder } from "../messages/useVoiceRecorder";
 import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
 import { PERIODS, periodRange, type Period as SharedPeriod, type PeriodChoice } from "../../lib/periods";
 import { useStepValue } from "../../lib/navigationSteps";
@@ -120,6 +121,23 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   const [err, setErr] = useState<string | null>(null);
   const [sendErr, setSendErr] = useState<string | null>(null);
   const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  const [preparing, setPreparing] = useState(false);
+  const voice = useVoiceRecorder(childId, setPendingFiles, setSendErr);
+  const audio = pendingFiles.find((p) => p.kind === "audio");
+  const preview = useRef<HTMLAudioElement>(null);
+  const recordButton = useRef<HTMLButtonElement>(null);
+  const wasRecording = useRef(false);
+  const [mode, setMode] = useState<SendMode>("conversation");
+  useLayoutEffect(() => {
+    if (!audio || !preview.current) return;
+    const url = URL.createObjectURL(audio.file);
+    preview.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [audio, mode]);
+  useLayoutEffect(() => {
+    if (wasRecording.current && !voice.active) (preview.current ?? recordButton.current)?.focus();
+    wasRecording.current = voice.active;
+  }, [voice.active]);
   const [attachmentsByMsg, setAttachmentsByMsg] = useState<Map<string, MessageAttachment[]>>(new Map());
   const fileInput = useRef<HTMLInputElement>(null);
   const [reads] = useState(latestReads);
@@ -215,7 +233,6 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   const sel = useEraseSelection(useMemo(() => visibleMessages.map((m) => m.id), [visibleMessages]));
 
   // Lot A6 / P21 — Composeur unique : « Dans la conversation » ou « À l'écran, tout de suite ».
-  const [mode, setMode] = useState<SendMode>("conversation");
   const [level, setLevel] = useState<MessageLevel>(DEFAULT_MESSAGE_LEVEL);
   const [sound, setSound] = useState(DEFAULT_MESSAGE_SOUND);
   const offset = useServerClockOffset();
@@ -382,13 +399,16 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   }, [childId, mergeRow]);
 
   async function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = e.target.files;
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!picked || picked.length === 0) return;
+    if (!picked.length || preparing || voice.active || busy) return;
     setSendErr(null);
-    const { items, error } = await preparePendingFiles(picked, pendingFiles);
-    setPendingFiles(items);
-    if (error) setSendErr(error);
+    setPreparing(true);
+    try {
+      const { items, error } = await preparePendingFiles(picked, pendingFiles);
+      setPendingFiles(items);
+      if (error) setSendErr(error);
+    } finally { setPreparing(false); }
   }
 
   function removePending(key: string) {
@@ -400,7 +420,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   }
 
   async function submitMessage() {
-    if (busy || screenFlight) return;
+    if (busy || screenFlight || voice.active || preparing) return;
     const text = body.trim();
     if (!text && (mode === "screen" || pendingFiles.length === 0)) return;
 
@@ -677,21 +697,60 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
             </div>
           )}
 
-          {mode === "conversation" && (
+          {mode === "conversation" && voice.active && (
+            <div className="composer-voice is-recording">
+              <strong role="status">
+                <Mic {...ic} size={19} aria-hidden="true" />
+                {t(voice.phase === "waiting" ? "views.messages.voice.waiting" : "views.messages.voice.active")}
+              </strong>
+              {voice.phase !== "waiting" && <>
+                <span role="timer">{t("views.messages.voice.time", { seconds: voice.seconds, max: MAX_AUDIO_SEC })}</span>
+                <button type="button" data-help="chat_finish" autoFocus disabled={voice.phase === "finishing"}
+                  onClick={voice.finish}>{t("views.messages.voice.finish")}</button>
+              </>}
+              <button type="button" className="ghost" data-help="chat_discard" autoFocus={voice.phase === "waiting"}
+                onClick={voice.cancel}>{t("views.messages.voice.cancel")}</button>
+            </div>
+          )}
+          {mode === "conversation" && !voice.active && !audio && (
             <div className="composer-attach-row">
               <input ref={fileInput} type="file" multiple accept={ATTACHMENT_ACCEPT}
+                disabled={busy || preparing} tabIndex={-1}
                 className="visually-hidden" aria-label={t("views.messages.attachments.pickAria")}
                 onChange={(e) => void onPickFiles(e)} />
               <button type="button" className="ghost composer-attach-btn" data-help="chat_attach"
+                disabled={busy || preparing}
                 onClick={() => fileInput.current?.click()}>
                 <Paperclip {...ic} size={17} />
                 <span>{t("views.messages.attachments.button")}</span>
+              </button>
+              <button ref={recordButton} type="button" className="soft composer-attach-btn" data-help="chat_record"
+                disabled={busy || preparing || pendingFiles.length > 0} onClick={() => void voice.start()}>
+                <Mic {...ic} size={17} aria-hidden="true" />
+                {t("views.messages.voice.start")}
               </button>
               <span className="muted small">{t("views.messages.attachments.limitsHint")}</span>
             </div>
           )}
 
-          {mode === "conversation" && pendingFiles.length > 0 && (
+          {mode === "conversation" && audio && (
+            <div className="composer-voice" data-testid="pending-attachments">
+              <strong role="status">{t("views.messages.voice.ready", { seconds: audio.durationSec ?? 0 })}</strong>
+              {!audio.recordedHere && <span className="composer-pending-name">{audio.fileName}</span>}
+              <audio ref={preview} controls aria-label={t("views.messages.voice.listen")} />
+              {audio.recordedHere && (
+                <button type="button" className="soft" data-help="chat_restart" disabled={busy}
+                  onClick={() => { removePending(audio.key); void voice.start(); }}>
+                  {t("views.messages.voice.restart")}
+                </button>
+              )}
+              <button type="button" className="ghost" data-help="chat_discard" disabled={busy}
+                onClick={() => { removePending(audio.key); requestAnimationFrame(() => recordButton.current?.focus()); }}>
+                {t("views.messages.voice.remove")}
+              </button>
+            </div>
+          )}
+          {mode === "conversation" && !audio && pendingFiles.length > 0 && (
             <ul className="composer-pending-list" data-testid="pending-attachments">
               {pendingFiles.map((p) => (
                 <li key={p.key} className="composer-pending-item">
@@ -699,9 +758,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                     <img src={p.previewUrl} alt={p.fileName} className="composer-pending-thumb" />
                   ) : (
                     <span className="composer-pending-ic" aria-hidden="true">
-                      {p.kind === "video" ? <Film {...ic} size={18} />
-                        : p.kind === "audio" ? <Mic {...ic} size={18} />
-                          : <FileText {...ic} size={18} />}
+                      {p.kind === "video" ? <Film {...ic} size={18} /> : <FileText {...ic} size={18} />}
                     </span>
                   )}
                   <span className="composer-pending-meta">
@@ -711,7 +768,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                       {p.durationSec != null ? ` · ${p.durationSec} s` : ""}
                     </span>
                   </span>
-                  <button type="button" className="icon-btn sm" aria-label={t("views.messages.attachments.remove", { name: p.fileName })}
+                  <button type="button" className="icon-btn sm" disabled={busy || preparing} aria-label={t("views.messages.attachments.remove", { name: p.fileName })}
                     onClick={() => removePending(p.key)}>
                     <X {...ic} size={16} />
                   </button>
@@ -726,7 +783,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
             <div className="chat-composer-actions">
               <button type="button"
                 className={`composer-mode-btn${mode === "screen" ? " on" : " ghost"}`}
-                data-testid="composer-mode-toggle" data-help="message_mode"
+                data-testid="composer-mode-toggle" data-help="message_mode" disabled={voice.active || preparing}
                 aria-pressed={mode === "screen"}
                 aria-label={t("views.messages.modeScreen")}
                 title={t(mode === "screen" ? "views.messages.modeScreen" : "views.messages.modeConversation")}
@@ -735,7 +792,8 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                 <span className="composer-mode-label">{t("views.messages.modeScreenShort")}</span>
               </button>
               <button type="submit" className="composer-send-btn"
-                disabled={(!body.trim() && (mode === "screen" || pendingFiles.length === 0)) || (mode === "screen" && (target == null || sameWaits))}
+                aria-label={t("views.messages.send")}
+                disabled={voice.active || preparing || (!body.trim() && (mode === "screen" || pendingFiles.length === 0)) || (mode === "screen" && (target == null || sameWaits))}
                 aria-busy={busy || screenFlight != null}>
                 <Send {...ic} size={18} className="flip-rtl" />
                 <span className="send-label">{busy || screenFlight ? t("common.busy") : t("views.messages.send")}</span>

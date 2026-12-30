@@ -40,6 +40,7 @@ export interface PendingAttachment {
   sizeBytes: number;
   durationSec: number | null;
   previewUrl: string | null;
+  recordedHere?: boolean;
 }
 
 const BUCKET = "message-attachments";
@@ -48,7 +49,7 @@ const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_SEC = 30;
-const MAX_AUDIO_SEC = 60;
+export const MAX_AUDIO_SEC = 60;
 const MAX_IMAGE_DIM = 1600;
 
 export const ATTACHMENT_ACCEPT = [
@@ -158,6 +159,7 @@ function readMediaDuration(file: File, tag: "video" | "audio"): Promise<number |
 export async function preparePendingFiles(
   picked: FileList | File[],
   existing: readonly PendingAttachment[],
+  recording?: { file: File; seconds: number },
 ): Promise<{ items: PendingAttachment[]; error: string | null }> {
   const files = Array.from(picked);
   if (files.length === 0) return { items: [...existing], error: null };
@@ -220,7 +222,8 @@ export async function preparePendingFiles(
       if (raw.size > MAX_AUDIO_BYTES) {
         return { items: out, error: t("views.messages.attachments.errors.tooLarge", { max: 10 }) };
       }
-      const dur = await readMediaDuration(raw, "audio");
+      // Le WebM de MediaRecorder peut annoncer une durée infinie dans <audio>.
+      const dur = recording?.file === raw ? recording.seconds : await readMediaDuration(raw, "audio");
       if (dur == null) return { items: out, error: t("views.messages.attachments.errors.durationUnknown") };
       if (dur > MAX_AUDIO_SEC) {
         return { items: out, error: t("views.messages.attachments.errors.audioTooLong", { max: MAX_AUDIO_SEC }) };
@@ -234,6 +237,7 @@ export async function preparePendingFiles(
         sizeBytes: raw.size,
         durationSec: dur,
         previewUrl: null,
+        recordedHere: recording?.file === raw,
       });
     } else {
       if (raw.size > MAX_DOC_BYTES) {

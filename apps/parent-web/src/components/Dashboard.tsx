@@ -570,6 +570,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
    * enregistrée ; cet appareil ne reçoit plus les alertes ; puis fin de session.
    */
   async function signOutHere() {
+    window.dispatchEvent(new Event("cp:signout"));
     if ((await receivingHere()) !== false
       && !window.confirm(t("views.settings.notifications.signOutConfirm"))) return;
     await flushAppearance();

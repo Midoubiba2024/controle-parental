@@ -480,7 +480,7 @@ function session() {
 }
 
 /** Construit la console une fois, la sert, et ouvre des pages branchées sur un serveur simulé. */
-export async function demarrer({ nom, port }) {
+export async function demarrer({ nom, port, microFactice = false }) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const outDir = mkdtempSync(join(tmpdir(), `cocon-${nom}-`));
   // Captures gardées si E2E_CAPTURES désigne un dossier (CI : artefact) ; sinon jetées avec le build.
@@ -495,6 +495,7 @@ export async function demarrer({ nom, port }) {
   const executablePath = process.env.PW_CHROMIUM || (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
   // Aucun serveur extérieur n'est joignable : seule la console servie ici répond.
   const navigateur = await chromium.launch({ executablePath, args: ["--lang=fr-FR", "--no-proxy-server",
+    ...(microFactice ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []),
     `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE ${new URL(base).hostname}`] });
 
   return {
@@ -504,10 +505,11 @@ export async function demarrer({ nom, port }) {
      * Ouvre la console sur une page. `style` : feuille ajoutée à la page (ancrage du
      * défilement coupé, par exemple). `vue` : son nom dans localStorage « cp.view ».
      */
-    async ouvrir(serveur, vue, { taille = { width: 390, height: 844 }, style = "", rtl = false } = {}) {
+    async ouvrir(serveur, vue, { taille = { width: 390, height: 844 }, style = "", rtl = false, initialiser } = {}) {
       const context = await navigateur.newContext({ locale: "fr-FR", timezoneId: "Europe/Paris", reducedMotion: "reduce",
         viewport: taille, bypassCSP: true });
       await serveur.brancher(context, base);
+      if (initialiser) await initialiser(context);
       await context.addInitScript(([k, s, v]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", v); },
         [STORAGE_KEY, JSON.stringify(session()), vue]);
       await deplierLesRegles(context);
