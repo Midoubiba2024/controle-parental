@@ -140,10 +140,8 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
   child: Child; devices: Device[]; needsAttestation: boolean; textsUpdated: boolean; owners: ReadonlyMap<string, boolean>;
   updates: ReadonlyMap<string, AppUpdateStatus>; onChanged: () => void;
 }) {
-  // « Standard » par défaut : le mode Renforcé exige que l'app soit propriétaire de
-  // l'appareil (device owner, via adb après réinitialisation) — docs/10-INSTALLATION.md §6.
   const { t } = useI18n();
-  const [mode, setMode] = useState<DeviceMode>("standard");
+  const mode: DeviceMode = "standard";
   const [code, setCode] = useState<PairingStartResult | null>(null);
   const [busy, setBusy] = useState(false);
   // LOT 35 : code affiché une seule fois → aucune mise à jour de la console entre sa
@@ -221,9 +219,9 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
           <div className="inline">
             <label className="fld" htmlFor={`mode-${child.id}`}>
               {t("views.family.pairing.modeLabel")}
-              <select id={`mode-${child.id}`} value={mode} aria-describedby={`mode-hint-${child.id}`} onChange={(e) => setMode(e.target.value as DeviceMode)}>
+              <select id={`mode-${child.id}`} defaultValue={mode} aria-describedby={`mode-hint-${child.id}`}>
                 <option value="standard">{t("views.family.pairing.modeStandard")}</option>
-                <option value="reinforced">{t("views.family.pairing.modeReinforced")}</option>
+                <option value="reinforced" disabled>{t("views.family.pairing.modeReinforced")}</option>
               </select>
             </label>
             <button type="button" className="ghost" disabled={busy} onClick={genCode}>
@@ -232,7 +230,7 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
           </div>
           <div id={`mode-hint-${child.id}`} className="stack" style={{ gap: 6 }}>
             {active.length > 0 && <p className="card-sub" style={{ margin: 0 }}>{t("views.family.pairing.modeOnlyNew")}</p>}
-            {mode === "reinforced" && <p className="note" style={{ margin: 0 }} role="status">{t("views.family.pairing.modeReinforcedNote")}</p>}
+            <p className="card-sub" style={{ margin: 0 }}>{t("views.family.pairing.modeReinforcedNote")}</p>
           </div>
         </div>
       )}
