@@ -67,6 +67,9 @@ const HUGO = "c0a1b2c3-0000-4000-8000-000000000004";
 const DEV = TABLES.devices[0].id;
 const S = 1000;
 const MIN = 60 * S;
+// Pour rejouer le parcours avec un serveur lent, en millisecondes réelles.
+const retardReponse = Number(process.env.DIRECT_REPONSE_MS ?? 0);
+if (retardReponse) console.log(`→ Réponses aux battements retardées de ${retardReponse} ms.`);
 
 const outDir = mkdtempSync(join(tmpdir(), "cocon-direct-"));
 // Captures gardées si E2E_CAPTURES désigne un dossier ; sinon jetées avec le build.
@@ -102,7 +105,7 @@ function serveur({ battement = "ok", declare = true, enPanne = [], sos = false, 
   // [corps] : champs de chaque battement ; [envoyees] : commandes écrites par la page, telles que le
   // serveur les rend (l'essai y écrit ensuite la réponse du téléphone). [avanceDuParent] : de combien
   // l'horloge de l'ordinateur du parent avance sur celle du serveur, qui date les commandes.
-  const etat = { avance: 0, battement, enPanne, avanceDuParent, battements: [], corps: [], lectures: [], commandes: [], envoyees: [] };
+  const etat = { avance: 0, battement, enPanne, avanceDuParent, battements: [], muets: 0, corps: [], lectures: [], commandes: [], envoyees: [] };
   etat.maintenant = () => Date.now() + etat.avance;
   etat.iso = (ilYa = 0) => new Date(etat.maintenant() - ilYa).toISOString();
   etat.dernierReleve = etat.iso(8 * MIN);
@@ -156,10 +159,11 @@ async function simulerReseau(context, etat) {
         const args = JSON.parse(req.postData() || "{}");
         etat.battements.push({ enfant: args.p_child, rapide: args.p_fast });
         etat.corps.push(Object.keys(args).sort().join(", "));
+        if (etat.battement === "muet") { etat.muets++; return; }
+        if (retardReponse) await new Promise((r) => setTimeout(r, retardReponse));
         if (etat.battement === "vide") return json(null);
         if (etat.battement === "absent") return json({ code: "PGRST202", message: "Could not find the function public.parent_watch_beat" }, 404);
         if (etat.battement === "panne") return json({ message: "indisponible" }, 503);
-        if (etat.battement === "muet") return;
         // Pendant un pas de temps, [avance] est déjà à la fin du pas : l'heure juste est celle de la page.
         const heure = await req.frame().evaluate(() => Date.now()).catch(() => etat.maintenant());
         return json({
@@ -221,12 +225,23 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
     window.montrer = (oui) => { visible = oui ? "visible" : "hidden"; document.dispatchEvent(new Event("visibilitychange")); };
     // Ordre dans lequel le battement et les commandes PARTENT de la page (avant le réseau).
     window.partis = [];
+    // Contrairement à la liste « partis », ces compteurs ne sont jamais remis à zéro.
+    window.battements = { envoyes: 0, reponses: 0 };
     const envoyer = window.fetch;
     window.fetch = (...appel) => {
       const adresse = String(appel[0]?.url ?? appel[0]);
       const methode = appel[1]?.method ?? appel[0]?.method ?? "GET";
-      if (adresse.includes("/rpc/parent_watch_beat")) window.partis.push("battement");
-      else if (methode === "POST" && adresse.includes("/rest/v1/commands")) window.partis.push("commande");
+      if (adresse.includes("/rpc/parent_watch_beat")) {
+        window.partis.push("battement");
+        window.battements.envoyes++;
+        return envoyer(...appel).then((reponse) => {
+          // fetch se résout dès les en-têtes. Attendre aussi le corps pour
+          // ne pas dater la réponse du pas suivant (validité du direct).
+          void reponse.clone().arrayBuffer().then(() => { window.battements.reponses++; });
+          return reponse;
+        });
+      }
+      if (methode === "POST" && adresse.includes("/rest/v1/commands")) window.partis.push("commande");
       else if (adresse.includes("/rpc/family_pause")) window.partis.push("pause familiale");
       return envoyer(...appel);
     };
@@ -244,13 +259,26 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
   return { context, page, erreurs, pastille: page.locator(".status-pill") };
 }
 
-/** Avance l'heure de la page ET celle du serveur, par pas de 30 s (un battement), puis laisse les réponses arriver. */
+// Le navigateur programme le prochain battement AVANT la réponse. Si l'horloge
+// franchit le délai d'abandon (15 s) avant même que Playwright reçoive la requête,
+// le serveur simulé ne la compte jamais. Attendre les deux côtés, y compris pour
+// le battement immédiat d'un geste. Seul le serveur volontairement muet ne répond pas.
+async function attendreBattements(page, etat) {
+  await attendre(async () => {
+    const { envoyes, reponses } = await page.evaluate(() => window.battements);
+    return etat.battements.length === envoyes && reponses + etat.muets === envoyes;
+  }, "réception des battements par le serveur et de leurs réponses par la page");
+}
+
+/** Avance les deux horloges par pas plus courts que le délai d'abandon, même
+ * quand le battement tombe au tout début du pas. */
 async function avancer(page, etat, ms) {
-  for (let reste = ms; reste > 0; reste -= 30 * S) {
-    const pas = Math.min(reste, 30 * S);
+  await attendreBattements(page, etat);
+  for (let reste = ms; reste > 0; reste -= 10 * S) {
+    const pas = Math.min(reste, 10 * S);
     etat.avance += pas;
     await page.clock.runFor(pas);
-    await page.waitForTimeout(40);
+    await attendreBattements(page, etat);
   }
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(150);
@@ -440,6 +468,7 @@ try {
     await page.mouse.move(200, 200);
     await page.mouse.move(260, 240);
     await attendre(() => etat.battements.length === avantLeGeste + 1, "battement au geste, relève rapide retombée");
+    await attendreBattements(page, etat);
     const m = etat.battements.length;
     // Les battements suivants partent 30 s après celui du geste, quelques millisecondes après le
     // pas de l'essai : 10 s de plus pour compter le dixième.
