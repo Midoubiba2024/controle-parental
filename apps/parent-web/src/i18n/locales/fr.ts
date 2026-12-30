@@ -2717,6 +2717,7 @@ const fr = {
           filter_rules: "Sites autorisés ou bloqués",
           domain_events: "Sites bloqués ou notés",
           filter_status: "État du filtrage",
+          filter_state_events: "Interruptions et reprises du filtre Internet",
           safety_signals: "Alertes de sécurité ado",
           safety_settings: "Réglages de sécurité ado",
           safety_status: "État de l’analyse de bien-être",

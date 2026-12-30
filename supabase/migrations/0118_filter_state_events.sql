@@ -1,0 +1,153 @@
+-- E2. L'appareil n'envoie que des codes. Le serveur fixe l'identité, l'ordre
+-- d'arrivée et les durées. Une ligne d'ouverture et une de retour par épisode.
+create table if not exists public.filter_state_events (
+  device_id uuid not null references public.devices on delete cascade,
+  event_id uuid not null,
+  family_id uuid not null references public.families on delete cascade,
+  child_id uuid not null references public.children on delete cascade,
+  seq bigint check (seq > 0), -- NULL pour les versions sans séquence (530)
+  episode_id uuid not null,
+  state text not null check (state in ('interrupted','paused','active')),
+  reason text not null check (reason in ('unspecified','revoked','other_vpn','private_dns',
+    'upstream_unreachable','unstable_loop','parent_pause','restart','update')),
+  certainty text not null check (certainty in ('observed','possible','unknown')),
+  recovery text check (recovery in ('automatic','manual','unknown')),
+  observed_at timestamptz,
+  received_at timestamptz not null default clock_timestamp(),
+  duration_seconds bigint check (duration_seconds >= 0),
+  alerted boolean not null default false,
+  primary key(device_id,event_id),
+  unique(device_id,seq)
+);
+create unique index if not exists filter_open_episode on public.filter_state_events(device_id)
+  where duration_seconds is null;
+create index if not exists filter_events_child on public.filter_state_events(child_id,received_at desc);
+create index if not exists filter_events_family on public.filter_state_events(family_id,received_at desc);
+create index if not exists filter_events_age on public.filter_state_events(received_at);
+alter table public.filter_state_events enable row level security;
+revoke all on public.filter_state_events from public, anon, authenticated, service_role;
+grant select on public.filter_state_events to authenticated, service_role;
+drop policy if exists filter_events_read on public.filter_state_events;
+create policy filter_events_read on public.filter_state_events for select to authenticated
+  using (received_at >= now() - interval '30 days' and
+    (app.is_parent_of(family_id) or app.device_belongs_to_current_child(device_id)));
+
+-- Le dernier numéro survit à la purge, même si le dernier message était
+-- un simple battement. Pas de donnée historique dans cette table.
+create table if not exists app.filter_position (
+  device_id uuid primary key references public.devices on delete cascade,
+  seq bigint not null
+);
+alter table app.filter_position enable row level security;
+revoke all on app.filter_position from public, anon, authenticated, service_role;
+
+create or replace function app.filter_transition(
+  d public.devices, eid uuid, n bigint, observed timestamptz,
+  new_state text, cause text, origin text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  opened public.filter_state_events;
+  stamp timestamptz;
+  duration bigint;
+begin
+  select * into opened from public.filter_state_events
+    where device_id = d.id and duration_seconds is null for update;
+  stamp := clock_timestamp();
+  if opened.state = new_state then
+    -- Une révocation constatée reste connue au battement « coupé » suivant.
+    if cause <> 'unspecified' and cause <> opened.reason then
+      update public.filter_state_events set reason = cause,
+        certainty = case when cause = 'other_vpn' then 'possible' else 'observed' end
+        where device_id = d.id and event_id = opened.event_id;
+    end if;
+    return;
+  end if;
+  if opened.event_id is not null then
+    duration := greatest(0, floor(extract(epoch from stamp - opened.received_at)));
+    update public.filter_state_events set duration_seconds = duration,
+      recovery = case when new_state = 'active' then origin end
+      where device_id = d.id and event_id = opened.event_id;
+  elsif new_state = 'active' then
+    return; -- un battement normal n'est pas une reprise
+  end if;
+  if new_state = 'active' then cause := opened.reason; end if;
+  insert into public.filter_state_events(device_id,event_id,family_id,child_id,seq,
+    episode_id,state,reason,certainty,recovery,observed_at,received_at,duration_seconds)
+  values(d.id,eid,d.family_id,d.child_id,n,
+    case when new_state = 'active' then opened.episode_id else eid end,new_state,cause,
+    case cause when 'unspecified' then 'unknown' when 'other_vpn' then 'possible' else 'observed' end,
+    case when new_state = 'active' then origin end,observed,stamp,
+    case when new_state = 'active' then duration end);
+end $$;
+revoke all on function app.filter_transition(public.devices,uuid,bigint,timestamptz,text,text,text)
+  from public, anon, authenticated, service_role;
+
+-- État instantané et événement dans la même transaction. Le marqueur est
+-- local à la fonction, restauré même en cas d'erreur (compatibilité 530).
+create or replace function public.report_filter_state(
+  p_device uuid, p_event uuid, p_seq bigint, p_observed timestamptz,
+  p_vpn boolean, p_reason text, p_blocked boolean, p_recovery text)
+returns void language plpgsql security definer set search_path = ''
+set app.reporting_filter = 'on' as $$
+declare
+  d public.devices;
+  bypass text;
+  previous public.filter_status;
+  mode text;
+begin
+  select * into d from public.devices where id = p_device and auth_user_id = auth.uid()
+    and revoked_at is null and enrolled_at is not null for share;
+  if not found or not app.device_belongs_to_current_child(p_device) then
+    raise insufficient_privilege;
+  end if;
+  if p_seq is null or p_seq <= 0 or p_event is null or p_vpn is null
+    or p_reason is null or p_reason not in ('active','unspecified','revoked','other_vpn','private_dns',
+        'upstream_unreachable','unstable_loop','parent_pause','restart','update')
+    or p_recovery is null or p_recovery not in ('automatic','manual','unknown')
+    or (p_vpn and p_reason not in ('active','private_dns','parent_pause'))
+    or (not p_vpn and p_reason = 'active') then
+    raise invalid_parameter_value;
+  end if;
+  insert into app.filter_position values (p_device,p_seq)
+    on conflict(device_id) do update set seq = excluded.seq
+    where app.filter_position.seq < excluded.seq;
+  if not found then return; end if;
+  if exists (select 1 from public.filter_state_events where device_id = p_device and event_id = p_event)
+    then return; end if;
+
+  select * into previous from public.filter_status where device_id = p_device for update;
+  bypass := case when p_reason in ('other_vpn','private_dns','upstream_unreachable','unstable_loop') then p_reason end;
+  insert into public.filter_status(family_id,child_id,device_id,vpn_active,bypass_reason,
+    notifications_blocked,last_active_at,last_revoked_at)
+  values(d.family_id,d.child_id,d.id,p_vpn,bypass,p_blocked,
+    case when p_vpn then now() end,case when p_reason = 'revoked' then now() end)
+  on conflict(device_id) do update set vpn_active = excluded.vpn_active,
+    bypass_reason = excluded.bypass_reason, notifications_blocked = excluded.notifications_blocked,
+    last_active_at = coalesce(excluded.last_active_at, filter_status.last_active_at),
+    last_revoked_at = coalesce(excluded.last_revoked_at, filter_status.last_revoked_at);
+
+  -- Un appareil jamais protégé n'a pas subi une coupure.
+  if p_reason = 'unspecified' and previous.last_active_at is null and previous.vpn_active is not true then return; end if;
+  mode := case p_reason when 'active' then 'active' when 'parent_pause' then 'paused' else 'interrupted' end;
+  perform app.filter_transition(d,p_event,p_seq,
+    case when p_observed between d.enrolled_at and clock_timestamp() then p_observed end,
+    mode,p_reason,p_recovery);
+end $$;
+revoke all on function public.report_filter_state(uuid,uuid,bigint,timestamptz,boolean,text,boolean,text) from public, anon;
+grant execute on function public.report_filter_state(uuid,uuid,bigint,timestamptz,boolean,text,boolean,text) to authenticated;
+
+insert into app.retention_rules(name,relation,ts_expr,keep)
+  values ('filter_state_events','public.filter_state_events','received_at',interval '30 days')
+  on conflict(name) do update set keep = excluded.keep;
+create or replace function app.export_filter_state_events(p_child uuid)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select coalesce(jsonb_agg(to_jsonb(e) order by received_at),'[]'::jsonb)
+    from public.filter_state_events e where child_id = p_child;
+$$;
+revoke execute on function app.export_filter_state_events(uuid) from public, anon;
+grant execute on function app.export_filter_state_events(uuid) to authenticated;
+insert into app.rgpd_export_parts(key,fn,note) values
+  ('filter_state_events','app.export_filter_state_events','Interruptions et reprises du filtre sur 30 jours')
+  on conflict(key) do update set fn = excluded.fn, note = excluded.note;
+select app.apply_mfa_policies();
+select app.apply_family_guards();
