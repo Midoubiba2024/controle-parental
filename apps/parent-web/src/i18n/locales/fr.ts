@@ -824,6 +824,8 @@ const fr = {
         // {used} = durée déjà formatée (ex. « 1 h 05 »), {limit} = minutes.
         // {used} et {limit} = durées formatées (« 2 h 05 / 2 h 30 »).
         mostUsed: "Appareil le plus avancé dans sa limite : {device}",
+        alreadyToday: "Déjà offert aujourd’hui :",
+        globalBonus: "+ {minutes} min sur toutes les limites",
         targetBonus: "+ {minutes} min pour {app}",
         usageOfLimit: "{used} / {limit}",
         bonus: "+{minutes} min de bonus",

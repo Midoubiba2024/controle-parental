@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type MutableR
 import { supabase } from "../../lib/supabase";
 import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
-  dowBit, dowMaskHas, dowMaskLabel, dailyUsage, hhmmToMinutes,
+  dowBit, dowMaskHas, dowMaskLabel, dailyUsage, globalBonus, grantTargets, hhmmToMinutes,
   isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
   saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
@@ -54,20 +54,31 @@ export function RulesView({ familyId, child, children = [], obs }: {
 }) {
   const { t } = useI18n();
   const childId = child.id;
-  const r = useRules(familyId, childId, obs.anchorDay);
+  const r = useRules(familyId, childId, obs.loading ? null : obs.anchorDay);
   const w = useSettingsWriter(r.reload);
 
-  const today = obs.anchorDay;   // jour de référence issu des données (TZ appareil)
+  const anchorDay = obs.anchorDay;
   const usageTodayByPkg = useMemo(() => {
     const m = new Map<string, number>();
-    for (const a of byApp(obs.usage, today, today)) m.set(a.packageName, a.ms);
+    for (const a of byApp(obs.usage, anchorDay, anchorDay)) m.set(a.packageName, a.ms);
     return m;
-  }, [obs.usage, today]);
-  const usageTodayByCat = useMemo(() => byCategory(obs.usage, today, today), [obs.usage, today]);
+  }, [obs.usage, anchorDay]);
+  const usageTodayByCat = useMemo(() => byCategory(obs.usage, anchorDay, anchorDay), [obs.usage, anchorDay]);
 
   if (r.loading) return <ViewSkeleton compact />;
 
   const card = { r, w, familyId, childId };
+  const { bonuses, targeted } = grantTargets(r.grantsToday, obs.inventory);
+  const global = globalBonus(r.grantsToday);
+  const offered = anchorDay !== dayKey() && (global > 0 || targeted.length > 0) ? (
+    <div className="bonus-today-bar small">
+      <div>
+        <strong>{t("views.rules.timeLimits.alreadyToday")}</strong>{" "}
+        {global > 0 && t("views.rules.timeLimits.globalBonus", { minutes: global })}
+        {targeted.map(({ pkg, text }) => <div key={pkg}>{text}</div>)}
+      </div>
+    </div>
+  ) : null;
   return (
     <RulesAccordionProvider>
       {/* Premier chargement en échec : les cartes montrent des valeurs par défaut, il faut le dire. */}
@@ -82,13 +93,16 @@ export function RulesView({ familyId, child, children = [], obs }: {
       <div className="rules-cols">
         <InstantControlCard child={child} children={children} obs={obs} familyId={familyId}
           commands={r.commands} commandsFetchedAt={r.commandsFetchedAt} refreshCommands={r.refreshCommands} />
-        <TimeLimitsCard {...card} advised={child.age_profile} today={dailyUsage(obs, r)} />
+        <TimeLimitsCard {...card} advised={child.age_profile} today={dailyUsage(obs, r)} offered={offered} />
         <PartieRegles id="bonus" groupe={t("views.rules.groups.apps")} titre={t("views.rules.bonusTitle")}
           icone={Gift} tone="sage" resume={t("views.rules.bonusSummary")}>
-          <GrantBonus familyId={familyId} children={[child]} onDone={r.reload} />
+          {offered}
+          {r.grantsLoaded
+            ? <GrantBonus familyId={familyId} children={[child]} onDone={r.refreshGrants} />
+            : <p role="status">{t("dashboard.loadingView")}</p>}
         </PartieRegles>
         <SchedulesCard {...card} childName={child.display_name} />
-        <AppRulesCard {...card} inventory={obs.inventory} devices={obs.devices} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
+        <AppRulesCard {...card} bonuses={bonuses} inventory={obs.inventory} devices={obs.devices} usageByPkg={usageTodayByPkg} anchorDay={obs.anchorDay} />
         <CategoryRulesCard {...card} usageByCat={usageTodayByCat} />
         <GuardsCard {...card} />
         <SettingsFileCard child={child} reload={r.reload} />
@@ -122,7 +136,8 @@ function SettingCheck({ w, spot, saved, save, children, className, style }: {
 }
 
 /* ------------------------- Limites de temps + préréglages ---------------- */
-function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & {
+function TimeLimitsCard({ r, w, familyId, childId, advised, today, offered }: CardBase & {
+  offered: ReactNode;
   /** Tranche d'âge de l'enfant : son repère porte « Conseillé ». */
   advised: AgeProfile;
   today: ReturnType<typeof dailyUsage>;
@@ -169,8 +184,8 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
   }
 
   const { counted: usageTodayTotal, exempt: usageTodayExempt, limit: effLimit, label: usage } = today;
-  const bonusToday = r.grantsToday.filter((g) => g.scope_package == null).reduce((s, g) => s + g.bonus_minutes, 0);
-  const baseLimit = effLimit != null ? Math.max(0, effLimit - bonusToday) : null;
+  const referenceBonus = globalBonus(r.grantsForDay);
+  const baseLimit = effLimit != null ? Math.max(0, effLimit - referenceBonus) : null;
 
   const [grace, setGrace] = usePendingValue(policy?.grace_enabled ?? true, w.reads, (on: boolean) =>
     w.save({ spot: "time:grace", control: "delai-de-grace" }, () => savePolicy(familyId, childId, { grace_enabled: on })));
@@ -208,27 +223,29 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
   return (
     <PartieRegles id="time" groupe={t("views.rules.groups.time")} titre={t("views.rules.timeLimits.title")} icone={Clock} tone="accent"
       aVerifier={w.notedIn("time") || (texts.daily ?? savedDaily) !== savedDaily || DOW_ORDER.some((d) => (texts[d] ?? savedDay(d)) !== savedDay(d))}
-      resume={<>{t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage, date })}
+      resume={!r.grantsLoaded ? t("dashboard.loadingView") : <>{t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage, date })}
         {today.deviceNote && <span className="block">{today.deviceNote}</span>}</>}>
 
-      <div className="time-today-line">
+      {r.grantsLoaded && <div className="time-today-line">
         <span className="muted small">{date}</span>
         <span className="time-today-value">{usage}</span>
         <Meter value={usageTodayTotal / 60000} max={effLimit ?? Math.max(1, usageTodayTotal / 60000)}
           color={today.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />
-      </div>
-      {bonusToday > 0 && (
+      </div>}
+      {referenceBonus > 0 && (
         <div className="bonus-today-bar" data-testid="time-bonus-today">
           <span className="small">
             {baseLimit != null
-              ? t(today.day === dayKey() ? "views.rules.timeLimits.bonusTodayDetail" : "views.rules.timeLimits.bonusDetail", { base: fmtDuration(baseLimit * 60_000), minutes: bonusToday })
-              : t(today.day === dayKey() ? "views.rules.timeLimits.bonusToday" : "views.rules.timeLimits.bonus", { minutes: bonusToday })}
+              ? t(today.day === dayKey() ? "views.rules.timeLimits.bonusTodayDetail" : "views.rules.timeLimits.bonusDetail", { base: fmtDuration(baseLimit * 60_000), minutes: referenceBonus })
+              : t(today.day === dayKey() ? "views.rules.timeLimits.bonusToday" : "views.rules.timeLimits.bonus", { minutes: referenceBonus })}
           </span>
         </div>
       )}
       {today.deviceNote && <p className="muted small">{today.deviceNote}</p>}
       {today.targeted.map(({ pkg, text }) => <p key={pkg} className="muted small">{text}</p>)}
       {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
+
+      {offered}
 
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.presetsTitle")}</h3>
       <div className="row presets" style={{ gap: 8 }}>
@@ -594,7 +611,8 @@ function CategoryRulesCard({ r, w, familyId, childId, usageByCat }: CardBase & {
 }
 
 /* ------------------------- Règles par application ------------------------ */
-function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg, anchorDay }: CardBase & {
+function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg, anchorDay, bonuses }: CardBase & {
+  bonuses: ReadonlyMap<string, number>;
   inventory: ObservationData["inventory"]; devices: ObservationData["devices"]; usageByPkg: Map<string, number>; anchorDay: string;
 }) {
   const { t } = useI18n();
@@ -677,8 +695,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
           {visible.map((a) => {
             const rule = ruleFor(a.package_name);
             const ms = usageByPkg.get(a.package_name) ?? 0;
-            const bonus = r.grantsToday.reduce((sum, g) =>
-              g.scope_package === a.package_name ? sum + g.bonus_minutes : sum, 0);
+            const bonus = bonuses.get(a.package_name) ?? 0;
             // « Valider » sort l'application de l'attente SANS la dispenser des limites.
             const awaitsValidation = awaits(a);
             const isValidated = r.validatedApps.has(a.package_name);
@@ -697,7 +714,7 @@ function AppRulesCard({ r, w, familyId, childId, inventory, devices, usageByPkg,
                   <div className="app-rule-info">
                     <div className="app-rule-title-row">
                       <span className="nm">{label}</span>
-                      {bonus > 0 && <span className="badge sage">{t(anchorDay === dayKey() ? "views.rules.timeLimits.bonusToday" : "views.rules.timeLimits.bonus", { minutes: bonus })}</span>}
+                      {bonus > 0 && <span className="badge sage">{t("views.rules.timeLimits.bonusToday", { minutes: bonus })}</span>}
                       {awaitsValidation && isValidated && (
                         <span className="badge sage">{t("views.rules.appRules.validated")}</span>
                       )}
