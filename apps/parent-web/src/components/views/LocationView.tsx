@@ -335,16 +335,29 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     return currentPos;
   }, [isMultiDay, period, periodLastPoint, currentPos, last, today, selectedDay, shown]);
 
-  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernière position affichée).
+  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernier point
+  // réellement affiché). D07 : jamais la position actuelle quand elle n'est pas dans la période ou
+  // le jour affiché — le bouton disparaît s'il n'y a aucun point à viser.
   const addressTarget = useMemo(() => {
     if (focus && focus.points.length === 1) {
       const p = focus.points[0];
       return { key: `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`, lat: p.lat, lng: p.lng };
     }
-    const base = !period ? currentPos : !isMultiDay ? (followPoint ?? currentPos) : null;
+    let base: { lat: number; lng: number } | null = null;
+    if (period) {
+      if (!isMultiDay) {
+        if (periodLastPoint && followPoint) base = followPoint;
+        else if (last && localDayKey(last.captured_at) === period.from) base = currentPos;
+      }
+    } else if (selectedDay) {
+      const head = shown[shown.length - 1];
+      base = head ? { lat: head.latitude, lng: head.longitude } : null;
+    } else {
+      base = currentPos;
+    }
     if (base) return { key: `${base.lat.toFixed(5)},${base.lng.toFixed(5)}`, lat: base.lat, lng: base.lng };
     return null;
-  }, [focus, period, isMultiDay, followPoint, currentPos]);
+  }, [focus, period, isMultiDay, periodLastPoint, followPoint, currentPos, last, selectedDay, shown]);
 
   useEffect(() => () => { addressAbort.current?.abort(); }, []);
 

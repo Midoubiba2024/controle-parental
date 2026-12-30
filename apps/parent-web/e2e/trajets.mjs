@@ -418,6 +418,17 @@ cas("P18 — Historique des trajets : carte en fin de page, Aujourd'hui par déf
   egal(await lignes.first().getAttribute("aria-pressed"), "false", "trajet refermé par Retour");
 });
 
+cas("D07 — « Afficher l'adresse exacte » ne vise qu'un point de la période affichée, jamais la position actuelle d'un autre jour", "location", hierEtAujourdhui, async ({ page }) => {
+  // Hier a des positions : le bouton porte sur un point affiché.
+  await page.getByRole("button", { name: "Jour précédent" }).click();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  await page.getByTestId("exact-address-bar").waitFor();
+  // Avant-hier n'a aucune position : pas de bouton, et donc aucune coordonnée d'aujourd'hui envoyée au service d'adresses.
+  await page.getByRole("button", { name: "Jour précédent" }).click();
+  await resultat(page).getByText("Aucune position pendant cette période.").waitFor();
+  egal(await page.getByTestId("exact-address-bar").count(), 0, "jour passé sans position : pas de bouton d'adresse exacte");
+});
+
 cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul trait", "location", (t) => {
   hierEtAujourdhui(t);
   t.devices.push({ ...t.devices[0], id: AUTRE_APPAREIL, label: "Téléphone de Léa", model: "Téléphone" });
