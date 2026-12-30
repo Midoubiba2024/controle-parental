@@ -102,12 +102,14 @@ try {
     await ligne(inv).getByText(/Toujours autorisé par le téléphone/).waitFor();
   }
 
-  // d) Légende courte sous le journal
+  // d) Légende courte sous le journal (D03 : honnête, sans promesse excessive)
   const legende = page.getByTestId("journal-legend");
   await legende.waitFor();
   const txtLegende = (await legende.innerText()).replace(/\s+/g, " ");
-  assert.match(txtLegende, /Liste noire.*sites interdits.*quoi qu’il arrive/);
-  assert.match(txtLegende, /Hors liste blanche.*Liste blanche stricte.*désactivez/);
+  assert.match(txtLegende, /Liste noire.*sites interdits.*toujours autorisées par le téléphone/i);
+  assert.doesNotMatch(txtLegende, /quoi qu[’']il arrive/i);
+  assert.match(txtLegende, /Hors liste blanche.*Liste blanche stricte.*catégories bloquées/i);
+  assert.doesNotMatch(txtLegende, /redevient accessible/i);
 
   // D-1 : à toutes les largeurs (1280, 1024, 768, 390, 360, 320), aucun site, bouton ni texte d'action
   // n'est rogné hors de la zone visible de la carte (notamment sur la ligne à 2 boutons et « toujours autorisé »).
