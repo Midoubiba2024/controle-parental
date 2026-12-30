@@ -467,7 +467,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       <div className="card stack-card conversation chat-shell" data-chat-theme={chatTheme} {...page}>
         {(messages.length > 0 || erased) ? (
           <EraseBar compact kind="messages" familyId={familyId} child={child} sel={sel} onErased={onErased}
-            filtered={historyPeriod !== "all"} selecting={selecting} onSelectingChange={setSelecting}
+            filtered={historyPeriod !== "all" || (searchOpen && searchQuery.trim() !== "")} selecting={selecting} onSelectingChange={setSelecting}
             extraMenuItems={() => (
               <div className="chat-menu-stats" data-testid="chat-menu-stats">
                 {t("views.messages.historyStats", { total: visibleMessages.length, sent: sentCount, received: receivedCount })}

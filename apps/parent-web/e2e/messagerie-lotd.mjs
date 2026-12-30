@@ -255,6 +255,29 @@ try {
     await fermer();
     console.log("✓ D04 — Accusés de lecture limités aux messages affichés (dont direct) + bandeau non lus plus anciens");
   }
+
+  // ---- 4. D05 : avec « Tout » + recherche active, l'effacement global avertit que les lignes cachées seront effacées ----
+  {
+    const auj = dayKey(0);
+    const s4 = creerServeur((t) => {
+      t.messages = [
+        { id: "m-d05-1", family_id: FAM, child_id: CHILD, sender: "parent", body: "Rendez-vous bibliothèque", read_at: aParis(auj, 0, 2), created_at: aParis(auj, 0, 1) },
+        { id: "m-d05-2", family_id: FAM, child_id: CHILD, sender: "child", body: "D’accord à tout à l’heure", read_at: aParis(auj, 0, 3), created_at: aParis(auj, 0, 2) },
+      ];
+    });
+    const { page, erreurs, fermer } = await app.ouvrir(s4, "messages", { taille: { width: 1280, height: 800 } });
+    const conv = page.locator(".conversation");
+    await conv.getByRole("group", { name: "Période de la conversation" }).getByRole("button", { name: "Tout", exact: true }).click();
+    await page.getByTestId("chat-search-toggle").click();
+    await page.getByRole("searchbox", { name: "Rechercher dans la conversation" }).fill("bibliothèque");
+    await repos(page);
+    await conv.locator(".more-menu > summary").click();
+    await conv.getByRole("menuitem", { name: /Tout effacer/i }).click();
+    await page.getByText(/Le filtre de la page ne compte pas ici : ce qu’il cache sera effacé aussi/i).waitFor({ timeout: 3000 });
+    assert.deepEqual(erreurs, []);
+    await fermer();
+    console.log("✓ D05 — Effacement global avertit aussi quand une recherche est active sur « Tout »");
+  }
 } finally {
   await app.arreter();
 }
