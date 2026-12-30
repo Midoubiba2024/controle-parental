@@ -30,7 +30,12 @@ object LegacyAppGuard {
         }.getOrDefault(false)
     }
 
-    /** Ouvre la fiche système de l'ancienne application (bouton « Désinstaller » sans nouvelle autorisation). */
+    /**
+     * Ouvre la fiche système de l'ancienne application dans sa propre tâche (FLAG_ACTIVITY_NEW_TASK),
+     * afin que Settings ne reste pas empilé au-dessus de MainActivity après la désinstallation
+     * (constaté sur Android 14 / SpaActivity).
+     */
     fun detailsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", LEGACY_PACKAGE, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }

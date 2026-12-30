@@ -1,6 +1,7 @@
 package fr.controleparental.child.service
 
 import android.app.Application
+import android.content.Intent
 import android.content.pm.PackageInfo
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -37,9 +38,15 @@ class LegacyAppGuardTest {
         shadowPm.installPackage(legacyInfo)
         assertTrue(LegacyAppGuard.isLegacyInstalled(app))
 
-        // Intention réellement lancée par MainActivity : fiche système (fonctionne sans REQUEST_DELETE_PACKAGES).
+        // Intention réellement lancée par MainActivity : fiche système (fonctionne sans REQUEST_DELETE_PACKAGES),
+        // dans sa propre tâche (FLAG_ACTIVITY_NEW_TASK) afin qu'elle ne reste pas coincée au-dessus de MainActivity
+        // après désinstallation de l'ancienne appli (constaté sur Android 14 / SpaActivity).
         val details = LegacyAppGuard.detailsIntent()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, details.action)
         assertEquals("package:fr.controleparental.child", details.dataString)
+        assertTrue(
+            "FLAG_ACTIVITY_NEW_TASK requis pour ne pas empiler Settings dans la tâche de l'appli",
+            (details.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0,
+        )
     }
 }
