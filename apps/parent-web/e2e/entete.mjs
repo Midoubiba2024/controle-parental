@@ -23,7 +23,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, preview } from "vite";
 import { chromium } from "playwright-core";
-import { TABLES, RPC, USER } from "./fixtures.mjs";
+import { mock } from "node:test";
+
+// Le mercredi 30 septembre donne la date française la plus longue. Les données, la session et
+// le navigateur partent de la même heure. Les délais réels de ce parcours restent mesurables.
+const instant = Date.parse("2026-09-30T12:00:00+02:00");
+process.env.TZ = "Europe/Paris";
+mock.timers.enable({ apis: ["Date"], now: instant });
+const { TABLES, RPC, USER } = await import("./fixtures.mjs");
+mock.timers.reset();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUPABASE_URL = "https://demo-cocon.supabase.co";
@@ -61,9 +69,9 @@ const sansDefaut = (defauts, libelle) => verifier(defauts.length === 0, libelle,
 const LEA = TABLES.children[0];
 const HUGO = {
   ...LEA, id: "c0a1b2c3-0000-4000-8000-000000000012", display_name: "Hugo", age_profile: "preteen",
-  birth_date: `${new Date().getFullYear() - 12}-09-02`, created_at: new Date(Date.now() - 38 * 86_400_000).toISOString(),
+  birth_date: `${new Date(instant).getFullYear() - 12}-09-02`, created_at: new Date(instant - 38 * 86_400_000).toISOString(),
 };
-const ilYA = (s) => new Date(Date.now() - s * 1000).toISOString();
+const ilYA = (s) => new Date(instant - s * 1000).toISOString();
 const unSos = (n, enfant = LEA) => ({
   id: `sos-essai-${n}`, family_id: enfant.family_id, child_id: enfant.id, device_id: TABLES.devices[0].id,
   status: "active", message: null, started_at: ilYA(40 + n), acked_by: null, acked_at: null, ended_at: null,
@@ -71,7 +79,7 @@ const unSos = (n, enfant = LEA) => ({
 });
 
 function session() {
-  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const exp = Math.floor(instant / 1000) + 3600;
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const jwt = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, role: "authenticated", aud: "authenticated", exp, email: USER.email, aal: "aal1", amr: [{ method: "password", timestamp: exp - 60 }] })}.c2lnbmF0dXJl`;
   return { access_token: jwt, token_type: "bearer", expires_in: 3600, expires_at: exp, refresh_token: "refresh-factice", user: USER };
@@ -163,7 +171,8 @@ async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connect
   await context.addInitScript(([k, s, v, a]) => { if (s) localStorage.setItem(k, s); localStorage.setItem("cp.view", v); localStorage.setItem("cp.palette", a); },
     [STORAGE_KEY, connecte ? JSON.stringify(session()) : null, vue, apparence]);
   const page = await context.newPage();
-  if (horloge) await page.clock.install();
+  if (horloge) await page.clock.install({ time: instant });
+  else await page.clock.setFixedTime(instant);
   const erreurs = [];
   page.on("pageerror", (e) => erreurs.push(String(e)));
   await page.goto(base + adresse);
@@ -384,6 +393,8 @@ async function controlerTaille(taille) {
   const complete = barreComplete(taille);
   const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "aide", "notifications", "déconnexion"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
+  const jour = await page.locator(".header-date .date-longue").textContent();
+  verifier(jour.replace(/\s/g, " ") === "Mercredi 30 septembre", `${nom} : la date française la plus longue`, jour);
   const defauts = { fixe: [], haut: [], titre: [], place: [], actualiser: [], version: [], cotes: [] };
   let titreRef = null; let hauteurRef = null; let familleRef = null; let enfantRef = null; let boutonsRef = null; let defilees = 0;
 
@@ -1066,7 +1077,7 @@ async function controlerActualiser(taille) {
   await page.mouse.move(1, 1);
   verifier(await attente.isVisible(), `${nom} : l'attente reste affichée jusqu'à la réponse, même sur une autre page`);
   etat.reponse = "acked";
-  etat.recuA = new Date().toISOString();
+  etat.recuA = new Date(instant).toISOString();
   const heure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).format(new Date(etat.recuA));
   const recu = message(page, `Relevé reçu à ${heure} : les données sont à jour.`);
   await recu.waitFor();
