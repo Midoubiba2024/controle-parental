@@ -360,6 +360,62 @@ cas("P16 — Plusieurs jours : cadrage sur le trajet et bouton « Recentrer sur 
   verifier((await etatCarte(page)).zoom <= 11, "« Tout voir » inclut les zones lointaines");
 });
 
+cas("P18 — Historique des trajets : carte en fin de page, Aujourd'hui par défaut, clic sur la carte et Retour d'étape, aucun appel extérieur", "location", hierEtAujourdhui, async ({ page }) => {
+  const exterieurs = [];
+  page.on("request", (req) => {
+    const h = new URL(req.url()).hostname;
+    if (h !== "127.0.0.1" && h !== "localhost" && !h.endsWith(".supabase.co") && !h.endsWith(".tile.openstreetmap.org")) {
+      exterieurs.push(req.url());
+    }
+  });
+
+  const carteTrajets = page.getByTestId("trips-history-card");
+  await carteTrajets.waitFor();
+  // Placée en fin de page, après « Historique des positions » et « Arrivées & départs ».
+  const [yPositions, yPassages, yTrajets] = await Promise.all([
+    page.locator("#positions-history").boundingBox().then((b) => b.y),
+    page.locator(".card", { has: page.getByRole("heading", { name: /Arrivées & départs/ }) }).boundingBox().then((b) => b.y),
+    carteTrajets.boundingBox().then((b) => b.y),
+  ]);
+  verifier(yTrajets > yPositions && yTrajets > yPassages, `carte attendue après Historique des positions et Arrivées & départs (${yPositions}, ${yPassages}, ${yTrajets})`);
+
+  // Mention claire sur l'effacement lié aux positions.
+  await carteTrajets.getByText(/Effacer un jour.*positions.*efface aussi ses trajets/i).waitFor();
+
+  // Modèle de période partagé, « Aujourd'hui » par défaut.
+  const choix = carteTrajets.locator(".screen-periods button");
+  egal(await choix.first().getAttribute("aria-pressed"), "true", "« Aujourd'hui » par défaut");
+  egal((await choix.first().innerText()).replaceAll("\u00A0", " "), "Aujourd’hui");
+
+  // Passage sur « Hier » : les 2 trajets d'hier apparaissent avec zones, heures, durée et distance.
+  await choix.nth(1).click();
+  const lignes = carteTrajets.locator(".trip-history-item");
+  await lignes.first().waitFor();
+  egal(await lignes.count(), 2, "deux trajets hier");
+  const premier = propre(await lignes.first().innerText());
+  verifier(premier.includes("École des Tilleuls") && premier.includes("Maison"), `zones attendues dans « ${premier} »`);
+  verifier(/45\s*min/.test(premier) && /m|km/.test(premier), `durée et distance attendues dans « ${premier} »`);
+
+  // Clic sur un trajet : affiché sur la carte, bouton « Retour » dans le bandeau.
+  const retour = page.locator(".topbar").getByRole("button", { name: "Retour", exact: true });
+  egal(await retour.count(), 0, "pas de Retour avant ouverture d'un trajet");
+  await lignes.first().click();
+  egal(await lignes.first().getAttribute("aria-pressed"), "true", "trajet sélectionné");
+  await retour.waitFor();
+  egal(exterieurs, [], "aucun appel à un service extérieur (pas de recherche d'adresse)");
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await repos(page);
+    await capturerPage(page, join(app.captures, `p18-trajets-${width}.png`));
+  }
+
+  // Retour d'étape ramène à la liste et désélectionne le trajet.
+  await retour.click();
+  await retour.waitFor({ state: "detached" });
+  egal(await lignes.first().getAttribute("aria-pressed"), "false", "trajet refermé par Retour");
+});
+
 cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul trait", "location", (t) => {
   hierEtAujourdhui(t);
   t.devices.push({ ...t.devices[0], id: AUTRE_APPAREIL, label: "Téléphone de Léa", model: "Téléphone" });

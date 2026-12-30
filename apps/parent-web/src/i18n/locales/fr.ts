@@ -1917,6 +1917,18 @@ const fr = {
         colWhen: "Quand",
         deletedZone: "Zone supprimée",
       },
+      tripsHistory: {
+        title: "Historique des trajets",
+        periodLabel: "Période de l’historique des trajets",
+        hint: "Calculé sur cet appareil à partir des positions déjà gardées, sans aucune recherche d’adresse extérieure. Touchez un trajet pour le voir sur la carte.",
+        eraseNote: "Effacer un jour dans « Historique des positions » efface aussi ses trajets.",
+        emptyTitle: "Aucun trajet sur cette période",
+        emptyHint: "Les déplacements détectés à partir des positions enregistrées apparaissent ici.",
+        fromToZones: "{from} → {to}",
+        fromZone: "Départ : {zone}",
+        toZone: "Arrivée : {zone}",
+        noZone: "Trajet hors zone de sécurité",
+      },
     },
     map: {
       // Attribution des tuiles (HTML autorisé : entité &copy;)
@@ -3895,6 +3907,7 @@ const fr = {
       site_list_add_allow: "Ajoute ce site à la liste blanche : il reste autorisé même si sa catégorie est bloquée ou en mode « Liste blanche stricte ».",
       site_list_add_block: "Ajoute ce site à la liste noire : il reste bloqué quoi qu’il arrive. Demande confirmation pour une adresse protégée.",
       site_list_expand: "Affiche toute la liste sans zone de défilement, ou la réduit.",
+      trip_show: "Affiche ce trajet sur la carte. Le bouton Retour en haut de page ou du navigateur ramène à la liste.",
       step_back: "Revient à l’étape précédente, comme le bouton Retour du navigateur.",
       period: "Change la période affichée sur la page ou la carte (lecture seule).",
       send_message: "Envoie votre message à l’enfant (dans la conversation ou affiché à l’écran selon votre choix).",

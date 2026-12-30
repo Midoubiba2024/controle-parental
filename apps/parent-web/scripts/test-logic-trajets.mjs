@@ -371,3 +371,35 @@ test("positions gardées : fréquence serrée et longue conservation font beauco
   assert.ok(T.positionsKept(7, 60) < T.VOLUME_WARN);
   assert.equal(T.positionsKept(30, 0), 0, "fréquence illisible : aucun chiffre inventé");
 });
+
+/* ----------------------- P18 — Historique des trajets ----------------------- */
+
+test("P18 — tripsFromTrack extrait les trajets avec zones départ/arrivée, durée et distance, du plus récent au plus ancien", () => {
+  const points = [
+    ...surPlace("07:00", "08:00", MAISON),
+    position("08:05", entre(MAISON, ECOLE, 0.3)),
+    position("08:10", entre(MAISON, ECOLE, 0.7)),
+    ...surPlace("08:15", "12:10", ECOLE),
+    // Trou de 12:10 à 13:30 : aucun trajet inventé.
+    ...surPlace("13:30", "16:30", ECOLE),
+    position("16:35", entre(ECOLE, MAISON, 0.5)),
+    ...surPlace("16:40", "18:00", MAISON),
+  ];
+  const track = { stepSec: 0, truncated: false, devices: ["d-1"], points };
+  const trajets = T.tripsFromTrack(track, { cadenceSec: 300, zones: ZONES });
+  assert.equal(trajets.length, 2, "deux trajets, aucun inventé sur le trou");
+  // Du plus récent au plus ancien : retour (16:30-16:40), puis aller (08:00-08:15).
+  assert.equal(heure(trajets[0].from), "16:30");
+  assert.equal(heure(trajets[0].to), "16:40");
+  assert.equal(trajets[0].ms, 10 * 60_000);
+  assert.equal(trajets[0].fromZone?.name, "École des Tilleuls");
+  assert.equal(trajets[0].toZone?.name, "Maison");
+  assert.ok(trajets[0].distanceM > 600 && trajets[0].distanceM < 700, `distance retour ~640 m (obtenu ${trajets[0].distanceM})`);
+
+  assert.equal(heure(trajets[1].from), "08:00");
+  assert.equal(heure(trajets[1].to), "08:15");
+  assert.equal(trajets[1].fromZone?.name, "Maison");
+  assert.equal(trajets[1].toZone?.name, "École des Tilleuls");
+  assert.equal(trajets[1].day, "2026-12-21");
+  assert.equal(T.pathDistanceM([MAISON, ECOLE]), T.distanceM(MAISON, ECOLE));
+});

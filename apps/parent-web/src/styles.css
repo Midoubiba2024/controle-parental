@@ -3048,3 +3048,30 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
   font-size: var(--fs-small);
 }
 .site-list-expand { margin-top: 8px; min-height: 44px; }
+
+.trip-history-list {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px;
+}
+.trip-history-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px;
+  padding: 10px 14px; border-radius: var(--r-ctl); border: 1px solid var(--c-divider);
+  background: var(--c-surface); color: var(--c-ink); text-align: start; cursor: pointer;
+  box-shadow: none; font-weight: 400;
+}
+.trip-history-item:hover {
+  border-color: var(--c-control); background: var(--c-sunken); color: var(--c-ink);
+}
+.trip-history-item.on {
+  border-color: var(--c-accent); border-inline-start: 3px solid var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent-soft) 36%, var(--c-surface)); color: var(--c-ink);
+}
+.trip-history-main {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px;
+}
+.trip-history-top {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
+}
+.trip-history-top strong { overflow-wrap: anywhere; }
+.trip-history-meta {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums;
+}

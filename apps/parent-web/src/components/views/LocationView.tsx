@@ -13,7 +13,10 @@ import { PositionSharingCard } from "../map/PositionSharingCard";
 import { PeriodPicker } from "../map/PeriodPicker";
 import { TrackSteps, stepPoints, useStepTexts } from "../map/TrackSteps";
 import { LocateStatus } from "../map/LocateStatus";
+import { TripsHistoryCard } from "../map/TripsHistoryCard";
 import { adressePourPosition } from "../../lib/adresses";
+import { useStepValue } from "../../lib/navigationSteps";
+import { periodRange, type Period as SharedPeriod } from "../../lib/periods";
 import type { Child, LocationFix } from "../../lib/types";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
@@ -23,9 +26,9 @@ import { dayStillThere } from "../../lib/pageLogic";
 import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
 import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
 import {
-  byDevice, dayKeyOf, dayStart, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf,
-  STOP_MIN_MS, stepsOf, typicalIntervalMinutes, zoneRefs,
-  type DayInfo, type Period, type Step,
+  byDevice, dayKeyOf, dayStart, fixesToTrack, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf,
+  STOP_MIN_MS, stepsOf, tripsFromTrack, typicalIntervalMinutes, zoneRefs,
+  type DayInfo, type Period, type Step, type TripSummary,
 } from "../../lib/trajets";
 
 /* =============================================================================
@@ -66,6 +69,9 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const [mapMoved, setMapMoved] = useState(false);
   const [recenterSeq, setRecenterSeq] = useState(0);
   const [fitAllSeq, setFitAllSeq] = useState(0);
+  // P18 — Historique des trajets : période partagée (« Aujourd'hui » par défaut) et trajet ouvert sur la carte (retour d'étape).
+  const [tripsPeriod, setTripsPeriod] = useStepValue<SharedPeriod>("location.tripsPeriod", "today", "filter");
+  const [selectedTripKey, setSelectedTripKey] = useStepValue<string | null>("location.trip", null);
   // Lot B4 : adresse exacte cherchée UNIQUEMENT sur clic explicite du parent (« Afficher l'adresse exacte »).
   const [addressLookup, setAddressLookup] = useState<{
     key: string; state: "loading" | "ok" | "empty" | "error"; label?: string;
@@ -250,10 +256,52 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     return out;
   }, [shown, last, selectedDay, sos, locale, period, periodView, focus, answer]);
 
+  // --- P18 : Historique des trajets (positions déjà gardées, sans appel extérieur) ---------
+  const tripsRange = useMemo(() => periodRange(tripsPeriod, today), [tripsPeriod, today]);
+  const oldestLoadedMs = useMemo(() => {
+    const oldest = loc.fixes[loc.fixes.length - 1];
+    return oldest ? Date.parse(oldest.captured_at) : NaN;
+  }, [loc.fixes]);
+  const todayCoveredLocally = tripsPeriod === "today"
+    && (loc.fixes.length < 1000 || (!Number.isNaN(oldestLoadedMs) && oldestLoadedMs < dayStart(today).getTime()));
+  const sameAsMapPeriod = period != null && period.from === tripsRange.from && period.to === tripsRange.to;
+  const tripsRpcPeriod: Period | null = useMemo(() => {
+    if (!byPeriod || todayCoveredLocally || sameAsMapPeriod) return null;
+    return { kind: "custom", from: tripsRange.from, to: tripsRange.to };
+  }, [byPeriod, todayCoveredLocally, sameAsMapPeriod, tripsRange.from, tripsRange.to]);
+  const tripsTrackRpc = useLocationTrack(child.id, tripsRpcPeriod, trackVersion);
+  const tripsSourceTrack = useMemo(() => {
+    if (sameAsMapPeriod && track.track) return track.track;
+    if (tripsRpcPeriod && !tripsTrackRpc.absent) return tripsTrackRpc.track;
+    return fixesToTrack(loc.fixes, tripsRange.from, tripsRange.to);
+  }, [sameAsMapPeriod, track.track, tripsRpcPeriod, tripsTrackRpc.absent, tripsTrackRpc.track, loc.fixes, tripsRange.from, tripsRange.to]);
+  const tripsHistory = useMemo(() => (
+    tripsSourceTrack ? tripsFromTrack(tripsSourceTrack, { cadenceSec: cadence, zones }) : []
+  ), [tripsSourceTrack, cadence, zones]);
+  const selectedTrip = useMemo(
+    () => (selectedTripKey ? tripsHistory.find((tr) => tr.key === selectedTripKey) ?? null : null),
+    [selectedTripKey, tripsHistory],
+  );
+  const tripShows = useRef(0);
+  const showHistoryTrip = (trip: TripSummary) => {
+    tripShows.current += 1;
+    setSelectedTripKey(trip.key);
+    setFocus({ key: `${trip.key}#${tripShows.current}`, points: trip.path, step: null });
+    mapBox.current?.scrollIntoView({ block: "nearest" });
+  };
+  useEffect(() => {
+    if (selectedTripKey === null) {
+      setFocus((cur) => (cur && cur.key.startsWith("trip-") ? null : cur));
+    }
+  }, [selectedTripKey]);
+
   // Un trait par suite de positions : jamais par-dessus un trou, jamais d'un appareil à l'autre.
-  const paths = useMemo(() => (period
-    ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
-    : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))]), [period, periodView, shown]);
+  const paths = useMemo(() => {
+    const base = period
+      ? (periodView?.groups ?? []).flatMap((g) => g.runs.filter((r) => r.length > 1).map((r) => r.map(({ lat, lng }) => ({ lat, lng }))))
+      : [shown.map((f) => ({ lat: f.latitude, lng: f.longitude }))];
+    return selectedTrip ? [...base, selectedTrip.path] : base;
+  }, [period, periodView, shown, selectedTrip]);
 
   // P16 — Cadrage de la carte : position actuelle au centre (vue récente et jour), trajet sur plusieurs jours.
   const isMultiDay = period != null && period.from !== period.to;
@@ -644,6 +692,17 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
           </table></div>
         )}
       </div>
+
+      <TripsHistoryCard
+        period={tripsPeriod}
+        onPeriodChange={(next) => { setSelectedTripKey(null); setTripsPeriod(next); }}
+        trips={tripsHistory}
+        loading={tripsRpcPeriod !== null && tripsTrackRpc.loading}
+        error={tripsRpcPeriod !== null ? tripsTrackRpc.error : null}
+        onRetry={tripsRpcPeriod !== null ? tripsTrackRpc.retry : undefined}
+        selectedKey={selectedTripKey}
+        onSelectTrip={showHistoryTrip}
+      />
     </div>
   );
 }

@@ -461,3 +461,97 @@ export function roundDistance(m: number): { unit: "m" | "km"; value: number } {
   if (m < 995) return { unit: "m", value: Math.max(10, Math.round(m / 10) * 10) };
   return { unit: "km", value: Math.round(m / 100) / 10 };
 }
+
+/* --------------------- P18 — Historique des trajets ------------------------- */
+
+export interface TripSummary {
+  key: string;
+  day: string;               // YYYY-MM-DD (jour local du départ)
+  from: string;              // heure de départ (ISO)
+  to: string;                // heure d'arrivée (ISO)
+  ms: number;                // durée en millisecondes
+  distanceM: number;         // distance cumulée en mètres
+  fromZone: ZoneRef | null;  // zone de sécurité au départ (si dedans)
+  toZone: ZoneRef | null;    // zone de sécurité à l'arrivée (si dedans)
+  path: LatLng[];            // tracé à afficher sur la carte
+  device: string | null;
+}
+
+/** Distance cumulée d'un tracé (en mètres), sans appel extérieur. */
+export function pathDistanceM(path: readonly LatLng[]): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += distanceM(path[i - 1], path[i]);
+  return total;
+}
+
+/** Convertit des positions déjà chargées (location_fixes) en Track sur [fromDay..toDay] (jours locaux inclus). */
+export function fixesToTrack(
+  fixes: readonly {
+    captured_at: string; latitude: number; longitude: number;
+    accuracy_m: number | null; source: string; device_id: string | null;
+  }[],
+  fromDay: string,
+  toDay: string,
+): Track {
+  const fromMs = dayStart(fromDay).getTime();
+  const toMs = dayStart(addDays(toDay, 1)).getTime();
+  const devices: string[] = [];
+  const devIndex = new Map<string, number>();
+  const points: TrackPoint[] = [];
+  for (const f of fixes) {
+    const ms = Date.parse(f.captured_at);
+    if (Number.isNaN(ms) || ms < fromMs || ms >= toMs) continue;
+    const devId = f.device_id ?? "";
+    let dev = devIndex.get(devId);
+    if (dev === undefined) {
+      dev = devices.length;
+      devIndex.set(devId, dev);
+      if (devId) devices.push(devId);
+    }
+    points.push({
+      at: f.captured_at, ms, lat: f.latitude, lng: f.longitude,
+      acc: f.accuracy_m,
+      src: SOURCES.includes(f.source) ? (f.source as TrackSource) : "periodic",
+      dev,
+    });
+  }
+  points.sort((a, b) => a.ms - b.ms);
+  return { stepSec: 0, truncated: false, devices, points };
+}
+
+/**
+ * Extrait les trajets (étapes « move » de stepsOf) à partir des positions déjà gardées,
+ * du plus récent au plus ancien. Aucune nouvelle collecte, aucune recherche d'adresse.
+ */
+export function tripsFromTrack(
+  track: Track,
+  opts: { cadenceSec: number | null; zones: readonly ZoneRef[] },
+): TripSummary[] {
+  const gapMs = gapThresholdMs(track.stepSec, opts.cadenceSec);
+  const zoneAt = (p: LatLng) => {
+    const place = placeOf(p, opts.zones);
+    return place?.kind === "inside" ? place.zone : null;
+  };
+  const out: TripSummary[] = [];
+  for (const g of byDevice(track)) {
+    const steps = stepsOf(g.points, { gapMs, zones: opts.zones });
+    for (const s of steps) {
+      if (s.kind !== "move" || s.path.length < 2) continue;
+      const start = s.path[0];
+      const end = s.path[s.path.length - 1];
+      out.push({
+        key: `trip-${g.device ?? "0"}-${s.from}`,
+        day: dayKeyOf(new Date(s.from)),
+        from: s.from,
+        to: s.to,
+        ms: s.ms,
+        distanceM: pathDistanceM(s.path),
+        fromZone: zoneAt(start),
+        toZone: zoneAt(end),
+        path: s.path,
+        device: g.device,
+      });
+    }
+  }
+  return out.sort((a, b) => (a.from < b.from ? 1 : -1));
+}
