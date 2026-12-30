@@ -26,6 +26,22 @@ async function verifierRangee(page, selector) {
 }
 
 try {
+  for (const enrichi of [true, false]) {
+    const s = creerServeur((tables) => {
+      const appel = tables.comm_events[0];
+      tables.comm_events = Array.from({ length: 501 }, (_, i) => ({ ...appel, id: `appel-${i}` }));
+    });
+    if (enrichi) s.rpc.calls_list_with_numbers = ({ p_limit }, tables) => tables.comm_events.slice(0, p_limit);
+    else s.refuser("RPC calls_list_with_numbers", { statut: 404 });
+    const { page, fermer } = await app.ouvrir(s, "calls");
+    for (const index of [5, 6]) {
+      await page.locator(".screen-periods button").nth(index).click();
+      assert.equal(await page.locator(".calls tbody tr").count(), 500);
+      assert.equal(await page.getByText(/500 appels les plus récents/).count(), 1);
+    }
+    await fermer();
+    console.log("✓ Plafond des appels annoncé sur 30 jours et Tout, lecture enrichie", enrichi);
+  }
   {
     const s = creerServeur((tables) => {
       const now = new Date().toISOString();

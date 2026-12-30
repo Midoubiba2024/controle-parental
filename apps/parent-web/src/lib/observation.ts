@@ -61,7 +61,7 @@ const USAGE_WINDOW_DAYS = 65;
 /** Lignes d'état lues (la plus récente, plus de quoi savoir ce qui a déjà été accordé). */
 const STATUS_ROWS = 200;
 /** Appels lus (les plus récents). */
-const CALL_ROWS = 500;
+export const CALL_ROWS = 500;
 
 // Lectures communes aux relectures complète et légère.
 const readInventory = (childId: string) => supabase.from("app_inventory").select("*")

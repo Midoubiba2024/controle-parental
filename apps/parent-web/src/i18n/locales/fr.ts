@@ -3594,6 +3594,7 @@ const fr = {
         month: "Ce mois",
         sinceMonth: "Depuis 1 mois",
       },
+      recentOnly: "Seuls les {count} appels les plus récents sont chargés. Les compteurs et les durées de la période peuvent être incomplets.",
       emptyPeriod: "Aucun appel sur cette période.",
       stats: {
         night: { one: "{count} appel de nuit (22 h – 7 h)", other: "{count} appels de nuit (22 h – 7 h)" },

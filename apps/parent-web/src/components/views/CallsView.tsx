@@ -2,7 +2,7 @@ import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
 import { periodRange, type Period } from "../../lib/periods";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage, labelMap, t, Trans, useI18n } from "../../i18n";
-import type { ObservationData } from "../../lib/observation";
+import { CALL_ROWS, type ObservationData } from "../../lib/observation";
 import { describeCallers, type CallerShown } from "../../lib/callNumbers";
 import { dayKey, fmtCallDuration, fmtDatedTime, fmtDuration, localDayKey } from "../../lib/format";
 import { supabase } from "../../lib/supabase";
@@ -56,7 +56,7 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
   const [nameError, setNameError] = useState<string | null>(null);
 
   const loadRich = useCallback(async () => {
-    const { data, error } = await supabase.rpc("calls_list_with_numbers", { p_child_id: child.id, p_limit: 500 });
+    const { data, error } = await supabase.rpc("calls_list_with_numbers", { p_child_id: child.id, p_limit: CALL_ROWS });
     if (error) {
       setRichComms(null);
       setCanName(false);
@@ -199,6 +199,9 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
         <>
           <PeriodPicker value={period} options={WITH_ALL} onChange={setPeriod} />
 
+          {comms.length >= CALL_ROWS && (
+            <p role="note" className="msg">{t("views.calls.recentOnly", { count: CALL_ROWS })}</p>
+          )}
           <div className="grid cols-4">
             <Tile label={t("views.calls.tiles.incoming")} value={counts.in} icon={PhoneIncoming} tone="sage" />
             <Tile label={t("views.calls.tiles.outgoing")} value={counts.out} icon={PhoneOutgoing} tone="plum" />
