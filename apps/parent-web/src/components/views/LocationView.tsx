@@ -23,7 +23,8 @@ import { dayStillThere } from "../../lib/pageLogic";
 import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
 import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
 import {
-  byDevice, dayKeyOf, dayStart, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf, stepsOf, zoneRefs,
+  byDevice, dayKeyOf, dayStart, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf,
+  STOP_MIN_MS, stepsOf, typicalIntervalMinutes, zoneRefs,
   type DayInfo, type Period, type Step,
 } from "../../lib/trajets";
 
@@ -150,6 +151,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
     return {
       groups, total: track.track.points.length, stepSec: track.track.stepSec, truncated: track.track.truncated,
       stops: steps.filter((s) => s.kind === "stop").length, moves: steps.filter((s) => s.kind === "move").length,
+      intervalMin: typicalIntervalMinutes(track.track.points, gapMs, cadence, track.track.stepSec),
     };
   }, [period, track.track, cadence, zones]);
   const retention = loc.settings?.retention_days ?? 90;
@@ -469,6 +471,19 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
               <>
                 <h3 className="trip-title">{t("views.location.steps.title")}</h3>
                 <p className="muted small" style={{ marginTop: 0 }}>{t("views.location.steps.hint")}</p>
+                {periodView.intervalMin != null && periodView.intervalMin > STOP_MIN_MS / 60_000 && (
+                  <p className="muted small" data-testid="steps-interval-hint" style={{ marginTop: 0 }}>
+                    {t("views.location.steps.intervalHint", { minutes: periodView.intervalMin })}{" "}
+                    <button type="button" className="link" data-help="location_frequency" onClick={() => {
+                      const target = document.querySelector<HTMLElement>("#location-frequency select")
+                        ?? document.getElementById("location-mode");
+                      target?.focus();
+                      target?.scrollIntoView({ block: "center" });
+                    }}>
+                      {t("views.location.steps.intervalButton")}
+                    </button>
+                  </p>
+                )}
                 {periodView.groups.map((g, n) => (
                   <section key={g.device ?? n} aria-label={periodView.groups.length > 1 ? deviceName(g.device) : undefined}>
                     {periodView.groups.length > 1 && <p className="trip-device">{deviceName(g.device)}</p>}

@@ -253,13 +253,59 @@ test("une journée d'école : arrêts nommés, trajets, et le trou de midi écri
   assert.equal(heure(traits[1][0].at), "13:30");
 });
 
-test("un arrêt demande 10 minutes ; hors de toute zone il n'a pas de nom", () => {
+test("un arrêt demande 5 minutes ; hors de toute zone il n'a pas de nom", () => {
+  assert.equal(T.STOP_MIN_MS, 5 * 60_000);
   const parc = { lat: 45.7900, lng: 4.8700 };
-  const points = [...surPlace("14:00", "14:30", parc), position("14:35", entre(parc, MAISON, 0.5)), position("14:40", MAISON), position("14:45", MAISON)];
-  assert.deepEqual(T.stepsOf(points, { gapMs: 20 * 60_000, zones: ZONES }).map(lire), ["arrêt 14:00-14:30", "trajet 14:30-14:45"],
-    "5 minutes à la maison : on ne sait pas encore si Léa s'y arrête");
-  assert.deepEqual(T.stepsOf([...points, position("14:50", MAISON)], { gapMs: 20 * 60_000, zones: ZONES }).map(lire),
-    ["arrêt 14:00-14:30", "trajet 14:30-14:40", "arrêt 14:40-14:50 Maison"], "10 minutes : c'est un arrêt, et le trajet s'arrête à son début");
+  const points = [
+    ...surPlace("14:00", "14:30", parc),
+    position("14:32", entre(parc, MAISON, 0.5)),
+    position("14:34", MAISON),
+    position("14:38", MAISON),
+  ];
+  assert.deepEqual(T.stepsOf(points, { gapMs: 20 * 60_000, zones: ZONES }).map(lire), ["arrêt 14:00-14:30", "trajet 14:30-14:38"],
+    "4 minutes à la maison : on ne sait pas encore si Léa s'y arrête");
+  assert.deepEqual(T.stepsOf([...points, position("14:39", MAISON)], { gapMs: 20 * 60_000, zones: ZONES }).map(lire),
+    ["arrêt 14:00-14:30", "trajet 14:30-14:34", "arrêt 14:34-14:39 Maison"], "5 minutes : c'est un arrêt, et le trajet s'arrête à son début");
+});
+
+test("P17 — un arrêt de 5 minutes est vu avec des positions toutes les 2 minutes ; aucun arrêt n'est inventé toutes les 15 minutes", () => {
+  const parc = { lat: 45.7900, lng: 4.8700 };
+  // Positions toutes les 2 minutes : départ du parc, arrêt de 6 min (≥ 5 min) à la maison, puis reprise vers l'école.
+  const dense = [
+    position("08:00", parc),
+    position("08:02", entre(parc, MAISON, 0.5)),
+    position("08:04", MAISON),
+    position("08:06", MAISON),
+    position("08:08", MAISON),
+    position("08:09", MAISON),
+    position("08:11", entre(MAISON, ECOLE, 0.5)),
+    position("08:13", ECOLE),
+  ];
+  assert.deepEqual(T.stepsOf(dense, { gapMs: T.gapThresholdMs(0, 120), zones: ZONES }).map(lire), [
+    "trajet 08:00-08:04",
+    "arrêt 08:04-08:09 Maison",
+    "trajet 08:09-08:13",
+  ], "un arrêt de 5 minutes est vu avec des positions toutes les 2 minutes");
+  assert.equal(T.typicalIntervalMinutes(dense, T.gapThresholdMs(0, 120), 120, 0), 2);
+
+  // Positions toutes les 15 minutes : un passage unique à la maison n'invente jamais un arrêt.
+  const espace = [
+    position("08:00", parc),
+    position("08:15", MAISON),
+    position("08:30", ECOLE),
+  ];
+  assert.deepEqual(T.stepsOf(espace, { gapMs: T.gapThresholdMs(0, 900), zones: ZONES }).map(lire), [
+    "trajet 08:00-08:30",
+  ], "aucun arrêt n'est inventé avec une seule position toutes les 15 minutes");
+  assert.equal(T.typicalIntervalMinutes(espace, T.gapThresholdMs(0, 900), 900, 0), 15);
+  // Une seule position dans la journée : repli sur le réglage de fréquence.
+  assert.equal(T.typicalIntervalMinutes([position("08:00", MAISON)], T.gapThresholdMs(0, 900), 900, 0), 15);
+  // Deux appareils entrelacés toutes les 15 min chacun : l'écart habituel reste 15 min, pas 1 min.
+  const deuxAppareils = [
+    position("08:00", MAISON, { dev: 0 }), position("08:01", ECOLE, { dev: 1 }),
+    position("08:15", MAISON, { dev: 0 }), position("08:16", ECOLE, { dev: 1 }),
+  ];
+  assert.equal(T.typicalIntervalMinutes(deuxAppareils, T.gapThresholdMs(0, 900), 900, 0), 15);
 });
 
 test("position isolée, puis plus rien : une position et des trous, jamais un trajet inventé", () => {

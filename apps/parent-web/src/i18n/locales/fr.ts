@@ -1813,7 +1813,9 @@ const fr = {
       // Arrêts, trajets et trous d'une période, calculés dans l'application parent.
       steps: {
         title: "Arrêts et trajets",
-        hint: "Un arrêt : au moins 10 minutes au même endroit. Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
+        hint: "Un arrêt : au moins 5 minutes au même endroit (deux positions ou plus). Touchez une ligne pour la voir sur la carte. Quand aucune position n’est arrivée, c’est écrit, et la carte ne trace rien.",
+        intervalHint: "Avec une position toutes les {minutes} min, un arrêt plus court ne peut pas être vu.",
+        intervalButton: "Régler la fréquence des positions",
         // « halt », pas « stop » : le téléphone virtuel retrouve « Arrêter le partage » par le nom de sa clé.
         halt: "Arrêt",
         move: "Trajet",
@@ -3856,6 +3858,7 @@ const fr = {
       family_pause: "Met en pause tous les appareils de tous vos enfants en même temps, avec votre message en grand. Le 112 et le SOS restent accessibles.",
       family_resume: "Lève la pause familiale sur tous les appareils de vos enfants.",
       locate: "Demande au téléphone d’envoyer sa position maintenant. Une notification prévient l’enfant à chaque demande.",
+      location_frequency: "Descend jusqu’au réglage de fréquence des positions sur cette page, sans rien modifier tout seul.",
       step_back: "Revient à l’étape précédente, comme le bouton Retour du navigateur.",
       period: "Change la période affichée sur la page ou la carte (lecture seule).",
       send_message: "Envoie votre message à l’enfant (dans la conversation ou affiché à l’écran selon votre choix).",

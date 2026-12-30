@@ -23,6 +23,7 @@
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { creerServeur, demarrer, jusquA, pause } from "./lib/console-simulee.mjs";
+import { capturerPage } from "./lib/capture-page.mjs";
 import { TABLES } from "./fixtures.mjs";
 
 const FAM = TABLES.families[0].id;
@@ -237,6 +238,52 @@ cas("Jour : arrêts et trajets écrits avec leur zone, le trou est écrit et la 
   egal([await titreDePeriode(page), s.recues("RPC location_track").length], [enToutesLettres(0), lectures], "Entrée sur la flèche au bout : rien ne change");
   egal(await anneaux(page), 0, "l'anneau d'hier ne reste pas sur la carte d'aujourd'hui");
   await aucuneErreur(page, "trajets du jour");
+});
+
+cas("P17 — Un arrêt dès 5 min : aide franche quand l'écart dépasse 5 min, renvoi vers la fréquence sans la modifier", "location", hierEtAujourdhui, async ({ s, page }) => {
+  await choisir(page, "Jour");
+  await fleche(page, "Jour précédent").click();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  await resultat(page).getByText(/Un arrêt : au moins 5 minutes au même endroit/).waitFor();
+  const aide = page.getByTestId("steps-interval-hint");
+  await aide.waitFor();
+  verifier(/Avec une position toutes les 15\s*min, un arrêt plus court ne peut pas être vu/.test(propre(await aide.innerText())),
+    `texte d'aide inattendu : ${await aide.innerText()}`);
+  await aide.getByRole("button", { name: "Régler la fréquence des positions" }).click();
+  verifier(await page.locator("#location-frequency select").evaluate((el) => el === document.activeElement),
+    "le bouton doit mener au réglage de fréquence");
+  egal(s.ecritures("location_settings").length, 0, "aucun réglage de fréquence modifié");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await repos(page);
+    await capturerPage(page, join(app.captures, `p17-arrets-${width}.png`));
+  }
+});
+
+cas("P17 — Avec des positions toutes les 2 min, un arrêt de 5 min est vu et aucune limite de fréquence n'est annoncée", "location", (t) => {
+  t.location_settings[0].periodic_interval_sec = 120;
+  const parc = [45.7900, 4.8700];
+  t.location_fixes = [
+    position(a(1, 8, 0), parc),
+    position(a(1, 8, 2), entre(parc, MAISON, 0.5)),
+    position(a(1, 8, 4), MAISON),
+    position(a(1, 8, 6), MAISON),
+    position(a(1, 8, 8), MAISON),
+    position(a(1, 8, 9), MAISON),
+    position(a(1, 8, 11), entre(MAISON, ECOLE, 0.5)),
+    position(a(1, 8, 13), ECOLE),
+    position(a(0, 0, 1), MAISON),
+  ];
+}, async ({ page }) => {
+  await choisir(page, "Jour");
+  await fleche(page, "Jour précédent").click();
+  await resultat(page).getByText("8 positions · 1 arrêt · 2 trajets").waitFor();
+  egal(await etapes(page), [
+    "Trajet | de 08:00 à 08:04 · 4 min",
+    "Arrêt — Maison | de 08:04 à 08:09 · 5 min",
+    "Trajet | de 08:09 à 08:13 · 4 min",
+  ], "arrêt de 5 minutes détecté");
+  egal(await page.getByTestId("steps-interval-hint").count(), 0, "positions toutes les 2 min : rien à avertir");
 });
 
 cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul trait", "location", (t) => {

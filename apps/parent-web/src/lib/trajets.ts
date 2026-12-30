@@ -285,8 +285,8 @@ export function placeOf(p: LatLng, zones: readonly ZoneRef[]): Place | null {
 
 /* ---------------------- Arrêts, trajets et trous ---------------------------- */
 
-/** Un arrêt : au moins deux positions au même endroit, pendant 10 minutes ou plus. */
-export const STOP_MIN_MS = 10 * 60_000;
+/** Un arrêt : au moins deux positions au même endroit, pendant 5 minutes ou plus. */
+export const STOP_MIN_MS = 5 * 60_000;
 /** « Au même endroit » : à moins de 150 m, ou de l'imprécision annoncée des deux positions (500 m au plus). */
 export const STOP_RADIUS_M = 150;
 const STOP_TOLERANCE_MAX_M = 500;
@@ -299,6 +299,44 @@ const DEFAULT_CADENCE_SEC = 900;
  */
 export function gapThresholdMs(stepSec: number, cadenceSec: number | null): number {
   return Math.max(20 * 60_000, 3 * (cadenceSec ?? DEFAULT_CADENCE_SEC) * 1000, 2 * stepSec * 1000);
+}
+
+/**
+ * Écart habituel (médian), en minutes, entre deux positions consécutives d'un même appareil
+ * (hors trous). Sans deux positions qui se suivent, s'appuie sur le réglage périodique ou
+ * le pas d'allègement. Null si l'écart ne peut pas être estimé.
+ */
+export function typicalIntervalMinutes(
+  points: readonly TrackPoint[],
+  gapMs: number,
+  cadenceSec: number | null = null,
+  stepSec = 0,
+): number | null {
+  const byDev = new Map<number, TrackPoint[]>();
+  for (const p of points) {
+    const g = byDev.get(p.dev);
+    if (g) g.push(p); else byDev.set(p.dev, [p]);
+  }
+  const deltas: number[] = [];
+  for (const list of byDev.values()) {
+    const sorted = [...list].sort((a, b) => a.ms - b.ms);
+    for (const run of runsOf(sorted, gapMs)) {
+      for (let i = 1; i < run.length; i++) {
+        const d = run[i].ms - run[i - 1].ms;
+        if (d > 0) deltas.push(d);
+      }
+    }
+  }
+  let ms: number | null = null;
+  if (deltas.length > 0) {
+    deltas.sort((a, b) => a - b);
+    ms = deltas[Math.floor(deltas.length / 2)];
+  } else if (cadenceSec && cadenceSec > 0) {
+    ms = cadenceSec * 1000;
+  }
+  if (stepSec > 0) ms = Math.max(ms ?? 0, stepSec * 1000);
+  if (ms == null || ms <= 0) return null;
+  return Math.round(ms / 60_000);
 }
 
 /** Suites de positions sans trou (dans l'ordre du temps). */
