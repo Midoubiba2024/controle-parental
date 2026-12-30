@@ -217,8 +217,10 @@ async function posee(page, etat, delai = 30_000) {
 /** Ouvre une page par le menu (tiroir sur téléphone, menu latéral sur ordinateur). */
 async function allerA(page, etat, cle) {
   const [menu, titre] = PAGES[cle];
-  if (await page.locator(".menu-btn").isVisible()) await page.locator(".menu-btn").click();
+  const tiroir = await page.locator(".menu-btn").isVisible();
+  if (tiroir) await page.locator(".menu-btn").click();
   await page.locator(".nav-label").getByText(menu, { exact: true }).click();
+  if (tiroir) await page.locator(".sidebar").waitFor({ state: "hidden" });
   await titrePage(page, titre).waitFor();
   await posee(page, etat);
 }
