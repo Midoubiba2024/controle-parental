@@ -683,6 +683,10 @@ cas("Demandes : bonus enregistré mais réponse perdue → « Offrir » de nouve
 const message = (i, over = {}) => ({ id: `m-${String(i).padStart(4, "0")}`, family_id: FAM, child_id: CHILD, sender: i % 2 ? "child" : "parent",
   body: `Message fictif n° ${i}`, read_at: il(MIN), created_at: il((400 - i) * 10 * MIN), ...over });
 const messages = (n) => (t) => { t.messages = Array.from({ length: n }, (_, i) => message(i)); };
+/** Messages datés du jour : visibles dès l'ouverture sous le filtre « Aujourd'hui ». */
+const messagesDuJour = (n) => (t) => {
+  t.messages = Array.from({ length: n }, (_, i) => message(i, { created_at: il((n - i) * 10) }));
+};
 const fil = (page) => page.locator(".thread");
 /** Le message est affiché DANS le cadre du fil (pas au-dessus ni au-dessous). */
 const dansLeFil = (page, texte) => fil(page).evaluate((f, texte) => {
@@ -697,15 +701,18 @@ const toutAfficherMessages = async (page) => {
   const bouton = page.locator(".conversation .screen-periods button", { hasText: /^Tout$/ });
   if (await bouton.count()) {
     await bouton.click();
+    // Le clic a fait défiler la fenêtre pour amener le bouton à l'écran : on neutralise
+    // ce déplacement du geste de l'essai avant de mesurer le comportement de l'application.
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   }
 };
 
-cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à une relecture", "messages", messages(60), async ({ s, page }) => {
-  await toutAfficherMessages(page);
+cas("Messages : la fenêtre ne se déplace pas toute seule à l'ouverture ni à une relecture", "messages", messagesDuJour(60), async ({ s, page }) => {
   await fil(page).locator(".bubble").nth(59).waitFor();
   await repos(page);
-  egal(await defilement(page), 0, "défilement de la fenêtre à l'ouverture");
+  const aLOuverture = await defilement(page);
+  egal(aLOuverture, 0, "défilement de la fenêtre à l'ouverture");
+  await toutAfficherMessages(page);
   verifier(await dansLeFil(page, "Message fictif n° 59"), "le dernier message n'est pas visible dans le fil");
   s.diffuser("INSERT", "messages", message(60, { body: "Je suis rentrée", created_at: il(0) }));
   await jusquA(() => dansLeFil(page, "Je suis rentrée"), "nouveau message amené dans le fil");
