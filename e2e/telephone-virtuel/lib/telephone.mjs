@@ -246,7 +246,25 @@ export class Telephone {
   }
 
   async touche(code) { await this.shell(`input keyevent ${code}`); await dormir(500); }
-  accueil() { return this.touche("KEYCODE_HOME"); }
+  // Android peut encore traiter Accueil après le démarrage suivant et
+  // masquer l'appli. Attendre le lanceur sans jamais relancer l'appli.
+  async accueil({ delai = 10_000, pas = 250 } = {}) {
+    await this.touche("KEYCODE_HOME");
+    let minuterie, dernier, expire = false;
+    // Borner aussi l'attente si la lecture du premier plan par adb se bloque.
+    const fin = new Promise((resolve) => {
+      minuterie = setTimeout(() => { expire = true; resolve(); }, delai);
+    });
+    try {
+      while (!expire) {
+        const paquet = await Promise.race([fin, this.premierPlan().catch(() => null)]);
+        if (paquet) dernier = paquet;
+        if (/\.(?:nexuslauncher|launcher\d*)$/i.test(paquet)) return;
+        await Promise.race([fin, dormir(pas)]);
+      }
+    } finally { clearTimeout(minuterie); }
+    this.journal(`      Accueil : lanceur non vu après ${delai} ms (premier plan : ${dernier ?? "illisible"}), le scénario continue.`);
+  }
   retour() { return this.touche("KEYCODE_BACK"); }
 
   async glisserPage(debut, fin, duree) {
