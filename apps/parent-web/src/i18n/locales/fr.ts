@@ -3108,8 +3108,9 @@ const fr = {
       deviceMode: {
         standard: "Standard",
         reinforced: "Renforcé",
+        unknown: "Mode non confirmé",
         // Renforcé choisi à l'appairage, mais l'app n'est pas propriétaire de l'appareil.
-        reinforced_inactive: "Renforcé demandé — non actif sur le téléphone",
+        reinforced_inactive: "Standard (le mode renforcé demandé n’est pas actif)",
       },
 
       // Journal d'audit : <muted>…</muted> = précision atténuée.

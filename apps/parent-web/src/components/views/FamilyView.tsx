@@ -24,15 +24,9 @@ import { useReturnFocus } from "../../lib/focus";
 import { useReloadHold } from "../../lib/reloadHold";
 import { ReportCadenceCard } from "../ReportCadenceCard";
 
-/**
- * Libellé du mode d'appareil (valeur inconnue → affichée brute). S2h : « Renforcé »
- * choisi à l'appairage mais l'app n'est pas propriétaire de l'appareil
- * (device_status.is_device_owner = false) → « Renforcé demandé — non actif sur le
- * téléphone ». Inconnu (null : ancien client, migration absente) → inchangé.
- */
 function deviceModeLabel(mode: string, isDeviceOwner: boolean | null): string {
   const state = deviceModeState(mode, isDeviceOwner);
-  return state === "other" ? mode : tr(`views.family.deviceMode.${state}`);
+  return tr(`views.family.deviceMode.${state}`);
 }
 
 /** Âge révolu à partir de la date de naissance (null si absente/invalide). */
@@ -69,7 +63,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   // null : inconnu (lecture en échec) → on ne demande pas l'attestation à tort.
   const [attested, setAttested] = useState<AttestationStatus | null>(null);
   const [members, setMembers] = useState<FamilyMember[]>([]);
-  // Dernière valeur CONNUE de device_status.is_device_owner par appareil (LOT 13d).
+  // Dernier relevé de device_status.is_device_owner par appareil (LOT 13d).
   const [owners, setOwners] = useState<ReadonlyMap<string, boolean>>(new Map());
   // LOT 18 — état des mises à jour automatiques, une ligne par appareil.
   const [updates, setUpdates] = useState<ReadonlyMap<string, AppUpdateStatus>>(new Map());
@@ -77,16 +71,11 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [c, d, n, a, o, u] = await Promise.all([
+    const [c, d, n, a, u] = await Promise.all([
       supabase.from("children").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("devices").select("*").eq("family_id", familyId).order("created_at"),
       listNotices(familyId),
       attestedChildIds(familyId),
-      // Colonne de la migration 0034 (LOT 13d) : absente (ancien serveur) → erreur
-      // ignorée, libellés de mode inchangés.
-      supabase.from("device_status").select("device_id,is_device_owner,captured_at")
-        .eq("family_id", familyId).not("is_device_owner", "is", null)
-        .order("captured_at", { ascending: false }).limit(200),
       // Table de la migration 0062 : absente (serveur pas encore à jour) → ignorée.
       supabase.from("app_update_status").select("*").eq("family_id", familyId),
     ]);
@@ -96,14 +85,16 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
     setNotices(n);
     onNoticesChanged?.();
     setAttested(a);
-    if (!o.error) {
-      const m = new Map<string, boolean>();
-      for (const r of o.data as { device_id: string; is_device_owner: boolean | null }[]) {
-        // Lignes les plus récentes d'abord : la première valeur connue l'emporte.
-        if (!m.has(r.device_id) && typeof r.is_device_owner === "boolean") m.set(r.device_id, r.is_device_owner);
-      }
-      setOwners(m);
-    }
+    // Une limite par appareil, même si les autres ont envoyé des centaines de relevés.
+    const modes = new Map<string, boolean>();
+    await Promise.all(((d.data ?? []) as Device[]).map(async (device) => {
+      const { data } = await supabase.from("device_status").select("device_id,is_device_owner")
+        .eq("device_id", device.id).order("created_at", { ascending: false }).limit(1);
+      const row = data?.[0];
+      if (row?.device_id === device.id && typeof row.is_device_owner === "boolean")
+        modes.set(device.id, row.is_device_owner);
+    }));
+    setOwners(modes);
     setVersion((v) => v + 1);
   }, [familyId, onChildrenChanged, onNoticesChanged]);
 
@@ -309,9 +300,7 @@ function DeviceItem({ row, rows, now, childName, isDeviceOwner, update, confirmi
     ? t("views.family.device.seenActive", { ago: seen }) : t("views.family.device.seenSilent", { ago: seen });
   const other = confirming ? revokeWarning(row, rows, now) : null;
   const opener = useReturnFocus<HTMLButtonElement>(confirming);
-  // S2g (LOT 13d) : un appareil en mode Renforcé (sauf s'il est connu NON
-  // propriétaire) quitte définitivement ce mode au retrait — la confirmation le dit.
-  const leavesReinforced = d.mode === "reinforced" && isDeviceOwner !== false;
+  const leavesReinforced = isDeviceOwner === true;
 
   async function revoke() {
     setBusy(true); setErr(null);

@@ -179,8 +179,10 @@ assert.equal(latestStatusPerDevice([owner(null, "09:00"), owner(true, "08:00")])
 assert.equal(latestStatusPerDevice([fullRow])[0].is_device_owner, null, "ancien client : inconnu (null)");
 assert.equal(deviceModeState("reinforced", false), "reinforced_inactive", "Renforcé demandé mais non actif sur le téléphone");
 assert.equal(deviceModeState("reinforced", true), "reinforced");
-assert.equal(deviceModeState("reinforced", null), "reinforced", "inconnu : libellé inchangé");
-assert.equal(deviceModeState("reinforced", undefined), "reinforced");
+assert.equal(deviceModeState("reinforced", null), "unknown", "un choix à l’appairage ne confirme pas le mode");
+assert.equal(deviceModeState("reinforced", undefined), "unknown");
+assert.equal(deviceModeState("standard", true), "reinforced", "le téléphone confirme le mode réel");
+assert.equal(deviceModeState("standard", null), "unknown");
 assert.equal(deviceModeState("standard", false), "standard");
 
 // --- Demander la position (S6) : bouton coupé quand le partage l'est ----------------

@@ -684,16 +684,13 @@ export function deviceReportBadge(
   return { kind: "report", at: s.captured_at, fresh: !Number.isNaN(at) && nowMs - at < REPORT_FRESH_MS };
 }
 
-/**
- * Mode RÉEL d'un appareil (S2h) : « Renforcé » demandé à l'appairage mais l'app
- * n'est pas propriétaire de l'appareil (device_status.is_device_owner = false) →
- * `reinforced_inactive`. Inconnu (ancien client, null) → mode demandé, inchangé.
- */
+/** Le dernier constat Android prime sur le choix fait à l’appairage. */
 export function deviceModeState(
   mode: DeviceMode | string, isDeviceOwner: boolean | null | undefined,
-): "standard" | "reinforced" | "reinforced_inactive" | "other" {
-  if (mode === "reinforced") return isDeviceOwner === false ? "reinforced_inactive" : "reinforced";
-  return mode === "standard" ? "standard" : "other";
+): "standard" | "reinforced" | "reinforced_inactive" | "unknown" {
+  if (isDeviceOwner == null) return "unknown";
+  if (isDeviceOwner) return "reinforced";
+  return mode === "reinforced" ? "reinforced_inactive" : "standard";
 }
 
 /**
