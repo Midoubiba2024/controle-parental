@@ -36,8 +36,10 @@ export function useStepTexts() {
         : span(s.from, s.to, "gap"));
   /** Quand, et combien de temps. */
   const when = (s: Step): string => (s.kind === "point"
-    ? [t("views.location.steps.at", { time: fmt.time(s.at) }),
-      s.acc != null ? t("views.location.tiles.accuracyValue", { accuracy: Math.round(s.acc) }) : null].filter(Boolean).join(" · ")
+    ? s.to && s.to !== s.at
+      ? span(s.at, s.to, "span")
+      : [t("views.location.steps.at", { time: fmt.time(s.at) }),
+        s.acc != null ? t("views.location.tiles.accuracyValue", { accuracy: Math.round(s.acc) }) : null].filter(Boolean).join(" · ")
     : s.kind === "gap" ? fmtDuration(s.ms)
       : `${span(s.from, s.to, "span")} · ${fmtDuration(s.ms)}`);
   return { what, when, label: (s: Step) => `${what(s)} · ${when(s)}` };

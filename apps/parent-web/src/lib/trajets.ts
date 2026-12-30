@@ -353,7 +353,7 @@ export function runsOf(points: readonly TrackPoint[], gapMs: number): TrackPoint
 export type Step =
   | { kind: "stop"; key: string; from: string; to: string; ms: number; lat: number; lng: number; count: number; zone: ZoneRef | null }
   | { kind: "move"; key: string; from: string; to: string; ms: number; path: LatLng[] }
-  | { kind: "point"; key: string; at: string; lat: number; lng: number; acc: number | null; src: TrackSource; zone: ZoneRef | null }
+  | { kind: "point"; key: string; at: string; to?: string; ms?: number; lat: number; lng: number; acc: number | null; src: TrackSource; zone: ZoneRef | null }
   | { kind: "gap"; key: string; from: string; to: string; ms: number };
 
 export interface StepOptions {
@@ -387,12 +387,32 @@ export function stepsOf(points: readonly TrackPoint[], opts: StepOptions): Step[
     out.push({ kind: "stop", key: `stop-${r[i].dev}-${r[i].ms}`, from: r[i].at, to: r[j].at, ms: r[j].ms - r[i].ms,
       ...centre, count: n, zone: zoneAt(centre) });
   };
-  /** De la position `i` à la position `j` (comprises) : un trajet, ou un court arrêt si rien n'a bougé. */
+  /** De la position `i` à la position `j` (comprises) : un trajet, ou un arrêt si la durée atteint minMs, sinon une position vue sur cet intervalle. */
   const between = (r: readonly TrackPoint[], i: number, j: number) => {
     if (j <= i) return;
     let still = true;
     for (let k = i + 1; k <= j && still; k++) still = same(r[i], r[k]);
-    if (still) { stop(r, i, j); return; }
+    if (still) {
+      const ms = r[j].ms - r[i].ms;
+      if (ms >= minMs) { stop(r, i, j); return; }
+      const n = j - i + 1;
+      let lat = 0, lng = 0;
+      for (let k = i; k <= j; k++) { lat += r[k].lat; lng += r[k].lng; }
+      const centre = { lat: lat / n, lng: lng / n };
+      const acc = r[i].acc != null && r[j].acc != null ? Math.max(r[i].acc, r[j].acc) : (r[i].acc ?? r[j].acc);
+      out.push({
+        kind: "point",
+        key: `point-${r[i].dev}-${r[i].ms}`,
+        at: r[i].at,
+        to: r[j].at,
+        ms,
+        ...centre,
+        acc,
+        src: r[i].src,
+        zone: zoneAt(centre),
+      });
+      return;
+    }
     out.push({ kind: "move", key: `move-${r[i].dev}-${r[i].ms}`, from: r[i].at, to: r[j].at, ms: r[j].ms - r[i].ms,
       path: r.slice(i, j + 1).map(({ lat, lng }) => ({ lat, lng })) });
   };
