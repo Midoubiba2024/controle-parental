@@ -351,7 +351,7 @@ class SupervisionService : Service() {
             scope.launch {
                 val ok = runCatching {
                     when (read) {
-                        NetworkRecovery.Read.FILTER -> LocalDnsVpnService.refreshOnReconnect()
+                        NetworkRecovery.Read.FILTER -> LocalDnsVpnService.refreshOnReconnect(retry = recovery.isRetry(read))
                         NetworkRecovery.Read.RULES -> syncRules(full = false)
                         NetworkRecovery.Read.COMMANDS -> executor.processPending()
                     }

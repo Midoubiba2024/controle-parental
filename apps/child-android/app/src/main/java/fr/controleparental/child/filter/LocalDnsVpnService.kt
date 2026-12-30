@@ -221,8 +221,11 @@ class LocalDnsVpnService : VpnService() {
         val http = Http.syncClient.newBuilder().callTimeout(2, TimeUnit.SECONDS).build()
         FilterClient(store, SupabaseClient(store, http))
     }
-    private val refresh: suspend () -> Boolean = {
-        reconnectClient.syncAndCache(cache, ::apply) != null
+    // Une liaison mobile lente garde le délai habituel dès le deuxième essai.
+    private val retryClient by lazy { FilterClient(store, SupabaseClient(store, Http.syncClient)) }
+    private val refresh: suspend (Boolean) -> Boolean = { retry ->
+        val client = if (retry) retryClient else reconnectClient
+        client.syncAndCache(cache, ::apply) != null
     }
 
     private fun apply(config: FilterConfig) {
@@ -1036,8 +1039,8 @@ class LocalDnsVpnService : VpnService() {
     }
 
     companion object {
-        private val activeRefresh = AtomicReference<(suspend () -> Boolean)?>(null)
-        internal suspend fun refreshOnReconnect(): Boolean = activeRefresh.get()?.invoke() ?: true
+        private val activeRefresh = AtomicReference<(suspend (Boolean) -> Boolean)?>(null)
+        internal suspend fun refreshOnReconnect(retry: Boolean): Boolean = activeRefresh.get()?.invoke(retry) ?: true
 
         const val ACTION_STOP = "fr.controleparental.child.filter.STOP"
         /** LOT 23 : la veille du tunnel ne passe plus (FilterWatchdog) : la relancer. */

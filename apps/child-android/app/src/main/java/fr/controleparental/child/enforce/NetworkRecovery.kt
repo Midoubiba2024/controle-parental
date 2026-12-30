@@ -46,6 +46,9 @@ class NetworkRecovery {
     }
 
     @Synchronized
+    fun isRetry(read: Read): Boolean = read in retried
+
+    @Synchronized
     fun finished(read: Read, success: Boolean, now: Long) {
         if (!running.remove(read)) return
         if (success) {

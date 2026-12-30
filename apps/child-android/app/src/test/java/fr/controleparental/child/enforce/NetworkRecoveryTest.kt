@@ -119,4 +119,18 @@ class NetworkRecoveryTest {
         r.available(5_100)
         assertEquals(listOf(Read.COMMANDS), r.take(5_100))
     }
+
+    @Test fun seulLePremierEssaiDuFiltreEstCourt() {
+        val r = NetworkRecovery()
+        r.available(0)
+        r.take(0)
+        assertFalse(r.isRetry(Read.FILTER))
+        r.finished(Read.FILTER, false, 2_000)
+        assertEquals(listOf(Read.FILTER), r.take(3_000))
+        assertTrue(r.isRetry(Read.FILTER))
+        r.finished(Read.FILTER, true, 6_000)
+        r.available(12_000)
+        assertEquals(listOf(Read.FILTER), r.take(12_000))
+        assertFalse(r.isRetry(Read.FILTER))
+    }
 }
