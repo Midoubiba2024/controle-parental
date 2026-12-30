@@ -101,30 +101,14 @@ class PauseScreenController(
         // bouton —, puis le retrait de l'écran de pause dans le même geste.
         manager.onDismissRequested(model.pkg, DismissHold.Kind.EMERGENCY)
         AttentionCoordinator.onDialerOpening()
-        val recovery = DialerIntent.Recovery(
-            foreground = manager::dialerForeground,
-            beforeRetry = { foreground ->
-                foreground == DialerIntent.Foreground.OWN_APP || run {
-                    val shown = overlay.show(model, this)
-                    if (shown) scope.launch { manager.onPauseScreenShown(true, model.pkg) }
-                    shown
-                }
-            },
-            onRetrySuccess = { if (overlay.isShowing) hideNow() },
-            onRetryFailed = { showEmergencyFailure(model) },
-        )
-        if (DialerIntent.open(context, Config.EMERGENCY_NUMBER, recovery = recovery)) {
+        if (DialerIntent.open(context, Config.EMERGENCY_NUMBER)) {
             hideNow()
         } else {
-            showEmergencyFailure(model)
+            // Composeur introuvable : l'écran de pause reste, avec une consigne
+            // honnête (rien ne disparaît sans effet) qui dépend de canCall.
+            manager.cancelDismiss()
+            overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(DismissHold.Kind.EMERGENCY))
         }
-    }
-
-    private fun showEmergencyFailure(model: PauseScreenModel) {
-        manager.cancelDismiss()
-        overlay.show(model, this)
-        overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(DismissHold.Kind.EMERGENCY))
-        scope.launch { manager.onPauseScreenShown(overlay.isShowing, model.pkg) }
     }
 
     private fun dismissFailedText(kind: DismissHold.Kind): String = when (DismissHold.failure(kind, overlay.canCall)) {

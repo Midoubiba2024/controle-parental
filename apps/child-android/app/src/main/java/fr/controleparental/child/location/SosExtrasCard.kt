@@ -183,7 +183,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
 
         // --- Appeler papa / maman (composeur pré-rempli, jamais d'appel automatique) ---
         contacts.forEach { c ->
-            OutlinedButton(onClick = { dialFailed = !dial(context, c.phone, onRetryFailed = { dialFailed = true }) }) {
+            OutlinedButton(onClick = { dialFailed = !dial(context, c.phone) }) {
                 Text(stringResource(R.string.sos_extras_call_parent, c.label))
             }
         }
@@ -317,15 +317,8 @@ private fun quickText(code: String): String = stringResource(
 )
 
 /** Ouvre le composeur, numéro pré-rempli (ACTION_DIAL). Rend faux si rien n'a pu s'ouvrir. */
-private fun dial(context: Context, phone: String, onRetryFailed: () -> Unit): Boolean {
+private fun dial(context: Context, phone: String): Boolean {
     SosCall.dialUri(phone) ?: return false
     AttentionCoordinator.onDialerOpening()   // aucun message ne sonne ni ne recouvre l'appel (LOT 36)
-    return DialerIntent.open(
-        context, phone,
-        recovery = DialerIntent.Recovery(
-            foreground = AttentionCoordinator::dialerForeground,
-            beforeRetry = { it == DialerIntent.Foreground.OWN_APP },
-            onRetryFailed = onRetryFailed,
-        ),
-    )
+    return DialerIntent.open(context, phone)
 }

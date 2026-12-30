@@ -183,21 +183,6 @@ class EnforcementManager(private val context: Context) {
         return AttentionPolicy.ForegroundProbe(known = true, emergency = lastForegroundEmergency)
     }
 
-    /** Lecture fraîche pour la reprise du composeur, appelée hors du fil principal. */
-    fun dialerForeground(): DialerIntent.Foreground = synchronized(lock) {
-        if (!usageAccess.hasUsageAccess() || !power.isInteractive) return@synchronized DialerIntent.Foreground.UNKNOWN
-        val now = System.currentTimeMillis()
-        pump(now)
-        tracker.setScreenOn(true, now)
-        val visible = tracker.onScreenNow()
-        val pkg = visible.firstOrNull() ?: return@synchronized DialerIntent.Foreground.UNKNOWN
-        when {
-            visible.any(::isEmergencyScreen) -> DialerIntent.Foreground.DIALER
-            pkg == context.packageName -> DialerIntent.Foreground.OWN_APP
-            else -> DialerIntent.Foreground.OTHER
-        }
-    }
-
     private fun isEmergencyScreen(pkg: String): Boolean =
         AttentionPolicy.isEmergencyScreen(pkg, systemPackages.exemptions().emergency, systemPackages.notScreenTime())
 

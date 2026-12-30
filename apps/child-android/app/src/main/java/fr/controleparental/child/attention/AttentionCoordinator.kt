@@ -128,8 +128,6 @@ object AttentionCoordinator {
      */
     @Volatile var foregroundProbe: (() -> AttentionPolicy.ForegroundProbe)? = null
 
-    @Volatile var dialerForegroundProbe: (() -> DialerIntent.Foreground)? = null
-
     /** Écran de pause affiché ? (service de supervision ; fil principal) Absent : non. */
     @Volatile var pauseScreenProbe: (() -> Boolean)? = null
 
@@ -378,7 +376,6 @@ object AttentionCoordinator {
     /** Le service de supervision s'arrête : plus de boucle pour surveiller la carte → retirée. */
     fun onServiceStopped() {
         foregroundProbe = null
-        dialerForegroundProbe = null
         pauseScreenProbe = null
         main.post { overlay?.hide() }
     }
@@ -478,34 +475,17 @@ object AttentionCoordinator {
                 AttentionPolicy.EmergencyStep.OPEN_DIALER -> if (dial(app, locked)) return true
             }
         }
-        openingFailed(app)
-        return false
-    }
-
-    /** Composeur, numéro pré-rempli — JAMAIS composé automatiquement. */
-    private fun dial(app: Context, locked: Boolean): Boolean = DialerIntent.open(
-        app, Config.EMERGENCY_NUMBER, locked,
-        DialerIntent.Recovery(
-            foreground = ::dialerForeground,
-            beforeRetry = { it == DialerIntent.Foreground.OWN_APP },
-            onRetryFailed = { openingFailed(app) },
-        ),
-    )
-
-    fun dialerForeground(): DialerIntent.Foreground =
-        if (SupervisionService.foregroundActive) {
-            runCatching { dialerForegroundProbe?.invoke() }.getOrNull() ?: DialerIntent.Foreground.UNKNOWN
-        } else {
-            DialerIntent.Foreground.UNKNOWN
-        }
-
-    private fun openingFailed(app: Context) {
         emergency.clear()
         runCatching {
             Toast.makeText(app, app.getString(R.string.attention_emergency_not_opened, Config.EMERGENCY_NUMBER), Toast.LENGTH_LONG).show()
         }
         main.post { tick(app) }
+        return false
     }
+
+    /** Composeur, numéro pré-rempli — JAMAIS composé automatiquement. */
+    private fun dial(app: Context, locked: Boolean): Boolean =
+        DialerIntent.open(app, Config.EMERGENCY_NUMBER, locked)
 
     // --- Accusés ---------------------------------------------------------------------
 
