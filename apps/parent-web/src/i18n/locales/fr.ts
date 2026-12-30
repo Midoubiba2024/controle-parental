@@ -823,6 +823,7 @@ const fr = {
         today: "Aujourd’hui",
         // {used} = durée déjà formatée (ex. « 1 h 05 »), {limit} = minutes.
         // {used} et {limit} = durées formatées (« 2 h 05 / 2 h 30 »).
+        mostUsed: "Appareil le plus avancé dans sa limite : {device}",
         targetBonus: "+ {minutes} min pour {app}",
         usageOfLimit: "{used} / {limit}",
         bonusToday: "+{minutes} min de bonus aujourd’hui",
@@ -3375,6 +3376,7 @@ const fr = {
         one: "{count} jour au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
         other: "{count} jours au-delà de la limite actuelle sur ces 7 jours (bonus non comptés).",
       },
+      mostUsedDaily: "Pour chaque jour, seul le temps compté sur l’appareil le plus utilisé est affiché.",
       limitNeverExceeded: "Aucun jour au-delà de la limite actuelle sur ces 7 jours.",
       // Tendance : aujourd'hui (jusqu'ici) par rapport à hier (journée entière).
       trend: {

@@ -26,6 +26,16 @@ async function verifier(vue, preparer, attendu, depassement) {
 
 try {
   for (const vue of ["overview", "rules"]) {
+    for (const partage of [false, true]) {
+      await verifier(vue, (t) => {
+        t.access_policies[0].shared_limit = partage;
+        const [a, b] = t.usage_daily;
+        t.devices.push({ ...t.devices[0], id: "second", label: "Téléphone" });
+        b.device_id = "second";
+        a.total_foreground_ms = b.total_foreground_ms = 40 * 60000;
+      }, partage ? /1 h 20 \/ 1 h/ : /40 min \/ 1 h.*[Aa]ppareil le plus avancé/, partage);
+    }
+    console.log("✓ Limite partagée ou par appareil", vue);
     for (const [cible, autre, rouge] of [[70, 0, false], [75, 0, false], [76, 0, true], [9, 61, true]]) {
       await verifier(vue, (t) => {
         const [a, b] = t.usage_daily;

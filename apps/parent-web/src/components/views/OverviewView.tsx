@@ -51,11 +51,14 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
   const lastReading = status.filter((s) => !s.reduced)
     .reduce((max, s) => Math.max(max, new Date(s.captured_at).getTime() || 0), 0);
   const recent = lastReading > 0 && Date.now() - lastReading < 24 * 3_600_000;
-  const diffMs = hasYesterday && recent ? todayMs - totalForDay(usage, yesterday) : null;
+  const diffMs = !daily?.deviceNote && hasYesterday && recent ? todayMs - totalForDay(usage, yesterday) : null;
 
   // --- 7 jours + limite quotidienne de chaque jour (si une limite existe).
   const days = Array.from({ length: 7 }, (_, i) => shiftDay(anchorDay, -(6 - i)));
-  const totals = dailyTotals(usage, days);
+  const perDevice = rules?.policy?.shared_limit === false;
+  const totals = perDevice
+    ? days.map((anchorDay) => dailyUsage({ ...obs, anchorDay }, rules).counted)
+    : dailyTotals(usage, days);
   const limitsMs = days.map((d) => { const m = limitFor(d); return m == null ? null : m * 60_000; });
   const hasLimit = limitsMs.some((l) => l != null);
   const barData: Slice[] = days.map((d, i) => ({
@@ -96,6 +99,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
               {daily.limit == null ? t("views.rules.timeLimits.noLimit")
                 : <Meter value={daily.counted / 60000} max={daily.limit}
                     color={daily.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />}
+              {daily.deviceNote && <span>{daily.deviceNote}</span>}
               {daily.targeted.map(({ pkg, text }) => <span key={pkg}>{text}</span>)}
               {daily.exempt > 0 && <span>{t("views.overview.tiles.exempt", { duration: fmtDuration(daily.exempt) })}</span>}
             </div>}
@@ -144,6 +148,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
                 {hasLimit && <span className="it"><span className="sw-line" />{t("views.overview.legend.dailyLimit")}</span>}
               </div>
             )} />
+          {perDevice && <p className="card-sub">{t("views.overview.mostUsedDaily")}</p>}
           {totals.some((v) => v > 0) ? (
             <>
               <Bars data={barData} fmt={fmtDuration} valueFmt={fmtDurationShort} highlightKey={today}

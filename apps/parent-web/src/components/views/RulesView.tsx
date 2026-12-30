@@ -207,7 +207,8 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
   return (
     <PartieRegles id="time" groupe={t("views.rules.groups.time")} titre={t("views.rules.timeLimits.title")} icone={Clock} tone="accent"
       aVerifier={w.notedIn("time") || (texts.daily ?? savedDaily) !== savedDaily || DOW_ORDER.some((d) => (texts[d] ?? savedDay(d)) !== savedDay(d))}
-      resume={t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage })}>
+      resume={<>{t(effLimit != null ? "views.rules.timeLimits.resume" : "views.rules.timeLimits.resumeNone", { usage })}
+        {today.deviceNote && <span className="block">{today.deviceNote}</span>}</>}>
 
       <div className="time-today-line">
         <span className="muted small">{t("views.rules.timeLimits.today")}</span>
@@ -224,6 +225,7 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today }: CardBase & 
           </span>
         </div>
       )}
+      {today.deviceNote && <p className="muted small">{today.deviceNote}</p>}
       {today.targeted.map(({ pkg, text }) => <p key={pkg} className="muted small">{text}</p>)}
       {usageTodayExempt > 0 && <p className="muted small" style={{ marginTop: 6 }}>{t("views.rules.timeLimits.exemptToday", { duration: fmtDuration(usageTodayExempt) })}</p>}
 

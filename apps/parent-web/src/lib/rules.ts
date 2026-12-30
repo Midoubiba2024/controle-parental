@@ -279,7 +279,7 @@ export function useDailyLimits(childId: string, day: string) {
     setRules(null);
     void (async () => {
       const [pol, lim, apps, grants] = await Promise.all([
-        supabase.from("access_policies").select("daily_limit_minutes").eq("child_id", childId).maybeSingle(),
+        supabase.from("access_policies").select("daily_limit_minutes,shared_limit").eq("child_id", childId).maybeSingle(),
         supabase.from("screen_time_limits").select("day_of_week,limit_minutes").eq("child_id", childId),
         supabase.from("app_rules").select("target_type,target_value,action").eq("child_id", childId),
         supabase.from("time_grants").select("scope_package,bonus_minutes").eq("child_id", childId).eq("grant_date", day),
@@ -297,7 +297,25 @@ export function useDailyLimits(childId: string, day: string) {
 
 /** Même approximation des exemptions fixes que le téléphone, sans ses composants résolus dynamiquement. */
 export function dailyUsage(obs: ObservationData, rules: DailyRules) {
-  const apps = byApp(obs.usage, obs.anchorDay, obs.anchorDay);
+  const separate = rules.policy?.shared_limit === false;
+  const groups = new Map<string, ObservationData["usage"]>();
+  for (const row of obs.usage) {
+    if (row.day !== obs.anchorDay) continue;
+    const key = separate ? row.device_id : "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(row);
+  }
+  const scores = Array.from(groups, ([id, rows]) => ({ id, ...scoreUsage(obs, rules, rows) }));
+  const best = scores.sort((a, b) => b.counted - a.counted)[0];
+  const device = separate && best ? obs.devices.find((d) => d.id === best.id) : null;
+  const deviceNote = separate ? t("views.rules.timeLimits.mostUsed", {
+    device: device?.label || device?.model || t("common.none"),
+  }) : null;
+  return { ...(best ?? scoreUsage(obs, rules, [])), deviceNote };
+}
+
+function scoreUsage(obs: ObservationData, rules: DailyRules, rows: ObservationData["usage"]) {
+  const apps = byApp(rows, obs.anchorDay, obs.anchorDay);
   const limit = effectiveDailyLimit(rules.policy, rules.limits, rules.grantsToday);
   const bonuses = new Map<string, number>();
   for (const { scope_package: pkg, bonus_minutes: minutes } of rules.grantsToday) {
