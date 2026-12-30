@@ -1483,7 +1483,10 @@ const fr = {
         serviceSeen: { one: "relevé sur {count} jour — dernière fois {when}", other: "relevé sur {count} jours — dernière fois {when}" },
         safeBadgeSearch: "recherche sécurisée",
         safeBadgeVideo: "mode restreint",
-        blockedBadge: "bloqué",
+        blockedBadge: "Bloqué",
+        lastAllowed: "Dernier passage autorisé : {when}",
+        lastBlocked: "Dernier blocage : {when}",
+        blockReasons: "Motifs de blocage : {reasons}",
       },
 
       // Observation n° 14 — encadré et guide montrés sous la vue « Réseaux sociaux et vidéo »

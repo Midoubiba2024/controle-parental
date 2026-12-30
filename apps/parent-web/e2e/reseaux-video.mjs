@@ -71,7 +71,7 @@ const cleDuJour = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: FUSEAU }
 /* --------------------------- Journal fictif ------------------------------------ */
 // nom de site, catégorie, action, il y a (minutes), service attendu (aucun : pas dans la vue)
 const RELEVES = [
-  ["youtubei.googleapis.com", null, "rewritten", 41, "youtube"],
+  ["youtubei.googleapis.com", null, "rewritten", 38, "youtube"],
   ["rr4---sn-exemple.googlevideo.com", null, "allowed", 39, "youtube"],
   ["i.ytimg.com", null, "allowed", 40, null],                    // vignettes : pas « YouTube »
   ["www.youtube.com", null, "rewritten", 28 * 60, "youtube"],
@@ -257,6 +257,42 @@ async function rienNeDepasse(page, repere, ou) {
 }
 
 /* ============================== Filtrage › journal ============================== */
+for (const width of [375, 1280]) for (const theme of ["light", "dark"]) {
+  cas(`Dernier état du journal sur les trois onglets à ${width} px (${theme})`, "filter", (t) => {
+    journal(t);
+    const midi = new Date();
+    midi.setUTCDate(midi.getUTCDate() - 1);
+    midi.setUTCHours(11, 0, 0, 0);
+    t.domain_events = ["google.fr", "youtube.com"].flatMap((domain, i) =>
+      (i ? ["blocked", "rewritten", "allowed"] : ["allowed", "blocked"]).map((action, j) => ({
+        ...RELEVES[0].ligne, id: `journal-${i}-${j}`, domain, action, category: action === "blocked" ? "social" : null,
+        occurred_at: new Date(+midi + j * 10 * MIN).toISOString(),
+      })));
+  }, async ({ page, s }) => {
+    await ouvrirVue(page);
+    const verifierLigne = async (ligne, libelle, historique, index) => {
+      await ligne.waitFor();
+      const date = dateHeure(s.tables.domain_events[index].occurred_at);
+      const note = propre(texte(historique, { when: date }));
+      egal(await ligne.locator(".badge.good, .badge.accent, .badge.danger").allTextContents(), [libelle], "un seul état");
+      verifier(propre(await ligne.ariaSnapshot()).includes(note), "autre état daté accessible au lecteur d’écran");
+      verifier(await ligne.evaluate((el) => [...el.querySelectorAll(".badge, .small")].every((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth + 1 && e.scrollWidth <= e.clientWidth + 1;
+      })), "état et historique dans l’écran");
+    };
+    egal(await page.locator("html").getAttribute("data-theme"), theme, "thème");
+    await verifierLigne(page.getByTestId("service-youtube"), fr.enums.domainReason.allowed, J.lastBlocked, 2);
+    await vues(page).getByRole("button", { name: J.view.search, exact: true }).click();
+    await verifierLigne(page.locator("li").filter({ has: page.getByText("Google", { exact: true }) }), J.blockedBadge, J.lastAllowed, 0);
+    await vues(page).getByRole("button", { name: J.view.sites, exact: true }).click();
+    const site = (nom) => page.locator(".journal-tbl tbody tr").filter({ hasText: nom });
+    await verifierLigne(site("google.fr"), J.blockedBadge, J.lastAllowed, 0);
+    await verifierLigne(site("youtube.com"), fr.enums.domainReason.allowed, J.lastBlocked, 2);
+    verifier(propre(await site("youtube.com").innerText()).includes("bloqué 1 fois · contacté 2 fois"), "compteurs conservés");
+  }, { taille: { width, height: 900 }, initialiser: (ctx) => ctx.addInitScript((t) => localStorage.setItem("cp.theme", t), theme) });
+}
+
 cas("Filtrage : la vue « Réseaux sociaux et vidéo » remplace « Vidéo » ; « Sites » et « Moteurs de recherche » restent", "filter", journal, async ({ page }) => {
   await vues(page).waitFor();
   egal((await vues(page).getByRole("button").allInnerTexts()).map(propre), [J.view.sites, J.view.search, J.view.socialVideo], "vues du journal");

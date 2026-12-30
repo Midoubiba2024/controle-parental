@@ -470,13 +470,42 @@ export function reasonKey(r: EventReason): string {
 /* --------------------------- Regroupement par jour et par site ------------ */
 export type JournalFilter = "all" | "blocked" | "allowed";
 
-export interface SiteGroup {
+type Passage = Pick<DomainEvent, "action" | "occurred_at">;
+
+export interface JournalResult {
+  lastAt: string;
+  lastAction: Passage["action"];
+  lastBlockedAt: string | null;
+  lastAllowedAt: string | null; // y compris les passages sécurisés
+}
+
+function firstResult(ev: Passage): JournalResult {
+  return { lastAt: ev.occurred_at, lastAction: ev.action, lastBlockedAt: null, lastAllowedAt: null };
+}
+
+// À instant égal, « Bloqué » l'emporte, puis le passage sécurisé, quel que soit l'ordre des lignes.
+const priority = { blocked: 2, rewritten: 1, allowed: 0 };
+function recordResult(result: JournalResult, ev: Passage) {
+  const at = Date.parse(ev.occurred_at);
+  const last = Date.parse(result.lastAt);
+  if (at > last || (at === last && priority[ev.action] > priority[result.lastAction])) {
+    result.lastAt = ev.occurred_at;
+    result.lastAction = ev.action;
+  }
+  const key = ev.action === "blocked" ? "lastBlockedAt" : "lastAllowedAt";
+  if (!result[key] || at > Date.parse(result[key])) result[key] = ev.occurred_at;
+}
+
+function newestFirst(a: JournalResult, b: JournalResult) {
+  return Date.parse(b.lastAt) - Date.parse(a.lastAt);
+}
+
+export interface SiteGroup extends JournalResult {
   site: string;
   hosts: string[];            // adresses distinctes vues pour ce site, ce jour-là
   count: number;
   blocked: number;
   allowed: number;            // autorisé + réécrit (l'adresse a été jointe)
-  lastAt: string;
   reasons: EventReason[];     // motifs distincts
   ids: string[];              // LOT 25 : événements (chargés) du groupe, pour l'effacement
 }
@@ -513,13 +542,13 @@ export function groupJournal(
     if (!sites) { sites = new Map(); days.set(day, sites); }
     let g = sites.get(site);
     if (!g) {
-      g = { site, hosts: [], count: 0, blocked: 0, allowed: 0, lastAt: ev.occurred_at, reasons: [], ids: [], _hosts: new Set(), _reasons: new Map() };
+      g = { site, hosts: [], count: 0, blocked: 0, allowed: 0, ...firstResult(ev), reasons: [], ids: [], _hosts: new Set(), _reasons: new Map() };
       sites.set(site, g);
     }
     g.count++;
     if (blocked) g.blocked++; else g.allowed++;
     if (ev.id) g.ids.push(ev.id);
-    if (ev.occurred_at > g.lastAt) g.lastAt = ev.occurred_at;
+    recordResult(g, ev);
     g._hosts.add(host);
     const reason = eventReason(ev, opts);
     g._reasons.set(reasonKey(reason), reason);
@@ -530,7 +559,7 @@ export function groupJournal(
     .map(([day, sites]) => {
       const list = [...sites.values()]
         .map(({ _hosts, _reasons, ...g }) => ({ ...g, hosts: [..._hosts].sort(), reasons: [..._reasons.values()] }))
-        .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+        .sort(newestFirst);
       return { day, sites: list, count: list.reduce((n, s) => n + s.count, 0) };
     });
 }
@@ -611,11 +640,10 @@ export function loadedPeriod(events: readonly Pick<DomainEvent, "occurred_at">[]
 }
 
 /* --------------------------- Vue « moteurs de recherche » ----------------- */
-export interface ServiceUsage {
+export interface ServiceUsage extends JournalResult {
   key: string;
   label: string;
   days: number;       // nombre de jours distincts où le service apparaît
-  lastAt: string;
   blocked: boolean;   // au moins une tentative bloquée
   opened: boolean;    // au moins une adresse jointe (autorisée ou réécrite)
   safe: boolean;      // au moins un passage par la version sécurisée / restreinte
@@ -631,17 +659,17 @@ function usage(
     if (!svc) continue;
     let u = acc.get(svc.key);
     if (!u) {
-      u = { ...svc, days: 0, lastAt: ev.occurred_at, blocked: false, opened: false, safe: false, _days: new Set() };
+      u = { ...svc, days: 0, ...firstResult(ev), blocked: false, opened: false, safe: false, _days: new Set() };
       acc.set(svc.key, u);
     }
     u._days.add(localDay(ev.occurred_at));
-    if (ev.occurred_at > u.lastAt) u.lastAt = ev.occurred_at;
+    recordResult(u, ev);
     if (ev.action === "blocked") u.blocked = true; else u.opened = true;
     if (ev.action === "rewritten") u.safe = true;
   }
   return [...acc.values()]
     .map(({ _days, ...u }) => ({ ...u, days: _days.size }))
-    .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+    .sort(newestFirst);
 }
 
 /** Moteurs de recherche dont une adresse a été contactée. JAMAIS les mots recherchés. */
@@ -679,12 +707,12 @@ export function socialVideoUsed(events: Pick<DomainEvent, "domain" | "action" | 
     if (!svc) continue;
     let u = acc.get(svc.key);
     if (!u) {
-      u = { key: svc.key, label: svc.label, kinds: [...svc.kinds], days: 0, lastAt: ev.occurred_at,
+      u = { key: svc.key, label: svc.label, kinds: [...svc.kinds], days: 0, ...firstResult(ev),
         blocked: false, opened: false, safe: false, byDay: [], _days: new Map() };
       acc.set(svc.key, u);
     }
     const blocked = ev.action === "blocked";
-    if (ev.occurred_at > u.lastAt) u.lastAt = ev.occurred_at;
+    recordResult(u, ev);
     if (blocked) u.blocked = true; else u.opened = true;
     if (ev.action === "rewritten") u.safe = true;
 
@@ -695,7 +723,7 @@ export function socialVideoUsed(events: Pick<DomainEvent, "domain" | "action" | 
       u._days.set(day, d);
     }
     if (blocked) d.blocked++; else d.opened++;
-    if (ev.occurred_at > d.lastAt) d.lastAt = ev.occurred_at;
+    if (Date.parse(ev.occurred_at) > Date.parse(d.lastAt)) d.lastAt = ev.occurred_at;
     d._hosts.add(cleanHost(ev.domain));
   }
   return [...acc.values()]
@@ -706,7 +734,7 @@ export function socialVideoUsed(events: Pick<DomainEvent, "domain" | "action" | 
         .map(({ _hosts, ...d }) => ({ ...d, hosts: [..._hosts].sort() }))
         .sort((a, b) => (a.day < b.day ? 1 : -1)),
     }))
-    .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+    .sort(newestFirst);
 }
 
 /* --------------------------- État de la protection ------------------------ */

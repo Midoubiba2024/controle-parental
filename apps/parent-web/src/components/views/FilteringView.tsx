@@ -14,8 +14,8 @@ import { RequestAnswer } from "../RequestAnswer";
 import {
   allowingRulesFor, blockingRulesFor, browseApproval, canAskReactivation, clampRetention, deviceFilterState,
   effectivePolicy, groupJournal, isAlwaysAllowedSite, journalQueryFor, loadedPeriod, offDetail, protectedImpact, reactivationState,
-  reasonKey, ruleDomain, rulesAllowingBlock, rulesBlockingAllow, rulesCovering, searchEnginesUsed, socialVideoUsed, touchesProtected, listExtent,
-  type DeviceFilterState, type EventReason, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
+  ruleDomain, rulesAllowingBlock, rulesBlockingAllow, rulesCovering, searchEnginesUsed, socialVideoUsed, touchesProtected, listExtent,
+  type DeviceFilterState, type JournalResult, type JournalFilter, type JournalView, type ProtectedImpact, type ServiceUsage,
   type SiteGroup, type SocialVideoUsage,
   matchingPreset,
 } from "../../lib/filterJournal";
@@ -1156,14 +1156,23 @@ function PeriodNote({ events, hasMore }: { events: DomainEvent[]; hasMore: boole
   );
 }
 
-function ReasonBadge({ reason }: { reason: EventReason }) {
-  const tone = reason.kind === "allowed" ? "good"
-    : reason.kind === "safeSearch" || reason.kind === "youtubeRestricted" ? "accent" : "danger";
-  return (
-    <span className={`badge ${tone}`}>
-      {reason.kind === "category" && <span className="sw" style={{ background: filterCategoryColor(reason.category) }} />}
-      {reasonLabel(reason)}
-    </span>
+function ResultBadge({ result, safeLabel }: { result: JournalResult; safeLabel: string }) {
+  const { t } = useI18n();
+  switch (result.lastAction) {
+    case "blocked": return <span className="badge danger">{t("views.filtering.journal.blockedBadge")}</span>;
+    case "allowed": return <span className="badge good">{t("enums.domainReason.allowed")}</span>;
+    case "rewritten": return <span className="badge accent">{safeLabel}</span>;
+  }
+}
+
+function PreviousResult({ result }: { result: JournalResult }) {
+  const { t } = useI18n();
+  const blocked = result.lastAction === "blocked";
+  const at = blocked ? result.lastAllowedAt : result.lastBlockedAt;
+  return at && (
+    <div className="muted small">
+      {t(blocked ? "views.filtering.journal.lastAllowed" : "views.filtering.journal.lastBlocked", { when: fmt.dateTimeFull(at) })}
+    </div>
   );
 }
 
@@ -1196,6 +1205,7 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
         </tr></thead>
         <tbody>
           {visible.map((s) => {
+            const reasons = s.reasons.filter((r) => r.kind !== "allowed" && r.kind !== "safeSearch" && r.kind !== "youtubeRestricted");
             const others = s.hosts.filter((h) => h !== s.site);
             const alwaysAllowed = isAlwaysAllowedSite(s.site, s.hosts);
             // Adresse protégée (googleapis.com, google.com, gstatic.com, gouv.fr…) :
@@ -1239,9 +1249,14 @@ function JournalDay({ day, sites, rules, sel, selecting, actions, onAllow, onBlo
                     </div>
                   </td>
                   <td className="t-badge" data-label={cell("colReason")}>
-                    <span className="row" style={{ gap: 4 }}>
-                      {s.reasons.map((r) => <ReasonBadge key={reasonKey(r)} reason={r} />)}
-                    </span>
+                    <div>
+                      <ResultBadge result={s} safeLabel={t(s.reasons.some((r) => r.kind === "youtubeRestricted")
+                        ? "views.filtering.journal.safeBadgeVideo" : "views.filtering.journal.safeBadgeSearch")} />
+                      <PreviousResult result={s} />
+                      {reasons.length > 0 && <div className="muted small">
+                        {t("views.filtering.journal.blockReasons", { reasons: reasons.map(reasonLabel).join(", ") })}
+                      </div>}
+                    </div>
                   </td>
                   <td className="small" data-label={cell("colCount")}>
                     {s.blocked > 0 && t("views.filtering.journal.blockedCount", { count: s.blocked })}
@@ -1358,9 +1373,7 @@ function ServiceBadges({ u }: { u: SocialVideoUsage }) {
   return (
     <span className="row" style={{ gap: 4 }}>
       <span className="badge">{t(`views.filtering.journal.kind.${u.kinds[0]}`)}</span>
-      {u.safe && <span className="badge accent">{t("views.filtering.journal.safeBadgeVideo")}</span>}
-      {u.opened && !u.safe && <span className="badge good">{t("enums.domainReason.allowed")}</span>}
-      {u.blocked && <span className="badge danger">{t("views.filtering.journal.blockedBadge")}</span>}
+      <ResultBadge result={u} safeLabel={t("views.filtering.journal.safeBadgeVideo")} />
     </span>
   );
 }
@@ -1379,6 +1392,7 @@ function ServiceDays({ u }: { u: SocialVideoUsage }) {
       <p className="muted small" style={{ margin: 0 }}>
         {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmt.dateTimeFull(u.lastAt) })}
       </p>
+      <PreviousResult result={u} />
       {/* Colonnes de même largeur d'un service à l'autre ; sur téléphone, chaque valeur garde son libellé. */}
       <div className={`tbl-wrap${truncated ? " truncated" : ""}`}><table className="tbl cols-fixes">
         <colgroup><col style={{ width: "27%" }} /><col style={{ width: "36%" }} /><col style={{ width: "15%" }} /><col style={{ width: "22%" }} /></colgroup>
@@ -1444,11 +1458,10 @@ function ServiceList({ icon, items, intro, empty, partial, safeLabel }: {
                   {t("views.filtering.journal.serviceSeen", { count: u.days, when: fmt.dateTimeFull(u.lastAt) })}
                 </span>
               </span>
-              <span className="row" style={{ gap: 4 }}>
-                {u.safe && <span className="badge accent">{safeLabel}</span>}
-                {u.opened && !u.safe && <span className="badge good">{t("enums.domainReason.allowed")}</span>}
-                {u.blocked && <span className="badge danger">{t("views.filtering.journal.blockedBadge")}</span>}
-              </span>
+              <div>
+                <ResultBadge result={u} safeLabel={safeLabel} />
+                <PreviousResult result={u} />
+              </div>
             </li>
           ))}
         </ul>
