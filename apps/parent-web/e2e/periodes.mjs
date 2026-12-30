@@ -1,3 +1,4 @@
+import { capturerPage } from "./lib/capture-page.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { creerServeur, demarrer } from "./lib/console-simulee.mjs";
@@ -22,7 +23,7 @@ try {
       const historique = await page.locator(".request-history").boundingBox();
       assert.ok(attente.y + attente.height <= historique.y);
       if (width === 1280) assert.ok(attente.width > historique.width);
-      await page.screenshot({ path: join(app.captures, `demandes-${width}.png`), fullPage: true });
+      await capturerPage(page, join(app.captures, `demandes-${width}.png`));
     }
     await fermer();
     console.log("✓ Demandes, résumé du jour et regroupement des décisions");
@@ -57,7 +58,7 @@ try {
     assert.equal(await choix.first().getAttribute("aria-pressed"), "true");
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      await page.screenshot({ path: join(app.captures, `${vue}-${width}.png`), fullPage: true });
+      await capturerPage(page, join(app.captures, `${vue}-${width}.png`));
     }
     await choix.nth(3).click();
     assert.equal(await choix.nth(3).getAttribute("aria-pressed"), "true");

@@ -2952,3 +2952,20 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .request-history .alert-actions button { min-height: 44px; }
 .requests-side { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 980px) { .requests-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* Lot C — retour d'une étape. Le titre reste à la même hauteur quand la carte s'ouvre. */
+.header-top .step-back.icon-btn { width: 44px; flex: none; }
+@media (min-width: 660px) {
+  .header-top .header-where:has(.step-back) { position: relative; padding-inline-start: 50px; }
+  .header-top .header-where .step-back { position: absolute; inset-inline-start: 0; inset-block-start: calc(50% - 20px); }
+  .header-top .header-where:has(.step-back) h1 { white-space: normal; }
+}
+@media (min-width: 660px) and (max-width: 1240px) {
+  .header-where:has(.step-back) .header-date .date-longue { display: none; }
+  .header-where:has(.step-back) .header-date .date-courte { display: inline; }
+}
+@media (max-width: 659px) {
+  .header-top .step-back { margin-inline-end: auto; }
+  .header-where:has(.step-back) .header-date { display: none; }
+}
+.step-source { outline: 2px solid var(--c-accent); outline-offset: -2px; scroll-margin-block: 12px; }

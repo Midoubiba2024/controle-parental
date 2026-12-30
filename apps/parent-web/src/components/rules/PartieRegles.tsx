@@ -1,3 +1,4 @@
+import { useStepValue } from "../../lib/navigationSteps";
 // Une partie repliable de « Règles d'accès » (Lot A2).
 // Tout est replié à l'arrivée ; une seule partie ouverte à la fois.
 // Sur PC : tuiles en grille (3 ou 4 par ligne) avec groupe, icône, titre et état ;
@@ -23,7 +24,7 @@ const AccordionCtx = createContext<RulesAccordionCtx | null>(null);
 
 /** État partagé de la page « Règles d'accès » : tout replié à l'arrivée, une seule partie ouverte à la fois. */
 export function RulesAccordionProvider({ children }: { children: ReactNode }) {
-  const [openId, setOpenId] = useState<IdRegle | null>(null);
+  const [openId, setOpenId] = useStepValue<IdRegle | null>("rules.card", null);
   return <AccordionCtx.Provider value={{ openId, setOpenId }}>{children}</AccordionCtx.Provider>;
 }
 

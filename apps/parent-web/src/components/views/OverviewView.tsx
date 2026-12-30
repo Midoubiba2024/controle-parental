@@ -1,3 +1,4 @@
+import { useStepValue } from "../../lib/navigationSteps";
 import { PeriodPicker } from "../PeriodPicker";
 import { periodRange, type Period, PERIODS } from "../../lib/periods";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
@@ -219,7 +220,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
   onNavigate: (view: View) => void;
 }) {
   const { t } = useI18n();
-  const [period, setPeriod] = useState<Period>("today");
+  const [period, setPeriod] = useStepValue<Period>("overview.period", "today", "filter");
   const [showSites, setShowSites] = useState(false);
   const [siteEvents, setSiteEvents] = useState<Pick<DomainEvent, "domain" | "action" | "occurred_at">[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
@@ -399,7 +400,7 @@ function SocialWebOverviewCard({ obs, child, viewerId, onNavigate }: {
  */
 function TransparencyCard({ name, active, onPrivacy }: { name: string; active: boolean; onPrivacy: () => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useStepValue("overview.transparency", false, "dialog");
   const opener = useReturnFocus<HTMLButtonElement>(open, { preventScroll: true });
   const title = active ? t("views.overview.transparency.title", { name }) : t("views.overview.transparency.titleNoDevice", { name });
   const see = [

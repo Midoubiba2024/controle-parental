@@ -50,6 +50,7 @@ const fr = {
   },
 
   dashboard: {
+    back: "Retour",
     brand: "Supervision",
     brandSub: "Application parent",
     // Bouton qui ferme le message affiché en haut de la console.
@@ -3855,6 +3856,7 @@ const fr = {
       family_pause: "Met en pause tous les appareils de tous vos enfants en même temps, avec votre message en grand. Le 112 et le SOS restent accessibles.",
       family_resume: "Lève la pause familiale sur tous les appareils de vos enfants.",
       locate: "Demande au téléphone d’envoyer sa position maintenant. Une notification prévient l’enfant à chaque demande.",
+      step_back: "Revient à l’étape précédente, comme le bouton Retour du navigateur.",
       period: "Change la période affichée sur la page ou la carte (lecture seule).",
       send_message: "Envoie votre message à l’enfant (dans la conversation ou affiché à l’écran selon votre choix).",
       message_mode: "Choisit si le message arrive dans la conversation ou s’affiche immédiatement à l’écran de l’enfant.",

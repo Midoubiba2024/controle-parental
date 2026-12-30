@@ -806,7 +806,7 @@ try {
   // ===========================================================================
   console.log("3. Cloche, page « Alertes », bandeau SOS");
   {
-    const state = serverState({ alerts: [alert("demande", "request")] });
+    const state = serverState({ alerts: [alert("demande", "request", { source_table: "requests", source_id: TABLES.requests[1].id })] });
     const { context, page } = await openConsole(state, { view: "alerts" });
     const ligne = page.locator(".alert-item");
     const texte = ligne.locator(".alert-text");
@@ -829,7 +829,23 @@ try {
     await texte.click();
     await until(page, () => state.reads.has("demande"));
     await page.waitForFunction(() => localStorage.getItem("cp.view") === "requests");
-    ok("Texte sélectionné, appui long, sélection et ouverture de la demande par la ligne");
+    await page.locator(".requests-pending .step-source").waitFor({ timeout: 5000 });
+    assert.match(await page.locator(".requests-pending .step-source").innerText(), /LEGO/i);
+    await page.locator(".topbar").getByRole("button", { name: "Retour", exact: true }).click();
+    await ligne.waitFor();
+    ok("Texte sélectionné, appui long, sélection, ouverture de la demande et retour aux alertes");
+    await context.close();
+  }
+  {
+    const cible = TABLES.app_inventory[3];
+    const state = serverState({ alerts: [alert("installation", "new_app", { source_table: "app_inventory", source_id: cible.id })] });
+    const { context, page } = await openConsole(state, { view: "alerts" });
+    await page.locator(".alert-item .alert-text").click();
+    await page.locator(".app-row.active.step-source").waitFor({ timeout: 5000 });
+    assert.equal(await page.locator(".app-row.active .nm").innerText(), cible.app_label);
+    await page.goBack();
+    await page.locator(".alert-item").waitFor();
+    ok("Installation ouverte sur l’application concernée et retour par le navigateur");
     await context.close();
   }
   {

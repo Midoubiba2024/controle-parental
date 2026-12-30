@@ -1,3 +1,4 @@
+import { useStepValue, type AlertSource } from "../../lib/navigationSteps";
 import { useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -75,12 +76,12 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   data: AlertsData;
   familyId: string;
   children: Child[];
-  onNavigate: (view: View, childId: string | null) => void;
+  onNavigate: (view: View, childId: string | null, source: AlertSource) => void;
 }) {
   const { t, fmt } = useI18n();
-  const [status, setStatus] = useState<"all" | "unread">("all");
-  const [type, setType] = useState<AlertType | "">("");
-  const [child, setChild] = useState("");
+  const [status, setStatus] = useStepValue<"all" | "unread">("alerts.status", "all", "filter");
+  const [type, setType] = useStepValue<AlertType | "">("alerts.type", "", "filter");
+  const [child, setChild] = useStepValue("alerts.child", "", "filter");
   const [selecting, setSelecting] = useState(false);
 
   const endedSources = useMemo(() => new Set(
@@ -157,7 +158,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
     const isCritical = a.severity === "critical" || pinned;
     const open = () => {
       if (!read) void data.markRead(a);
-      onNavigate(alertView(a.type), a.child_id);
+      onNavigate(alertView(a.type), a.child_id, { table: a.source_table, id: a.source_id });
     };
     const openClass = pinned
       ? "btn-danger solid alert-open-btn"

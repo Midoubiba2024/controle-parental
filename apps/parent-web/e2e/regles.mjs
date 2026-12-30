@@ -16,6 +16,7 @@
         d'office, plus rien de grisé pendant un enregistrement, historique des commandes en bas.
    Réseau : un serveur simulé qui garde les écritures (e2e/lib/serveur-regles.mjs).
    ============================================================================= */
+import { capturerPage } from "./lib/capture-page.mjs";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -1586,7 +1587,7 @@ essai("Comprendre les choix sur chaque liste", async () => {
       assert.ok((await lignes.allInnerTexts()).some((texte) => texte.includes(awaited)));
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        if (captures) await page.screenshot({ path: join(captures, `guide-${id}-${width}.png`), fullPage: true });
+        if (captures) await capturerPage(page, join(captures, `guide-${id}-${width}.png`));
       }
       await guide.click();
       await choisir(liste, "block");
@@ -1613,7 +1614,7 @@ essai("La carte ouverte reste dans sa rangée", async () => {
       const suivante = width === 1280 ? 4 : width === 1024 ? 3 : 2;
       assert.ok(panneau[0] >= apres[1][2] && panneau[1] <= apres[suivante][1]);
       assert.ok(panneau[2] >= (await page.locator(".rules-cols").boundingBox()).width - 4);
-      if (captures) await page.screenshot({ path: join(captures, `rangee-${width}.png`), fullPage: true });
+      if (captures) await capturerPage(page, join(captures, `rangee-${width}.png`));
       await carte.locator("> summary").click();
       assert.equal(await carte.getAttribute("open"), null);
       ok("Carte fixe et panneau sous sa rangée à " + width);
@@ -1641,7 +1642,7 @@ essai("Bonus ciblé par catégorie et application", async () => {
     await zone.getByRole("checkbox", { name: /Duolingo/ }).check();
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      if (captures) await page.screenshot({ path: join(captures, `bonus-cible-${width}.png`), fullPage: true });
+      if (captures) await capturerPage(page, join(captures, `bonus-cible-${width}.png`));
     }
     await bouton(zone, "Offrir").click();
     await serveur.calme(page);
@@ -1664,7 +1665,7 @@ essai("Commandes groupées avec filtre par type", async () => {
     assert.equal(await panneau.locator(".alert-item").count(), 2);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      if (captures) await page.screenshot({ path: join(captures, `commandes-${width}.png`), fullPage: true });
+      if (captures) await capturerPage(page, join(captures, `commandes-${width}.png`));
     }
     await panneau.locator(".rule-filters button").last().click();
     assert.equal(await panneau.locator(".alert-item").count(), 1);

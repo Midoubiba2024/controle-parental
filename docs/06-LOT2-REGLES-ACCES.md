@@ -382,7 +382,16 @@ elle viendra réduire la latence sans changer le contrat des tables `commands`.
   règles par catégorie, règles par application (avec filtre « nouvelles apps »
   pour B2), plannings réutilisables (fenêtres par jour, Downtime/École/plages).
 - Onglet **Demandes** : répondre à l'enfant (voir « Répondre à une demande » ci-dessous),
-  octroi de bonus manuel (repousse toutes les limites du jour), historique.
+  historique par période et bonus manuel global ou ciblé. Le même formulaire
+  est disponible dans la grille **Règles & pauses**.
+- **Retour** dans le bandeau, geste du téléphone et bouton Précédent parcourent
+  les mêmes étapes. Par exemple, ouvrir un jour puis une fiche dans Applications
+  permet de revenir au jour, puis à sa période. Un changement de carte de règles
+  remplace la carte ouverte au même niveau. Une alerte ouvre sa page et signale
+  la demande ou l’application correspondante si elle figure dans la liste affichée.
+  Les identifiants de famille et d’enfant restent hors de l’adresse et de `history.state`.
+  Les détails de navigation restent en mémoire jusqu’au changement
+  d’onglet par le menu, d’enfant, de famille ou au rechargement de la console.
 - Jauge « limite du jour » : ni les applis toujours autorisées ni les fonctions
   du téléphone (`NOT_COUNTED_SYSTEM_PACKAGES`) ne sont comptées. C'est une
   **approximation** : la jauge reprend les exclusions FIXES de `SystemExemptions`

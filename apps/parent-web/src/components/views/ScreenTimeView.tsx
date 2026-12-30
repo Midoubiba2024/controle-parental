@@ -1,3 +1,4 @@
+import { useStepValue } from "../../lib/navigationSteps";
 import { PeriodPicker, WITH_CUSTOM } from "../PeriodPicker";
 import { periodRange, type Period, daysBetween } from "../../lib/periods";
 import { useEffect, useState, type CSSProperties } from "react";
@@ -26,7 +27,7 @@ export function ScreenTimeView({ obs }: { obs: ObservationData }) {
   const [customTo, setCustomTo] = useState(() => anchorDay);
   const [extraUsage, setExtraUsage] = useState<UsageDaily[] | null>(null);
   const [extraErr, setExtraErr] = useState<string | null>(null);
-  const [listOpen, setListOpen] = useState(false);
+  const [listOpen, setListOpen] = useStepValue("screen.launches", false, "dialog");
   const opener = useReturnFocus<HTMLButtonElement>(listOpen, { preventScroll: true });
 
   // Bornes [from, to] dérivées du jour de référence (données), pas du fuseau navigateur.

@@ -1,3 +1,4 @@
+import { useAlertSource } from "../../lib/navigationSteps";
 import { HistoryDays } from "../HistoryDays";
 import { PeriodPicker } from "../PeriodPicker";
 import { PERIODS, periodRange, type Period } from "../../lib/periods";
@@ -142,6 +143,10 @@ export function RequestsView({ familyId, children, onChanged }: {
     void deciding.run(req.id, () => decide(req, choice, blockers));
 
   const [selecting, setSelecting] = useState(false);
+  const source = useAlertSource("requests");
+  const highlight = (req: AccessRequest, base: string) => req.id === source.id
+    ? { className: base + " step-source", tabIndex: -1, ref: source.reveal }
+    : { className: base };
   const pending = requests.filter((r) => r.status === "pending");
   // Lot A7 : les validations retirées de l'historique (history_hidden_at != null) ne s'affichent plus ici
   // tout en restant actives sur le téléphone de l'enfant.
@@ -174,7 +179,7 @@ export function RequestsView({ familyId, children, onChanged }: {
           // Demande d'accès à un site : adresse protégée → pas d'« Approuver » ; conflit → règles montrées.
           const a = req.kind === "browse" ? approvalOf(req) : null;
           return (
-          <div key={req.id} className="row-line">
+          <div key={req.id} {...highlight(req, "row-line")}>
             <div className="row" style={{ justifyContent: "space-between" }}>
               <strong>{childName(req.child_id)}</strong>
               <span className="badge sand">{REQUEST_KIND_LABEL[req.kind]}</span>
@@ -215,7 +220,7 @@ export function RequestsView({ familyId, children, onChanged }: {
           {history.length === 0 && <EmptyState title={t("views.requests.emptyHistory")} />}
           <div className={truncated ? "truncated" : undefined}>
             <HistoryDays items={visible} date={decided} render={(req) => (
-              <li key={req.id} className="alert-item">
+              <li key={req.id} {...highlight(req, "alert-item")}>
                 {selecting && (
                   <><RowCheck sel={sel} id={req.id} label={`${REQUEST_KIND_LABEL[req.kind]} — ${childName(req.child_id)}`} />{" "}</>
                 )}

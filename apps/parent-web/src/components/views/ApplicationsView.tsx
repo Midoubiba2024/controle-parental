@@ -1,3 +1,4 @@
+import { useStepValue, useAlertSource } from "../../lib/navigationSteps";
 import { PeriodPicker } from "../PeriodPicker";
 import { periodRange, type Period, PERIODS, daysBetween } from "../../lib/periods";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -36,7 +37,7 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
     return () => { active = false; };
   }, [childId]);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useStepValue<string | null>("apps.package", null);
   const detailRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   // Sur mobile (détail SOUS la liste), choisir une application amène son détail à l'écran.
@@ -48,7 +49,7 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
   }
   // Période PARTAGÉE par la liste et le détail (mêmes chiffres des deux côtés).
   const [period, setPeriod] = useState<Period>("today");
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useStepValue<string | null>("apps.day", null);
   const range = periodRange(period, anchorDay);
   const span = daysBetween(range.from, range.to);
   const days = Array.from({ length: span }, (_, i) => shiftDay(range.from, i));
@@ -78,8 +79,10 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
 
   const { visible, button, truncated } = useShowMore(apps);
   // La fiche suit une application, jamais un rang : la première à l'ouverture, puis celle que le parent choisit.
-  if (selected === null && apps.length > 0) setSelected(apps[0].package_name);
-  const current = apps.find((a) => a.package_name === selected) ?? apps[0] ?? null;
+  const source = useAlertSource("app_inventory");
+  const first = useRef<string | null>(null);
+  if (!first.current && apps.length) first.current = (apps.find((app) => app.id === source.id) ?? apps[0]).package_name;
+  const current = apps.find((a) => a.package_name === (selected ?? first.current)) ?? apps[0] ?? null;
 
   if (activeApps.length === 0) {
     return <div className="card"><EmptyState icon={Blocks}
@@ -121,7 +124,8 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
               const ms = usageByPkg.get(a.package_name)?.ms ?? 0;
               const active = current?.package_name === a.package_name;
               return (
-                <button key={a.id} type="button" className={`app-row ${active ? "active" : ""}`}
+                <button key={a.id} type="button" ref={active && source.id === a.id ? source.reveal : undefined}
+                  className={`app-row${active ? " active" : ""}${active && source.id === a.id ? " step-source" : ""}`}
                   aria-pressed={active} onClick={() => select(a.package_name)}>
                   <span className="app-ic sm" aria-hidden="true" style={{ "--ic-color": categoryColor(a.category) } as CSSProperties}>
                     {appInitials(a.app_label, a.package_name)}
@@ -190,7 +194,7 @@ function SocialVideoCard({ usage, from, to, period, alertMinutes }: {
   const chartMax = Math.max(1, alertMs, ...chartDays.map((d) => d.ms));
   const alertPct = alertMs > 0 ? Math.min(100, Math.round((alertMs / chartMax) * 100)) : 0;
 
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useStepValue<string | null>(`apps.social.${from}.${to}`, null);
   const activeDay = picked ? byDay.get(picked) : null;
   const aggregate = useMemo(() => {
     const apps = new Map<string, SocialVideoDay["apps"][number]>();
