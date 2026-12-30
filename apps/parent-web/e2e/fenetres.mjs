@@ -756,7 +756,7 @@ try {
     partie(`3 quater. Effacement — cocher ne déplace pas la liste (${taille(format)})`, async () => {
       // Le compteur prenait une ligne de plus : la liste descendait sous le doigt, et l'appui suivant cochait une autre ligne.
       const positions = Array.from({ length: 12 }, (_, i) => ({ ...TABLES.location_fixes[0], id: `pos-${i}`, captured_at: iso(i * 24 * H) }));
-      for (const [vue, sorte] of [["calls", "calls"], ["location", "locations"]]) {
+      for (const [vue, sorte] of [["location", "locations"]]) {
         const { page, fermer } = await openConsole(etat({ tables: { ...alertes, location_fixes: positions } }), vue, format);
         const barre = page.locator(`.erase-bar[data-erase="${sorte}"]`);
         const lignes = barre.locator("xpath=..").locator("input.row-check:enabled");
@@ -782,16 +782,19 @@ try {
         assert.ok(lisse(await barre.innerText()).includes(texte(sorte === "locations" ? fr.erase.selectedDays : fr.erase.selected, { count: n })));
         await fermer();
       }
-      // Mode compact (Alertes, Lot A4) : la barre de sélection est en bas, cocher ne fait pas sauter la liste.
-      {
-        const { page, fermer } = await openConsole(etat({ tables: alertes }), "alerts", format);
-        await page.getByTestId("alerts-more-menu").locator("> summary").click();
+      // Mode compact (Alertes & Appels) : la barre de sélection est en bas, cocher ne fait pas sauter la liste.
+      for (const [vue, selecteurMenu, selecteurLignes] of [
+        ["alerts", '[data-testid="alerts-more-menu"] > summary', ".alerts-card input.row-check:enabled"],
+        ["calls", '.erase-bar[data-erase="calls"] details.more-menu > summary', '.erase-bar[data-erase="calls"] ~ .tbl-wrap input.row-check:enabled'],
+      ]) {
+        const { page, fermer } = await openConsole(etat({ tables: alertes }), vue, format);
+        await page.locator(selecteurMenu).click();
         await page.getByRole("menuitem", { name: fr.erase.selectMode }).click();
-        const lignes = page.locator(".alerts-card input.row-check:enabled");
+        const lignes = page.locator(selecteurLignes);
         await lignes.nth(1).waitFor();
         const topAvant = await lignes.first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
         await lignes.nth(0).check();
-        assert.equal(await lignes.first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY)), topAvant, "alerts : la liste a bougé");
+        assert.equal(await lignes.first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY)), topAvant, `${vue} : la liste a bougé`);
         await fermer();
       }
       ok("une, deux, toutes les lignes cochées : ni les boutons ni la liste ne bougent, et le compte est affiché");

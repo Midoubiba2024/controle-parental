@@ -63,6 +63,8 @@ import kotlinx.coroutines.delay
 fun PairingScreen(
     store: SupervisionStore,
     notice: SupervisionStore.UnenrollReason?,
+    legacyBlocked: Boolean = false,
+    topBanner: (@Composable () -> Unit)? = null,
 ) {
     // Champ conservé à la rotation / recréation de l'activité.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -107,7 +109,7 @@ fun PairingScreen(
 
     val busy = pairing.busy
     val code = field.text
-    val canSubmit = PairingCode.isValid(code) && !busy && !blocked
+    val canSubmit = PairingCode.isValid(code) && !busy && !blocked && !legacyBlocked
 
     fun submit() {
         if (!canSubmit) return
@@ -138,6 +140,7 @@ fun PairingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        topBanner?.invoke()
         AppLogo(72.dp)
         Spacer(Modifier.height(20.dp))
         notice?.let {
@@ -187,7 +190,7 @@ fun PairingScreen(
             },
             isError = rejectedChar || pasteRejected || shownError != null,
             singleLine = true,
-            enabled = !busy,
+            enabled = !busy && !legacyBlocked,
             textStyle = MaterialTheme.typography.titleLarge,
             modifier = Modifier.fillMaxWidth(),
             visualTransformation = GroupedCodeTransformation,

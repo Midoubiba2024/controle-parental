@@ -18,10 +18,12 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 
 | Donnée (table) | Conservation | Base / justification |
 |----------------|--------------|----------------------|
-| `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **30 j** ; l'application parent propose 7, 30 ou 90 j) | Données sensibles ; durée choisie par le parent, courte par défaut. Le réglage ne vaut que pour l'avenir (allonger ne fait rien revenir, raccourcir supprime à la passe suivante) : la page Localisation le dit, annonce « Vous gardez N jours : rien avant le … » quand la période demandée remonte plus loin, et donne l'ordre de grandeur des positions gardées dès 20 000 (fréquence serrée × longue durée). Lecture par période bornée à 92 j (0109, docs/08 §4 bis). |
+| `location_fixes` | **réglable par enfant** (`location_settings.retention_days`, défaut **90 j** depuis le Lot B4 ; l'application parent propose 7, 30 ou 90 j) | Données sensibles ; durée choisie par le parent, courte par défaut. Le réglage ne vaut que pour l'avenir (allonger ne fait rien revenir, raccourcir supprime à la passe suivante) : la page Localisation le dit, annonce « Vous gardez N jours : rien avant le … » quand la période demandée remonte plus loin, et donne l'ordre de grandeur des positions gardées dès 20 000 (fréquence serrée × longue durée). Lecture par période bornée à 92 j (0109, docs/08 §4 bis). |
 | `domain_events` | **réglable par enfant** (`filter_policy.retention_days`, défaut **30 j**) | Journal de domaines (métadonnées de filtrage). |
 | `device_status` | **30 j** | Relevés batterie/stockage, fort volume, faible valeur dans le temps. |
-| `comm_events` | **90 j** | Métadonnées d'appels, avec les 4 derniers chiffres du numéro (docs/26 §3). Les SMS ne sont jamais collectés ; jamais de contenu, de nom, ni de numéro entier. |
+| `comm_events` | **90 j** | Métadonnées d'appels. Depuis le Lot B2, le numéro entier des nouveaux appels est chiffré dans `app.call_full_numbers` et effacé immédiatement à l'arrêt du partage ; l'historique antérieur garde ses 4 derniers chiffres. Les SMS ne sont jamais collectés ; jamais de contenu ni de carnet d'adresses. |
+| `app.call_full_numbers` | avec l'appel, **90 j au plus** ; **immédiat** à l'arrêt/refus | Numéros entiers chiffrés côté serveur (Lot B2), aucune lecture directe par un client ; cascade avec `comm_events`. |
+| `call_contacts` | tant que le profil ou le nom existe | Noms choisis par le parent pour les correspondants (Lot 39), jamais lus dans le carnet de l'enfant. |
 | `call_consent_requests` (traitées / annulées) | **365 j** | LOT 38 (docs/26). Demandes d'accord du parent pour le détail des appels. Une demande **en attente** n'est jamais purgée. |
 | `call_sharing` | **365 j** après le retrait du téléphone | LOT 38 (docs/26). Choix de l'enfant pour le détail de ses appels, par téléphone appairé. |
 | `geofence_events` | **90 j** | Transitions de zones. |
@@ -31,7 +33,8 @@ révoqué à `public`/`anon`. Source : [`../supabase/migrations/0021_l8_retentio
 | `usage_daily` | **180 j** | Agrégats journaliers de temps d'écran (tendances). |
 | `time_grants` | **180 j** | Bonus de temps accordés. |
 | `commands` | **30 j** | Commandes transitoires (souvent déjà expirées). |
-| `messages` | **365 j** | Messagerie interne parent↔enfant. |
+| `messages` | **90 j** depuis le Lot B6 | Messagerie interne parent↔enfant. |
+| `message_attachments` | **30 j** ; purge anticipée possible sous pression du stockage | Métadonnées et fichiers privés de la messagerie interne (Lot B3). Liens signés courts ; nettoyage sous RLS à l'ouverture de la messagerie et effacement des semaines anciennes par la maintenance. |
 | `sos_events` | **365 j** | Épisodes de sécurité — conservés un an. |
 | `privacy_pauses` | **90 j après clôture** | Métadonnées de durée (K8). |
 | `app.device_endings` (LOT 13d) | **30 j** après la fin de l'appareil | Trace minimale « cet appareil a été retiré / effacé » : identifiant de l'appareil, identifiant de son compte anonyme, raison (`parent_removed`, `erased`, ou `majority` — LOT 15, fin de supervision à 18 ans), date. Aucune autre donnée de l'enfant (la raison `majority` indique seulement qu'il a atteint 18 ans). **Finalité** : permettre au téléphone, quand il se reconnecte, de savoir avec certitude qu'il doit rendre le mode Renforcé (statut de propriétaire de l'appareil) — sans elle, il resterait impossible à désinstaller sans réinitialisation. Inaccessible aux comptes (RLS sans policy). Purgée par `app.purge_orphan_device_users`. |

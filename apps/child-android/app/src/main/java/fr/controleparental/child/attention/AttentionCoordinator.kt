@@ -133,6 +133,8 @@ object AttentionCoordinator {
 
     const val ACTIVITY_RING = "ring"
     private const val CHANNEL_IMPORTANT = "parent_messages_important"
+    /** Lot B (§16.5) : notification sans bandeau (IMPORTANCE_LOW) quand notre appli ou la pause affiche SOS / 112. */
+    private const val CHANNEL_IMPORTANT_SILENT = "parent_messages_important_silent"
     private const val NOTIF_ID = NotificationIds.PARENT_MESSAGE_IMPORTANT
 
     // --- Messages ------------------------------------------------------------------
@@ -196,11 +198,13 @@ object AttentionCoordinator {
     fun decideSmall(context: Context, id: String, sound: Boolean?, channel: String): AttentionPolicy.Small {
         val app = context.applicationContext ?: context
         val now = SystemClock.elapsedRealtime()
+        val screen = readScreenOffMain(app)
         val small = AttentionPolicy.small(
             sound,
-            mustDefer = readScreenOffMain(app).mustDefer,
+            mustDefer = screen.mustDefer,
             canChime = RingController.session.value == null && AttentionPolicy.chimeSpaced(chimes.lastFor(id), now),
             audible = notificationAudible(app, channel),
+            emergencyUiVisible = screen.overlayWouldCoverEmergencyUi,
         )
         if (small.sound == AttentionPolicy.Sound.ON) chimes.take(id, now)
         return small
@@ -629,7 +633,18 @@ object AttentionCoordinator {
 
     private fun notifyMessage(app: Context, p: AttentionPolicy.Pending, fullScreen: Boolean): Boolean = runCatching {
         val nm = notificationManager(app)
-        run {
+        val hideHeadsUp = !fullScreen && readScreen(app).overlayWouldCoverEmergencyUi
+        val channelId = if (hideHeadsUp) CHANNEL_IMPORTANT_SILENT else CHANNEL_IMPORTANT
+        if (hideHeadsUp) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_IMPORTANT_SILENT, app.getString(R.string.attention_channel_important), NotificationManager.IMPORTANCE_LOW)
+                    .apply {
+                        description = app.getString(R.string.attention_channel_important_description)
+                        setSound(null, null)
+                        enableVibration(false)
+                    },
+            )
+        } else {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_IMPORTANT, app.getString(R.string.attention_channel_important), NotificationManager.IMPORTANCE_HIGH)
                     .apply {
@@ -643,17 +658,17 @@ object AttentionCoordinator {
             app, p.id.hashCode(), AttentionActivity.messageIntent(app, p.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val publicVersion = NotificationCompat.Builder(app, CHANNEL_IMPORTANT)
+        val publicVersion = NotificationCompat.Builder(app, channelId)
             .setContentTitle(app.getString(R.string.attention_notification_title))
             .setContentText(app.getString(R.string.attention_notification_public))
             .setSmallIcon(R.drawable.ic_notification)
             .build()
-        val b = NotificationCompat.Builder(app, CHANNEL_IMPORTANT)
+        val b = NotificationCompat.Builder(app, channelId)
             .setContentTitle(app.getString(R.string.attention_notification_title))
             .setContentText(p.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(p.text))
             .setSmallIcon(R.drawable.ic_notification)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (hideHeadsUp) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)

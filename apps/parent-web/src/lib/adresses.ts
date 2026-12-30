@@ -5,6 +5,7 @@
 // web, l'adresse internet du parent et l'adresse du site (en-tête Origin, imposé par le navigateur) :
 // ni l'enfant, ni la famille, ni sa position. Rien n'est gardé ici : ni cache, ni brouillon du champ.
 const URL_RECHERCHE = "https://data.geopf.fr/geocodage/search";
+const URL_INVERSE = "https://data.geopf.fr/geocodage/reverse";
 /** Le service refuse moins de 3 caractères ; il en faut un peu plus pour une vraie proposition. */
 export const ADRESSE_MIN = 4;
 export const ADRESSES_MAX = 5;
@@ -52,5 +53,40 @@ export async function chercherAdresses(texte: string, signal: AbortSignal, delai
   } finally {
     clearTimeout(minuteur);
     signal.removeEventListener("abort", arreter);
+  }
+}
+
+/**
+ * Lot B4 — Géocodage inverse À LA DEMANDE explicite du parent (« Afficher l'adresse exacte »).
+ * Appelle le service public de l'IGN (Géoplateforme, Base Adresse Nationale) avec les seules
+ * coordonnées choisies (sans compte, sans cookie, sans Referer, sans cache).
+ * Renvoie l'adresse lisible, "" si aucune adresse n'est connue à cet endroit, ou null en cas de panne.
+ */
+export async function adressePourPosition(
+  lat: number, lng: number, signal?: AbortSignal, delaiMs = DELAI_MS,
+): Promise<string | null> {
+  if (!(Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return "";
+  const fin = new AbortController();
+  const arreter = () => fin.abort();
+  signal?.addEventListener("abort", arreter);
+  const minuteur = setTimeout(arreter, delaiMs);
+  try {
+    const params = new URLSearchParams({
+      lon: lng.toFixed(6),
+      lat: lat.toFixed(6),
+      limit: "1",
+    });
+    const r = await fetch(`${URL_INVERSE}?${params}`, {
+      signal: fin.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+    });
+    if (r.status === 400 || r.status === 404) return "";
+    if (!r.ok) return null;
+    const found = lireAdresses(await r.json());
+    return found[0]?.label ?? "";
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(minuteur);
+    signal?.removeEventListener("abort", arreter);
   }
 }

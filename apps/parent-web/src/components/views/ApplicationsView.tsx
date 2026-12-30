@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Blocks, Search } from "lucide-react";
+import { supabase } from "../../lib/supabase";
 import { byApp, dailyTotals, totalInRange, type ObservationData } from "../../lib/observation";
 import { uniqueActiveApps } from "../../lib/newApps";
 import { holdPage } from "../../lib/pageActions";
@@ -20,9 +21,22 @@ import type { AppInventory } from "../../lib/types";
 type Period = 7 | 30;
 const PERIODS: Period[] = [7, 30];
 
-export function ApplicationsView({ obs }: { obs: ObservationData }) {
+export function ApplicationsView({ obs, childId = null }: { obs: ObservationData; childId?: string | null }) {
   const { t } = useI18n();
   const { inventory, devices, usage, anchorDay } = obs;
+  const [socialAlertMinutes, setSocialAlertMinutes] = useState<number | null>(60);
+  useEffect(() => {
+    let active = true;
+    if (!childId) { setSocialAlertMinutes(60); return; }
+    void (async () => {
+      const { data, error } = await supabase.from("access_policies")
+        .select("social_video_alert_minutes").eq("child_id", childId).maybeSingle();
+      if (!active || error) return;
+      const v = (data as { social_video_alert_minutes?: number | null } | null)?.social_video_alert_minutes;
+      setSocialAlertMinutes(v === undefined ? 60 : v);
+    })();
+    return () => { active = false; };
+  }, [childId]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const detailRef = useRef<HTMLDivElement | null>(null);
@@ -127,7 +141,8 @@ export function ApplicationsView({ obs }: { obs: ObservationData }) {
         </div>
       </div>
 
-      <SocialVideoCard usage={usage} from={from} to={to} period={period} anchorDay={anchorDay} />
+      <SocialVideoCard usage={usage} from={from} to={to} period={period} anchorDay={anchorDay}
+        alertMinutes={socialAlertMinutes} />
     </div>
   );
 }
@@ -151,8 +166,9 @@ function fmtSocialDuration(ms: number, t: ReturnType<typeof useI18n>["t"], zero 
  *  - jours vides non listés dans les détails ; « moins d'une minute » sous 60 s ;
  *  - encadré « Jamais ce qui a été regardé » et guides officiels conservés.
  */
-function SocialVideoCard({ usage, from, to, period, anchorDay }: {
+function SocialVideoCard({ usage, from, to, period, anchorDay, alertMinutes }: {
   usage: ObservationData["usage"]; from: string; to: string; period: Period; anchorDay: string;
+  alertMinutes: number | null;
 }) {
   const { t, fmt } = useI18n();
   const days = useMemo(() => socialVideoDays(usage, from, to), [usage, from, to]);
@@ -164,7 +180,9 @@ function SocialVideoCard({ usage, from, to, period, anchorDay }: {
     const d = byDay.get(day);
     return { day, socialMs: d?.socialMs ?? 0, videoMs: d?.videoMs ?? 0, ms: d?.ms ?? 0, hasData: !!d };
   }), [anchorDay, byDay]);
-  const chartMax = Math.max(1, ...chartDays.map((d) => d.ms));
+  const alertMs = alertMinutes != null && alertMinutes > 0 ? alertMinutes * 60_000 : 0;
+  const chartMax = Math.max(1, alertMs, ...chartDays.map((d) => d.ms));
+  const alertPct = alertMs > 0 ? Math.min(100, Math.round((alertMs / chartMax) * 100)) : 0;
 
   const [picked, setPicked] = useState<string | null>(null);
   const activeDay = (picked && byDay.get(picked)) ? byDay.get(picked)! : (days[0] ?? null);
@@ -205,6 +223,12 @@ function SocialVideoCard({ usage, from, to, period, anchorDay }: {
             <div className="legend" style={{ marginTop: 0 }}>
               <span className="it"><span className="sw" style={{ background: categoryColor("social") }} />{categoryLabel("social")}</span>
               <span className="it"><span className="sw" style={{ background: categoryColor("video") }} />{categoryLabel("video")}</span>
+              {alertMinutes != null && alertMinutes > 0 && (
+                <span className="it" data-testid="social-video-threshold">
+                  <span className="sv-sw-line" aria-hidden="true" />
+                  {t("views.applications.socialVideo.alertLine", { minutes: alertMinutes })}
+                </span>
+              )}
             </div>
             <div className="sv-bars" role="group" aria-label={t("views.applications.socialVideo.chartAria")}>
               {chartDays.map((c, i) => {
@@ -226,6 +250,7 @@ function SocialVideoCard({ usage, from, to, period, anchorDay }: {
                     onClick={() => c.hasData && setPicked(c.day)}>
                     <span className="sv-bar-val" aria-hidden="true">{c.ms > 0 ? fmtDurationShort(c.ms) : ""}</span>
                     <span className="sv-bar-track" aria-hidden="true">
+                      {alertPct > 0 && <span className="sv-threshold-line" style={{ bottom: `${alertPct}%` }} />}
                       {totalPct > 0 && (
                         <span className="sv-bar-stack" style={{ height: `${totalPct}%` }}>
                           {videoPct > 0 && <span className="sv-seg" style={{ height: `${videoPct}%`, background: categoryColor("video") }} />}

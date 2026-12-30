@@ -309,7 +309,7 @@
     <string name="report_cadence_every_minute">Tes parents reçoivent un relevé environ chaque minute.</string>
     <string name="report_cadence_every_hour">Tes parents reçoivent un relevé environ toutes les heures.</string>
     <string name="report_cadence_contents">Ce relevé contient ton temps d\'écran, la liste de tes applications et l\'état de l\'appareil.</string>
-    <string name="report_cadence_contents_calls">Ce relevé contient ton temps d\'écran, la liste de tes applications, l\'état de l\'appareil et, parce que tu l\'as accepté, le détail de tes appels (type, date, heure, durée et les 4 derniers chiffres du numéro, jamais ce qui a été dit).</string>
+    <string name="report_cadence_contents_calls">Ce relevé contient ton temps d\'écran, la liste de tes applications, l\'état de l\'appareil et, parce que tu l\'as accepté, le détail de tes appels (type, date, heure, durée et numéro, jamais ce qui a été dit).</string>
     <string name="report_cadence_exceptions">Un relevé part aussi tout de suite quand tes parents appuient sur « Actualiser », quand une autorisation de cette application change, quand le téléphone redémarre ou retrouve Internet, à la fin de l\'association de l\'appareil, et quand tu rouvres l\'application (si le dernier envoi date de plus de 2 minutes). Ton SOS, lui, part toujours immédiatement.</string>
     <string name="report_cadence_sleep">Quand le téléphone est en veille, Android peut espacer ces envois.</string>
     <!-- Chaque ligne : une phrase courte d'abord, les détails ensuite (lisible dès 6 ans). -->
@@ -335,8 +335,8 @@
     <string name="shared_zones_location_off">Les zones (maison, école…). Quand tu arrives dans une zone créée par tes parents (ou quand tu la quittes, si tes parents l\'ont choisi), ils voient le nom de la zone, la date et l\'heure : ils savent alors que tu es à cet endroit. Cela marche même si le partage de ta position est désactivé.</string>
     <string name="shared_zones_inactive">Les zones (maison, école…). Tes parents ont créé des zones, mais elles sont inactives sur cet appareil pour l\'instant : aucune arrivée ni aucun départ n\'est envoyé.</string>
     <string name="shared_zones_disabled">Les alertes de zones sont désactivées. Tes parents ne voient pas quand tu entres dans une zone ou que tu en sors.</string>
-    <string name="shared_call_log">Tes appels depuis ton accord, sans ce qui a été dit. Pour chaque appel, tes parents voient s\'il est reçu, passé, manqué, refusé ou bloqué, la date, l\'heure, la durée et les 4 derniers chiffres du numéro. Jamais le numéro entier ni le nom ; mais ils peuvent reconnaître quelqu\'un, par exemple s\'ils ont déjà son numéro. Aucun chiffre si la personne cache son numéro (« Numéro masqué »), ni pour un numéro de moins de 8 chiffres, un numéro en 08 ou un appel par Internet (« Numéro court ou spécial »). Tes appels aux secours et aux numéros d\'aide ne sont jamais montrés. Tu peux arrêter quand tu veux, dans « Réglages ».</string>
-    <string name="shared_call_log_pending">Tes appels, seulement si tu l\'acceptes, dans « Réglages ». Pour l\'instant, aucun n\'est envoyé. Si tu acceptes : le type d\'appel (reçu, passé, manqué…), la date, l\'heure, la durée et les 4 derniers chiffres du numéro. Jamais ce qui a été dit, ni le numéro entier, ni le nom. Si tu en avais déjà partagé, ils restent visibles 90 jours au plus.</string>
+    <string name="shared_call_log">Tes appels depuis ton accord, sans ce qui a été dit. Pour chaque appel, tes parents voient s\'il est reçu, passé, manqué, refusé ou bloqué, la date, l\'heure, la durée et le numéro entier (chiffré sur le serveur). Jamais ce qui a été dit ni le nom de tes contacts. Aucun numéro si la personne le cache (« Numéro masqué »). Les appels antérieurs à ton nouvel accord gardent leurs 4 derniers chiffres, ou la mention « Numéro court ou spécial ». Tes appels aux secours et aux numéros d\'aide ne sont jamais montrés. Tu peux arrêter quand tu veux, dans « Appareil » : tous les numéros complets enregistrés sont alors effacés immédiatement.</string>
+    <string name="shared_call_log_pending">Tes appels, seulement si tu l\'acceptes, dans « Appareil ». Pour l\'instant, aucun n\'est envoyé. Si tu acceptes : le type d\'appel (reçu, passé, manqué…), la date, l\'heure, la durée et le numéro entier (chiffré sur le serveur). Jamais ce qui a été dit ni tes contacts. Si tu refuses ou arrêtes, tes parents ne voient plus aucun appel et les numéros complets sont effacés aussitôt.</string>
     <string name="shared_filter">Les sites bloqués, et les passages par la recherche sécurisée (Google, Bing…) et par YouTube rendu plus sûr (site ou appli) : tes parents voient le nom du site (ex. « exemple.fr »), son type et l\'heure. Ils voient aussi si le filtrage est actif, en pause, coupé ou contourné, et depuis quand. Jamais les pages que tu consultes, ce que tu cherches, ni les vidéos que tu regardes.</string>
     <string name="shared_filter_log_allowed">En ce moment, TOUS les sites que tu visites sont notés. Seulement leur nom et l\'heure (pas le contenu), et pas seulement les sites bloqués. Tes parents ont activé ce réglage ; tu peux leur demander de le désactiver.</string>
     <string name="shared_safety_active">L\'analyse de bien-être est active. Le texte de tes notifications EST analysé SUR CET APPAREIL pour repérer un danger (harcèlement, mal-être, contact suspect…). Tes parents reçoivent seulement une ALERTE : la catégorie (ex. « harcèlement »), sa gravité, l\'application concernée, le nombre de fois et l\'heure — JAMAIS tes messages, jamais le texte. Ils voient aussi si l\'analyse est active ou coupée, et quand tu mets une pause (pas ce qu\'elle cache). Tu peux l\'arrêter ou mettre une pause.</string>
@@ -345,10 +345,10 @@
     <string name="shared_messages">Les messages de tes parents. Ils voient quand leur message s\'est affiché sur ton appareil (il est alors marqué « lu »). Quand ils envoient une action (pause, faire sonner, demander où tu es…), ils voient si l\'appareil l\'a bien reçue. Si tu es en appel quand ils font sonner ou verrouillent ton téléphone, il ne sonne pas ou il attend la fin de l\'appel, et ils voient que ton téléphone était occupé. Ils ne voient jamais avec qui tu parles ni ce que tu dis.</string>
     <string name="shared_export">Un fichier avec tout ça. Tes parents peuvent télécharger toutes ces informations dans un fichier.</string>
     <!-- LOT 16 : aligné sur la carte jumelle de la console (views.overview.transparency.see.retention, LOT 15 / 0050). -->
-    <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : en général entre 1 mois et 1 an selon le type (tes positions et les sites visités : la durée choisie par tes parents, jusqu\'à 1 an). La liste de tes applications reste tant que ton profil existe ; une application désinstallée est effacée 90 jours après, une demande de temps traitée 180 jours après, une demande sur tes données 1 an après la réponse ; le journal des actions est gardé 2 ans (tes parents peuvent tout effacer en supprimant ton profil). À tes 18 ans, plus rien n\'est recueilli et ton profil est effacé 90 jours plus tard.</string>
+    <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : 30 jours pour l\'état du téléphone, les pièces jointes et les photos d\'un SOS ; 90 jours pour les messages, tes appels et les alertes (tes positions : 90 jours par défaut, jusqu\'à 1 an selon le choix de tes parents) ; 180 jours pour le temps d\'écran et les demandes traitées ; 1 an pour un SOS ; 2 ans pour le journal des actions. Une appli désinstallée est effacée 90 jours après, une demande sur tes données 1 an après la réponse. Si l\'espace du serveur dépasse 80 %, les semaines les plus anciennes (hors 7 derniers jours et SOS) sont nettoyées automatiquement et cela t\'est signalé. À tes 18 ans, plus rien n\'est recueilli et ton profil est effacé 90 jours plus tard.</string>
     <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
-    <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, si ton arrivée dans une zone n\'est pas signalée à l\'heure prévue, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
-    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Seule exception : jusqu\'à 3 photos que tu choisis toi-même dans ta galerie, ou que tu prends avec l\'appareil photo du téléphone, pour les joindre à ton SOS. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
+    <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, si ton arrivée dans une zone n\'est pas signalée à l\'heure prévue, si ton temps de réseaux sociaux et de vidéo dépasse le seuil choisi (sans blocage), si l\'espace du serveur est presque plein ou nettoyé automatiquement, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
+    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels sur d\'autres applications, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Deux seules exceptions : jusqu\'à 3 photos que tu choisis ou prends toi-même pour ton SOS, et les pièces jointes (images, courte vidéo, vocal ou document) que tu choisis ou prends toi-même dans l\'onglet « Échanges » avec les outils du téléphone. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
@@ -435,6 +435,7 @@
     <string name="rule_vacation">Un mode vacances est programmé (du %1$s au %2$s).</string>
     <string name="rule_block_new_apps">Les nouvelles applications attendent l\'accord de tes parents.</string>
     <string name="rule_lock_settings">Certains réglages du téléphone sont verrouillés.</string>
+    <string name="rule_social_video_alert">Alerte réseaux sociaux et vidéo : tes parents sont prévenus au-delà de %1$s par jour (sans blocage ; les messageries n\'y comptent pas).</string>
     <!-- LOT 13d — tenue du service, sonnerie, administrateur de l'appareil -->
     <string name="supervision_stopped_channel">Supervision arrêtée</string>
     <string name="supervision_stopped_title">La supervision est arrêtée</string>
@@ -453,7 +454,7 @@
          peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
          dans l'écran système des applis d'administration de l'appareil. -->
     <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
-    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes et les options pour les développeurs. Les appels d\'urgence (112) restent toujours possibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur console, s\'il est allumé et connecté à Internet.</string>
+    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, le mode sans échec, la réinitialisation, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112) restent toujours possibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
     <string name="device_admin_removed_title">Autorisation retirée</string>
     <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
     <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
@@ -493,8 +494,11 @@
 
     <!-- Barre d'onglets -->
     <string name="nav_home">Accueil</string>
-    <string name="nav_rules">Mes règles</string>
-    <string name="nav_settings">Réglages</string>
+    <string name="nav_rules">Règles</string>
+    <string name="nav_settings">Appareil</string>
+    <string name="rules_screen_title">Mes règles</string>
+    <string name="settings_screen_title">Mon appareil</string>
+    <string name="settings_subtitle">Autorisations, protection et version de l\'appli.</string>
 
     <!-- SOS (gros bouton de l'accueil) -->
     <string name="sos_button_big">SOS</string>
@@ -554,6 +558,7 @@
     <string name="rules_category_game">Jeux</string>
     <string name="rules_category_video">Vidéos</string>
     <string name="rules_category_social">Réseaux sociaux</string>
+    <string name="rules_category_messaging">Messageries</string>
     <string name="rules_category_audio">Musique et audio</string>
     <string name="rules_category_image">Photos et images</string>
     <string name="rules_category_news">Actualités</string>
@@ -660,6 +665,15 @@
     </plurals>
 
     <!-- Réglages -->
+    <string name="reinforced_card_title">Contrôle renforcé</string>
+    <string name="reinforced_status_active">Actif</string>
+    <string name="reinforced_status_pending">En attente d\'activation</string>
+    <string name="reinforced_protection_uninstall">Désinstallation protégée</string>
+    <string name="reinforced_protection_settings">Réglages système verrouillés (heure, comptes, mode sans échec, réinitialisation, VPN, DNS privé, développeur)</string>
+    <string name="reinforced_protection_vpn">Filtrage web relancé automatiquement au démarrage</string>
+    <string name="reinforced_protection_suspensions">Mise en pause des applis garantie par Android</string>
+    <string name="reinforced_transparency_note">Tout reste visible : les appels d\'urgence (%1$s) fonctionnent toujours, et le mode Renforcé s\'arrête quand tes parents retirent cet appareil depuis leur application parent.</string>
+    <string name="reinforced_pending_hint">Cet appareil est relié en mode Renforcé, mais n\'est pas encore configuré comme propriétaire de l\'appareil. En attendant, il fonctionne comme le mode Standard.</string>
     <string name="settings_all_ok_title">Tout fonctionne</string>
     <plurals name="settings_all_ok_text">
         <item quantity="one">%1$d autorisation nécessaire est activée.</item>
@@ -686,6 +700,23 @@
         <item quantity="other">Masquer les %1$d réglages déjà activés</item>
     </plurals>
     <string name="settings_phone_title">Mon téléphone</string>
+    <string name="settings_wake_label">Réveil instantané</string>
+    <string name="settings_wake_active">Actif</string>
+    <string name="settings_wake_pending">En cours…</string>
+    <string name="settings_wake_unavailable">Indisponible</string>
+    <string name="settings_wake_reason_server">Le serveur n\'est pas encore prêt pour le réveil. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_gms">Services Google Play absents ou désactivés. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_distributor">Aucun service de réveil disponible. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_rejected">Adresse de réveil refusée par le serveur. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_network">Réseau indisponible pour activer le réveil. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_internal">Impossible d\'activer le réveil sur cet appareil. Le relevé normal reste actif en secours.</string>
+    <string name="legacy_app_banner_title">Ancienne application encore installée</string>
+    <string name="legacy_app_banner_body">L\'ancienne application de contrôle parental est encore présente sur ce téléphone. Deux services et deux filtres réseau ne peuvent pas fonctionner ensemble : ouvrez sa fiche puis appuyez sur « Désinstaller » avant de continuer.</string>
+    <string name="legacy_app_banner_button">Ouvrir la fiche de l\'ancienne application</string>
+    <string name="messages_attach_size_kb">%1$d Ko</string>
+    <string name="messages_attach_size_mb">%1$.1f Mo</string>
+    <string name="messages_attach_duration_sec">%1$d s</string>
+    <string name="messages_attach_meta_with_duration">%1$s · %2$s</string>
     <string name="settings_version">Version</string>
     <string name="settings_display_title">Affichage</string>
     <string name="settings_text_size">Taille du texte</string>

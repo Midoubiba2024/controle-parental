@@ -34,6 +34,7 @@ const CATEGORIES = ["social", "messaging", "game", "video", "audio", "productivi
 const DAY_LIMIT: FieldRules = { type: "number", empty: "clear", max: 1440 };
 const QUOTA: FieldRules = { type: "number", empty: "restore" };
 const GRACE_MINUTES: FieldRules = { type: "number", empty: "restore", max: 15 };
+const SOCIAL_VIDEO_ALERT: FieldRules = { type: "number", empty: "restore", max: 480 };
 const DATE: FieldRules = { type: "date", empty: "clear" };
 
 /** Texte d'un champ nombre → minutes, ou null s'il est vide. */
@@ -182,6 +183,12 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
 
   const [grace, setGrace] = usePendingValue(policy?.grace_enabled ?? true, w.reads, (on: boolean) =>
     w.save({ spot: "time:grace", control: "delai-de-grace" }, () => savePolicy(familyId, childId, { grace_enabled: on })));
+
+  // Lot B5 : alerte réseaux sociaux et vidéo (60 min par défaut, null = désactivée, sans blocage).
+  const savedSvMinutes = policy?.social_video_alert_minutes === undefined ? 60 : policy.social_video_alert_minutes;
+  const [svAlertOn, setSvAlertOn] = usePendingValue(savedSvMinutes !== null, w.reads, (on: boolean) =>
+    w.save({ spot: "time:socialVideo", control: "alerte-reseaux-video" }, () =>
+      savePolicy(familyId, childId, { social_video_alert_minutes: on ? (savedSvMinutes ?? 60) : null })));
 
   const inForce = matchingAgePreset(policy, r.limits, r.appRules);
 
@@ -346,6 +353,27 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, usageTodayTotal, usa
         </div>
       )}
       <SettingNotes w={w} spot="time:grace" />
+
+      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.socialVideoAlertTitle")}</h3>
+      <label className="check">
+        <input type="checkbox" checked={svAlertOn} onChange={(e) => setSvAlertOn(e.target.checked)} />
+        <span>{t("views.rules.timeLimits.socialVideoAlertToggle")}</span>
+      </label>
+      <p className="muted small">{t("views.rules.timeLimits.socialVideoAlertHint")}</p>
+      {svAlertOn && (
+        <div className="inline" style={{ marginTop: 8 }}>
+          <label className="fld">{t("views.rules.timeLimits.socialVideoAlertMinutes")}
+            <span className="unit-field">
+              <SavedField w={w} spot="time:socialVideo" name={`alerte-reseaux-video-${childId}`} rules={SOCIAL_VIDEO_ALERT}
+                saved={String(savedSvMinutes ?? 60)}
+                write={(text) => savePolicy(familyId, childId, { social_video_alert_minutes: Math.max(15, Math.min(480, Number(text))) })}
+                inputMode="numeric" style={{ width: 92 }} />
+              <span aria-hidden="true">{t("views.rules.timeLimits.minutesPerDay")}</span>
+            </span>
+          </label>
+        </div>
+      )}
+      <SettingNotes w={w} spot="time:socialVideo" />
     </PartieRegles>
   );
 }

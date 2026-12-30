@@ -180,10 +180,13 @@ export default {
         if (ctx.console) {
           const p = ctx.console.page;
           await p.reload();
-          await p.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles d’accès|Règles d'accès/ }).first().click();
-          await p.getByText(/Lu à \d/).first().waitFor({ timeout: 40_000 });
+          await p.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles & pauses|Règles d’accès|Règles d'accès/ }).first().click();
+          const hist = p.getByTestId("regles-history");
+          await hist.waitFor({ timeout: 20_000 });
+          if ((await hist.getAttribute("open")) === null) await hist.locator("> summary").click();
+          await hist.getByText(/Lu à \d/).first().waitFor({ timeout: 40_000 });
           await ctx.console.capture("message-lu", "Console : le message Important est « Lu à … »", "S23");
-          console = `console : « ${(await p.getByText(/Lu à \d/).first().innerText()).trim()} »`;
+          console = `console : « ${(await hist.getByText(/Lu à \d/).first().innerText()).trim()} »`;
         }
         return `Carte fermée ; lecture enregistrée à ${new Date(lu).toISOString().slice(11, 19)} (UTC) ; ${console}.`;
       });
@@ -388,8 +391,11 @@ export default {
           if (ctx.console) {
             const p = ctx.console.page;
             await p.reload();
-            await p.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles d’accès|Règles d'accès/ }).first().click();
-            const bouton = p.getByRole("button", { name: "Arrêter la sonnerie" });
+            await p.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles & pauses|Règles d’accès|Règles d'accès/ }).first().click();
+            const instant = p.getByTestId("regles-instant");
+            await instant.waitFor({ timeout: 20_000 });
+            if ((await instant.getAttribute("open")) === null) await instant.locator("> summary").click();
+            const bouton = instant.getByRole("button", { name: "Arrêter la sonnerie" });
             await bouton.waitFor({ timeout: 20_000 });
             await bouton.click();
             comment = "bouton « Arrêter la sonnerie » de la console";

@@ -61,6 +61,29 @@ Garde-fous exigés (à vérifier par des tests) :
   3 photos au plus par SOS, jamais de lien public, **effacement automatique**
   à durée bornée (30 jours), inclus dans l'export et l'effacement RGPD.
 
+### Deuxième exception encadrée : pièces jointes dans la messagerie interne (Lot B3)
+
+Approuvée par le parent. **Règle** : dans la messagerie interne, l'enfant ou le parent peut
+joindre à un message qu'il envoie lui-même des images, une courte vidéo, un message vocal ou un
+document, qu'il choisit ou qu'il prend lui-même avec les applications du système. L'application
+ne demande jamais `CAMERA`, `RECORD_AUDIO` ni l'accès aux fichiers, ne filme ni n'enregistre
+jamais elle-même, jamais automatiquement, en arrière-plan ni à la demande de quelqu'un d'autre.
+
+Garde-fous (testés : banc SQL `55_lot_b_pieces_jointes_test.sql`, garde-fous manifeste APK) :
+- **Aucune autorisation sensible** : sélecteurs et applications du système uniquement
+  (`PickMultipleVisualMedia`, `OpenDocument`, `TakePicture`, `RECORD_SOUND_ACTION` avec repli
+  vers un fichier audio) ; le manifeste livré ne déclare ni `CAMERA`, ni `RECORD_AUDIO`, ni
+  accès large aux fichiers.
+- **Aperçu et validation avant envoi**, côté parent comme côté enfant (« Envoyer » ou « Annuler »).
+  Côté parent, pas d'enregistrement au micro du navigateur : le parent joint un fichier audio.
+- **Quotas et types fermés** : 3 images max par message (réduites et EXIF supprimés), 1 vidéo
+  ≤ 30 s et 20 Mo, 1 vocal ≤ 60 s, 1 document ≤ 10 Mo (PDF, Word, Excel, PowerPoint, texte ;
+  aucun APK, exécutable ni script), 20 pièces par jour et par personne, plafond familial 700 Mo.
+- **Stockage privé et effacement à 30 jours** : compartiment privé Supabase Storage
+  `message-attachments` à accès limité à la famille par liens signés courts ; le texte du
+  message reste conservé 90 jours ; les fichiers expirés sont effacés automatiquement sous RLS
+  (sans `service_role`).
+
 ## 2 ter. SMS du SOS par l'opérateur du parent (LOT 26, Free Mobile)
 
 Un parent abonné Free peut recevoir les SMS du SOS par l'option gratuite « Notifications par
@@ -162,13 +185,14 @@ l'enfant à la mise à jour. Trois niveaux :
 La nouvelle attestation ne bloque **que** l'activation et les envois Telegram — jamais le SOS,
 la notification, Free, CallMeBot ni le 112.
 
-## 2 quinquies. Détail des appels : l'accord de l'enfant (LOT 38)
+## 2 quinquies. Détail des appels : l'accord de l'enfant (LOT 38 + Lot B2)
 
 À la demande du parent, l'enfant peut partager le type, la date, l'heure et la durée de ses
-appels, avec les 4 derniers chiffres du numéro. Ce n'est ni un enregistrement ni une lecture du
-contenu (§2) : ni le numéro entier, ni le nom, ni ce qui se dit. Ces 4 chiffres permettent à un
-parent de reconnaître une personne dont il a déjà le numéro : l'enfant le lit avant d'accepter.
-Tout est dans [`26-APPELS-ACCORD.md`](26-APPELS-ACCORD.md).
+appels. Depuis le Lot B2, avec un **nouvel accord explicite sur les textes du 2026-12-29**, le
+numéro entier est transmis par HTTPS, chiffré côté serveur dans une table privée et lisible par
+les seuls adultes de la famille. Les appels antérieurs gardent leurs 4 derniers chiffres. Le parent
+peut donner lui-même un nom à un correspondant connu ; le carnet d'adresses de l'enfant n'est
+jamais lu et rien de ce qui est dit n'est écouté ni enregistré.
 
 **Pour les appels, un refus ou un retrait arrête tout.** C'est l'inverse de la supervision, où
 le refus de l'enfant est montré aux parents sans rien arrêter (§4). Raison : la supervision
@@ -180,24 +204,28 @@ demandé, et dire oui n'a de sens que si l'on peut dire non.
   7 jours ; l'enfant coupe d'un geste, sans explication à donner ;
 - les appels aux secours et aux numéros d'aide aux enfants ne sont ni envoyés, ni comptés, ni
   montrés, et les deux côtés le lisent avant de choisir ;
-- rien d'antérieur à l'accord n'est envoyé ; rien sans notification de supervision visible.
+- rien d'antérieur à l'accord n'est envoyé ; rien sans notification de supervision visible ;
+- à l'arrêt ou au refus, tous les numéros complets enregistrés sont effacés immédiatement et la
+  liste des appels n'est plus visible ; l'historique texte et les 4 chiffres antérieurs restent
+  soumis aux durées de conservation et à l'effacement manuel.
 
 **Âge** (*règle à faire valider par le parent*) : avant 15 ans, l'accord de l'enfant **et**
 l'attestation d'un parent sur les textes qui décrivent les appels ; à partir de 15 ans, le
 consentement du jeune, qui remplace un accord donné plus tôt.
 
-### Textes légaux : version 2026-12-26, quatre niveaux
+### Textes légaux : version 2026-12-29, cinq niveaux
 
 La politique de confidentialité et les **deux notices enfant** décrivent ce partage. Versions
-montées au **2026-12-26** (`LEGAL_VERSION`, `CHILD_NOTICE_VERSION`, `app.legal_version()`,
-migration 0098) ; l'application enfant redemande l'avis de l'enfant à la mise à jour.
+montées au **2026-12-29** (`LEGAL_VERSION`, `CHILD_NOTICE_VERSION`, `app.legal_version()`,
+migration 0117) ; l'application enfant redemande l'avis de l'enfant à la mise à jour.
 
 | Attestation | Ce qu'elle garde |
 |---|---|
 | 2026-12-09 (base) | tout l'existant : appairage, SOS, notification, SMS Free / payant, WhatsApp officiel, 112 |
 | 2026-12-11 | + CallMeBot (`app.legal_callmebot_version()`, **inchangé**) |
 | 2026-12-12 | + Telegram (`app.legal_telegram_version()`, **inchangé**) |
-| 2026-12-26 | + détail des appels (`app.legal_calls_version()`, `app.calls_terms_ok`) |
+| 2026-12-26 | ancien détail des appels à 4 chiffres, remplacé pour tout nouvel accord par la version suivante |
+| 2026-12-29 | + numéro entier chiffré avec nouvel accord (`app.legal_full_calls_version()`, `app.calls_terms_ok`) |
 
 **27/12/2026, sans montée de version** (décision du parent) : pour placer une zone de sécurité,
 le parent peut taper une adresse au lieu de viser la carte. Les adresses proposées viennent du

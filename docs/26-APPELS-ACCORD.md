@@ -1,4 +1,17 @@
-# LOT 38 — Appels : l'accord de l'enfant pour le détail de ses appels
+# LOT 38 + Lot B2 — Appels : l'accord de l'enfant pour le détail de ses appels
+
+> **Mise à jour du 29/12/2026 (Lot B2 / Lot 39).** Les sections ci-dessous décrivent la
+> version initiale du LOT 38, avec seulement 4 chiffres. La règle en vigueur est désormais :
+> tout **nouvel** accord sur les textes du 2026-12-29 permet de conserver le **numéro entier,
+> chiffré côté serveur** dans `app.call_full_numbers`, accessible uniquement par
+> `public.calls_list_with_numbers` aux adultes de la famille. Les appels antérieurs gardent leurs
+> 4 derniers chiffres. Le parent peut nommer lui-même les correspondants (`call_contacts`), sans
+> lecture du carnet d'adresses. À tout refus, retrait ou arrêt, les numéros complets sont effacés
+> immédiatement et la liste des appels devient vide. Les autres garde-fous (urgence et aide
+> invisibles, aucun contenu, aucun appel antérieur à l'accord, notification visible, choix de
+> l'enfant) restent inchangés. Le Lot 39 est livré : noms, totaux, tendances et appels de nuit.
+> La version initiale des textes 2026-12-26 n'est plus acceptée pour un nouvel accord : la version
+> minimale est 2026-12-29 (`app.legal_calls_version` et `app.legal_full_calls_version`).
 
 > Demandes du parent : « dans la page Appels, rajoute un bouton sur lequel, quand le parent
 > appuie dessus, il envoie une demande d'acceptation à son enfant pour lui permettre de

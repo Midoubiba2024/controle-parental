@@ -82,6 +82,7 @@ import fr.controleparental.child.safety.SafetyPauses
 import fr.controleparental.child.service.AdminReceiver
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
+import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.ui.model.ChatUi
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.ui.model.AgeProfile
@@ -235,6 +236,9 @@ fun MyDataScreen(
     // --- LOT 3 — Localisation & SOS ------------------------------------------
     val scope = rememberCoroutineScope()
     val store = remember { SupervisionStore(context) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { runCatching { DeviceWakeClient.register(context) } }
+    }
     val locationRepo = remember { LocationRepository(store) }
     val locationClient = remember { LocationClient(context) }
 
@@ -853,6 +857,8 @@ fun MyDataScreen(
             } ?: BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
             buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
+            reinforcedStatus = enforcer.status(rules?.policy?.lockSystemSettings == true),
+            wakeStatus = DeviceWakeClient.status(context),
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile), calls),
     )
@@ -1005,6 +1011,39 @@ fun MyDataScreen(
                 chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
                 else chat.copy(sending = false, sendFailed = true)
                 if (ok) readMessages()
+            }
+        }
+
+        override fun sendMessageWithAttachments(
+            text: String,
+            files: List<fr.controleparental.child.data.MessageAttachments.PendingFile>,
+        ) {
+            if (chat.sending) return
+            // Point B10 : même texte + mêmes pièces après un échec d'envoi -> même identifiant
+            // de message (upsert idempotent : jamais de texte en double à la reprise).
+            val retryKey = text + "|" + files.joinToString(",") { it.id }
+            val id = unsent?.takeIf { it.second == retryKey }?.first ?: UUID.randomUUID().toString()
+            unsent = id to retryKey
+            chat = chat.copy(sending = true, sendFailed = false)
+            scope.launch {
+                val ok = runCatching { messageClient.sendMessageWithAttachments(context, id, text, files) }.getOrDefault(false)
+                if (ok) unsent = null
+                chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
+                else chat.copy(sending = false, sendFailed = true)
+                if (ok) {
+                    runCatching { messageClient.purgeExpiredAttachments() }
+                    readMessages()
+                }
+            }
+        }
+
+        override fun openAttachment(attachment: fr.controleparental.child.data.MessageAttachments.AttachmentUi) {
+            if (attachment.expired) return
+            scope.launch {
+                val url = runCatching { messageClient.signAttachmentUrl(attachment.storagePath) }.getOrNull() ?: return@launch
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
         }
 

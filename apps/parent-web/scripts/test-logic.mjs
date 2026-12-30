@@ -359,6 +359,19 @@ test("LOT 21 — version des notices enfant : jamais antérieure à celle des te
   assert.ok(childNoticeVersion() >= legalVersion(), `CHILD_NOTICE_VERSION ${childNoticeVersion()} < LEGAL_VERSION ${legalVersion()}`);
 });
 
+test("Lot B0 — parité exacte des versions de textes entre serveur, application parent et application enfant", () => {
+  const xml = readFileSync(ANDROID_NOTICES, "utf8");
+  const androidVersion = xml.match(/name="notice_version"[^>]*>([^<]+)</)?.[1];
+  const latestLegal = migrations.filter((m) => /function app\.legal_version\(\)/.test(m.sql)).at(-1)
+    ?.sql.match(/function app\.legal_version\(\)[\s\S]*?'(\d{4}-\d{2}-\d{2})'/)?.[1];
+  const latestCalls = migrations.filter((m) => /function app\.legal_calls_version\(\)/.test(m.sql)).at(-1)
+    ?.sql.match(/function app\.legal_calls_version\(\)[\s\S]*?'(\d{4}-\d{2}-\d{2})'/)?.[1];
+  assert.equal(legalVersion(), latestLegal, "LEGAL_VERSION ≠ app.legal_version()");
+  assert.equal(childNoticeVersion(), legalVersion(), "CHILD_NOTICE_VERSION ≠ LEGAL_VERSION");
+  assert.equal(androidVersion, childNoticeVersion(), "notices_enfant.xml notice_version ≠ CHILD_NOTICE_VERSION");
+  assert.equal(latestCalls, latestLegal, "app.legal_calls_version() ≠ app.legal_version()");
+});
+
 test("LOT 21 — bandeau « heure changée » : un décalage depuis l'appairage, jamais « l'heure réelle »", () => {
   // Relecture (constats 6 et 15) : la valeur est un décalage NET depuis l'heure affichée à
   // l'appairage ; remettre l'heure automatique ne la fait pas forcément disparaître.
@@ -460,4 +473,45 @@ test("LOT 24 — compte rendu récent, appareils retirés, seuils", () => {
   // Aucun autre appareil muet : pas d'avertissement.
   const seul = DL.deviceRows([{ ...d, last_seen_at: "2026-12-10T21:40:00Z" }], new Map(), now, () => "X");
   assert.equal(DL.revokeWarning(seul[0], seul, now), null);
+});
+
+// --- Lot B3 (Point B) — découpage par lots pour la purge avant suppression enfant/famille ---
+const ATT = await load("src/lib/attachmentPurge.ts");
+test("Lot B3 (Point B) — découpage par lots pour la purge avant suppression enfant/famille", () => {
+  const paths = Array.from({ length: 120 }, (_, i) => `f/c/${i}.jpg`);
+  const chunks = ATT.chunkStoragePaths(paths, 50);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks[0].length, 50);
+  assert.equal(chunks[1].length, 50);
+  assert.equal(chunks[2].length, 20);
+  assert.deepEqual(ATT.chunkStoragePaths([], 50), []);
+});
+
+test("Lot B3 (Point D) — memo.m4a sans type MIME + variantes audio envoyés avec le bon Content-Type", async () => {
+  assert.equal(ATT.normalizeAttachmentMime("audio/x-wav"), "audio/wav");
+  assert.equal(ATT.normalizeAttachmentMime("audio/m4a"), "audio/mp4");
+  assert.equal(ATT.normalizeAttachmentMime("audio/mp4a-latm"), "audio/mp4");
+  assert.equal(ATT.normalizeAttachmentMime("application/ogg"), "audio/ogg");
+  assert.equal(ATT.normalizeAttachmentMime("  AUDIO/MP4  "), "audio/mp4");
+
+  // Un File sans type (ex. .m4a sur PC) part en application/octet-stream dans FormData si on ne reconstruit pas le File.
+  const raw = new File([new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70])], "memo.m4a", { type: "" });
+  assert.equal(raw.type, "");
+  const upload = ATT.buildAttachmentUploadFile(raw, "memo.m4a", "audio/mp4");
+  assert.equal(upload.type, "audio/mp4");
+  assert.equal(upload.name, "memo.m4a");
+  assert.equal(upload.size, raw.size);
+
+  // Vérification de la requête multipart réellement émise (comme storage-js@2.117.2) :
+  const fd = new FormData();
+  fd.append("", upload);
+  const bodyText = await new Response(fd).text();
+  assert.ok(/content-type:\s*audio\/mp4/i.test(bodyText), `Type multipart inattendu : ${bodyText}`);
+  assert.ok(!/application\/octet-stream/i.test(bodyText), "Ne doit pas retomber sur application/octet-stream");
+});
+
+test("Lot B (Point B7) — AlertsView prévoit une icône de repli pour tout type d'alerte inconnu", () => {
+  const src = readFileSync(join(root, "src/components/views/AlertsView.tsx"), "utf8");
+  assert.ok(/ICONS[^\n]*\?\?\s*BellRing/.test(src), "AlertsView doit prévoir une icône de repli (?? BellRing)");
+  assert.ok(/isAlertType\(a\.type\)/.test(src), "AlertsView doit protéger l'étiquette contre un type d'alerte inconnu");
 });

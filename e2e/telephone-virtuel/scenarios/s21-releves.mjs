@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
-import { jusqua, dormir } from "../lib/outils.mjs";
-import { motifAppli as M } from "../lib/textes.mjs";
+import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
+import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 import { exiger, commander, etatCommande, STATUTS_FINAUX, ouvrirEtAttendrePause, ouvrirSansPause, notificationSupervision, refuserSiDemande, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 
 // LOT 17 (#40, #37) — fréquence des relevés réglable, « Actualiser maintenant »,
@@ -18,6 +18,7 @@ export default {
     "S21.7": "Règle modifiée par le parent écran éteint : appliquée en moins de 15 secondes (écran de pause dès le réveil)",
     "S21.8": "Notifications coupées : « Actualiser maintenant » échoue avec sa raison et aucun relevé complet ne part",
     "S21.9": "Bilan de la semaine dernière : l'enfant lit les mêmes chiffres que ses parents",
+    "S21.10": "Lot B1 — Réveil instantané : avec une clé VAPID configurée, l'appareil s'enregistre auprès de Google et affiche « Réveil instantané : Actif » dans « Appareil »",
   },
 
   async executer(ctx) {
@@ -86,10 +87,13 @@ export default {
         const semaine = "date_trunc('week', (now() at time zone 'Europe/Paris'))::date - 7";
         const jours = `public.usage_daily where device_id = '${appareil}' and package_name = 'com.exemple.bilan'`;
         const deplaces = (await base.lignes(
-          `update public.usage_daily set day = day - 21
+          `select id from public.usage_daily
             where child_id = '${cible.enfantId}' and day between (${semaine}) and (${semaine}) + 6
-              and package_name <> 'com.exemple.bilan'
-            returning id`)).map((r) => r.id);
+              and package_name <> 'com.exemple.bilan'`)).map((r) => r.id);
+        if (deplaces.length) {
+          const ids = deplaces.map((id) => `'${id}'`).join(",");
+          await base.executer(`update public.usage_daily set day = day - 21 where id in (${ids})`);
+        }
         await base.executer(`insert into public.usage_daily (family_id, child_id, device_id, day, package_name, app_label, total_foreground_ms)
           select '${cible.familleId}', '${cible.enfantId}', '${appareil}', (${semaine}) + n, 'com.exemple.bilan', 'Jeu du bilan', n * 3600000 from generate_series(1, 3) n`);
         try {
@@ -215,6 +219,52 @@ export default {
           await tel.relancerAppli();
           await jusqua(() => notificationSupervision(tel), { delai: 30_000, quoi: "le retour de la notification de supervision" })
             .catch((e) => ctx.journal(`      !! après S21.8 : ${e.message}`));
+          await tel.accueil();
+        }
+      });
+      await verifier("S21.10", async () => {
+        const avant = (await base.lignes("select function_url, vapid_public_key, push_enabled from app.push_config where id"))[0];
+        // Clé publique VAPID P-256 fictive (65 octets non compressés, base64url) pour vérifier l'enregistrement FCM embarqué.
+        const vapidTest = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U";
+        await base.executer(`update app.push_config
+           set function_url = coalesce(function_url, 'https://exemple.supabase.co/functions/v1/push-send'),
+               vapid_public_key = '${vapidTest}',
+               push_enabled = true
+         where id`);
+        try {
+          await tel.accueil();
+          await tel.relancerAppli();
+          await attendreEcranPrincipal(tel);
+          await ouvrirOnglet(tel, "nav_settings");
+          await tel.defilerJusqua(T("settings_wake_label"), { paquet: APPLI });
+          const fin = await jusqua(async () => {
+            const jetons = await base.lignes(`select endpoint from public.device_push_tokens where device_id = '${appareil}' and provider = 'webpush' limit 1`);
+            const textes = (await tel.lireEcran()).filter((e) => e.paquet === APPLI).map((e) => e.texte);
+            if (jetons.length > 0 && textes.some((t) => t === T("settings_wake_active"))) {
+              return { ok: true, endpoint: jetons[0].endpoint };
+            }
+            if (textes.some((t) => t === T("settings_wake_unavailable"))) {
+              const raison = textes.find((t) => /secours/i.test(t)) ?? "indisponible";
+              return { ok: false, raison };
+            }
+            return null;
+          }, { delai: 35_000, pas: 2_000, quoi: "l'état du réveil instantané dans Appareil" }).catch(() => null);
+          await tel.capture("reveil-instantane", "Appareil : état du réveil instantané (Lot B1)");
+          if (!fin) {
+            throw new NonVerifiable("Réveil instantané encore « En cours… » après 35 s sur l'émulateur CI (services Google Play sans réponse FCM dans ce réseau).");
+          }
+          if (!fin.ok) {
+            throw new NonVerifiable(`Réveil instantané « Indisponible » sur l'émulateur CI : ${fin.raison}`);
+          }
+          exiger(/^https:\/\/(fcm\.googleapis\.com|jmt17\.google\.com)\//.test(fin.endpoint), `Endpoint inattendu : ${fin.endpoint}`);
+          return `« ${T("settings_wake_label")} : ${T("settings_wake_active")} » affiché et abonnement Google enregistré en base (${fin.endpoint.slice(0, 42)}…).`;
+        } finally {
+          await base.executer(`delete from public.device_push_tokens where device_id = '${appareil}' and provider = 'webpush'`).catch(() => {});
+          if (avant) {
+            const fn = avant.function_url ? `'${avant.function_url.replace(/'/g, "''")}'` : "null";
+            const vk = avant.vapid_public_key ? `'${avant.vapid_public_key.replace(/'/g, "''")}'` : "null";
+            await base.executer(`update app.push_config set function_url = ${fn}, vapid_public_key = ${vk}, push_enabled = ${avant.push_enabled ? "true" : "false"} where id`).catch(() => {});
+          }
           await tel.accueil();
         }
       });

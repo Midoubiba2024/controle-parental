@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
-import { labelMap, t, Trans, useI18n } from "../../i18n";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { errorMessage, labelMap, t, Trans, useI18n } from "../../i18n";
 import type { ObservationData } from "../../lib/observation";
 import { describeCallers, type CallerShown } from "../../lib/callNumbers";
 import { dayKey, fmtCallDuration, fmtDatedTime, fmtDuration, localDayKey, shiftDay } from "../../lib/format";
-import { Info, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Timer } from "lucide-react";
+import { supabase } from "../../lib/supabase";
+import { Info, Moon, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, ShieldAlert, Timer, Users } from "lucide-react";
 import { Tile, EmptyState } from "../Ui";
 import { CallConsentCard } from "../calls/CallConsentCard";
 import { useCallConsent } from "../calls/useCallConsent";
-import { ic } from "../icons";
+import { ic, icSm } from "../icons";
 import type { Child, CommDirection, CommEvent } from "../../lib/types";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { Repli } from "../settings/PartieReglages";
@@ -22,13 +23,80 @@ const DIR_LABEL: Readonly<Record<CommDirection, string>> = labelMap(
   (d) => t(`views.calls.direction.${d}`),
 );
 
+/** Formate un numéro normalisé (+33639980001 → 06 39 98 00 01) pour une lecture claire. */
+function formatFullNumber(raw: string): string {
+  const s = raw.trim();
+  const fr = /^\+33([1-9]\d{8})$/.exec(s);
+  if (fr) {
+    const local = `0${fr[1]}`;
+    return local.replace(/(\d{2})(?=\d)/g, "$1 ").trim();
+  }
+  return s;
+}
+
+/** Appel de nuit : entre 22 h 00 et 6 h 59 (heure locale). */
+function isNightCall(iso: string): boolean {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const h = d.getHours();
+  return h >= 22 || h < 7;
+}
+
 export function CallsView({ obs, familyId, child }: { obs: ObservationData; familyId: string; child: Child }) {
   const { t } = useI18n();
-  const { comms } = obs;
   const [period, setPeriod] = useState<CallsPeriod>("all");
   const [selecting, setSelecting] = useState(false);
   const consent = useCallConsent(child, obs.fetchedAt);
-  const { erased, onErased, page } = useErased(obs.reload);
+
+  // Lot B2 + Lot 39 : lecture via calls_list_with_numbers (repli transparent sur obs.comms si serveur antérieur à 0114).
+  const [richComms, setRichComms] = useState<CommEvent[] | null>(null);
+  const [canName, setCanName] = useState(false);
+  const [namingHash, setNamingHash] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+
+  const loadRich = useCallback(async () => {
+    const { data, error } = await supabase.rpc("calls_list_with_numbers", { p_child_id: child.id, p_limit: 500 });
+    if (error) {
+      setRichComms(null);
+      setCanName(false);
+      return;
+    }
+    if (Array.isArray(data)) {
+      setRichComms(data as CommEvent[]);
+      setCanName(true);
+    }
+  }, [child.id]);
+
+  useEffect(() => {
+    void loadRich();
+  }, [loadRich, obs.fetchedAt, consent.summary?.badge]);
+
+  const reloadAll = useCallback(async () => {
+    await Promise.all([obs.reload(), loadRich()]);
+  }, [obs, loadRich]);
+
+  const { erased, onErased, page } = useErased(reloadAll);
+  const comms = richComms ?? obs.comms;
+
+  async function saveContactName(hash: string) {
+    setNameBusy(true);
+    setNameError(null);
+    const { error } = await supabase.rpc("call_contact_set", {
+      p_child_id: child.id,
+      p_counterparty_hash: hash,
+      p_display_name: nameDraft.trim() || null,
+    });
+    setNameBusy(false);
+    if (error) {
+      setNameError(errorMessage(error));
+      return;
+    }
+    setNamingHash(null);
+    setNameDraft("");
+    await loadRich();
+  }
 
   // Filtrage par période locale (ce jour, hier, 7 jours, ce mois, depuis 1 mois, ou tout).
   const today = dayKey(0);
@@ -51,16 +119,44 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
   const caller = useMemo(() => describeCallers(filtered), [filtered]);
   const mark = filtered.map((c) => caller(c).mark).find(Boolean);
 
-  // « non aboutis » = manqués + rejetés + bloqués (aucune durée). On les regroupe
-  // explicitement et on affiche la tuile (plutôt que de les diluer en silence).
+  // « non aboutis » = manqués + rejetés + bloqués (aucune durée). On compte aussi appels de nuit et masqués (Lot 39).
   const counts = filtered.reduce((acc, c) => {
     acc.total++;
     if (c.direction === "incoming") acc.in++;
     else if (c.direction === "outgoing") acc.out++;
     else acc.unanswered++;      // missed | rejected | blocked
     acc.duration += c.duration_ms ?? 0;
+    if (isNightCall(c.occurred_at)) acc.night++;
+    if (!c.counterparty_hash) acc.masked++;
     return acc;
-  }, { total: 0, in: 0, out: 0, unanswered: 0, duration: 0 });
+  }, { total: 0, in: 0, out: 0, unanswered: 0, duration: 0, night: 0, masked: 0 });
+
+  // Lot 39 : correspondants les plus fréquents sur la période.
+  const topCallers = useMemo(() => {
+    const map = new Map<string, {
+      hash: string; sample: CommEvent; count: number; durationMs: number; night: number;
+    }>();
+    for (const c of filtered) {
+      if (!c.counterparty_hash) continue;
+      const cur = map.get(c.counterparty_hash);
+      if (cur) {
+        cur.count++;
+        cur.durationMs += c.duration_ms ?? 0;
+        if (isNightCall(c.occurred_at)) cur.night++;
+        if (!cur.sample.full_number && c.full_number) cur.sample = c;
+        if (!cur.sample.contact_name && c.contact_name) cur.sample = c;
+      } else {
+        map.set(c.counterparty_hash, {
+          hash: c.counterparty_hash,
+          sample: c,
+          count: 1,
+          durationMs: c.duration_ms ?? 0,
+          night: isNightCall(c.occurred_at) ? 1 : 0,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count || b.durationMs - a.durationMs).slice(0, 8);
+  }, [filtered]);
 
   const sharing = consent.summary?.badge === "on";
   // Rien n'est partagé : la carte d'accord dit déjà pourquoi la liste est vide, avec le bouton pour demander.
@@ -145,9 +241,33 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
                 {filtered.map((c) => (
                   <tr key={c.id}>
                     {selecting && (
-                      <td className="col-check"><RowCheck sel={sel} id={c.id} label={`${callerText(caller(c), "spoken")} — ${fmtDatedTime(c.occurred_at)}`} /></td>
+                      <td className="col-check"><RowCheck sel={sel} id={c.id} label={`${callerText(c, caller(c), "spoken")} — ${fmtDatedTime(c.occurred_at)}`} /></td>
                     )}
-                    <td className="who"><CallerName shown={caller(c)} /></td>
+                    <td className="who">
+                      <CallerName event={c} shown={caller(c)} />
+                      {canName && c.counterparty_hash && namingHash !== c.counterparty_hash && (
+                        <button type="button" className="link" style={{ marginInlineStart: 8, fontSize: "var(--fs-caption)" }}
+                          onClick={() => {
+                            setNamingHash(c.counterparty_hash);
+                            setNameDraft(c.contact_name ?? "");
+                            setNameError(null);
+                          }}>
+                          {c.contact_name ? t("views.calls.contacts.rename") : t("views.calls.contacts.name")}
+                        </button>
+                      )}
+                      {canName && c.counterparty_hash && namingHash === c.counterparty_hash && (
+                        <form className="row" style={{ gap: 6, marginTop: 6 }} onSubmit={(e) => { e.preventDefault(); void saveContactName(c.counterparty_hash!); }}>
+                          <input type="text" value={nameDraft} maxLength={60}
+                            aria-label={t("views.calls.contacts.inputLabel")}
+                            placeholder={t("views.calls.contacts.placeholder")}
+                            onChange={(e) => setNameDraft(e.target.value)} style={{ width: 160 }} />
+                          <button type="submit" aria-busy={nameBusy}>{t("views.rules.timeLimits.save")}</button>
+                          <button type="button" className="ghost" onClick={() => { setNamingHash(null); setNameError(null); }}>
+                            {t("views.rules.instantControl.cancel")}
+                          </button>
+                        </form>
+                      )}
+                    </td>
                     <td className="t-badge" data-label={t("common.cellLabel", { label: t("views.calls.columns.direction") })}>
                       <span className={`pill ${c.direction}`}>{DIR_LABEL[c.direction]}</span></td>
                     <td className={connected(c) ? undefined : "t-none"}
@@ -161,6 +281,72 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
             </table></div>}
             {mark && <p className="muted small" style={{ margin: "12px 0 0" }}>{t("views.calls.markHint", { mark })}</p>}
           </div>
+
+          {(counts.night > 0 || counts.masked > 0) && (
+            <div className="row" style={{ gap: 10, flexWrap: "wrap" }} data-testid="calls-extra-stats">
+              {counts.night > 0 && (
+                <span className="badge sand">
+                  <Moon {...icSm} size={14} style={{ marginInlineEnd: 5 }} />
+                  {t("views.calls.stats.night", { count: counts.night })}
+                </span>
+              )}
+              {counts.masked > 0 && (
+                <span className="badge">
+                  <ShieldAlert {...icSm} size={14} style={{ marginInlineEnd: 5 }} />
+                  {t("views.calls.stats.masked", { count: counts.masked })}
+                </span>
+              )}
+            </div>
+          )}
+
+          {topCallers.length > 0 && (
+            <Repli data-testid="calls-top-callers"
+              titre={<span className="row" style={{ gap: 8 }}><Users {...ic} size={18} />{t("views.calls.topCallers.title", { count: topCallers.length })}</span>}>
+              <p className="muted small" style={{ marginTop: 0 }}>{t("views.calls.topCallers.hint")}</p>
+              <ul className="stack" style={{ listStyle: "none", padding: 0, margin: 0, gap: 8 }}>
+                {topCallers.map((tc) => (
+                  <li key={tc.hash} className="row between" style={{ gap: 8, flexWrap: "wrap", padding: "6px 0", borderBottom: "1px solid var(--c-divider)" }}>
+                    <div>
+                      <strong>
+                        <CallerName event={tc.sample} shown={caller(tc.sample)} />
+                      </strong>
+                      <div className="muted small">
+                        {t("views.calls.topCallers.meta", {
+                          count: tc.count,
+                          duration: tc.durationMs > 0 ? fmtDuration(tc.durationMs) : t("common.none"),
+                        })}
+                        {tc.night > 0 ? ` · ${t("views.calls.stats.night", { count: tc.night })}` : ""}
+                      </div>
+                    </div>
+                    {canName && (
+                      namingHash === tc.hash ? (
+                        <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); void saveContactName(tc.hash); }}>
+                          <input type="text" value={nameDraft} maxLength={60}
+                            aria-label={t("views.calls.contacts.inputLabel")}
+                            placeholder={t("views.calls.contacts.placeholder")}
+                            onChange={(e) => setNameDraft(e.target.value)} style={{ width: 170 }} />
+                          <button type="submit" aria-busy={nameBusy}>{t("views.rules.timeLimits.save")}</button>
+                          <button type="button" className="ghost" onClick={() => { setNamingHash(null); setNameError(null); }}>
+                            {t("views.rules.instantControl.cancel")}
+                          </button>
+                        </form>
+                      ) : (
+                        <button type="button" className="ghost" onClick={() => {
+                          setNamingHash(tc.hash);
+                          setNameDraft(tc.sample.contact_name ?? "");
+                          setNameError(null);
+                        }}>
+                          <Pencil {...icSm} size={14} />
+                          {tc.sample.contact_name ? t("views.calls.contacts.rename") : t("views.calls.contacts.name")}
+                        </button>
+                      )
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {nameError && <p className="msg error" role="alert" style={{ marginTop: 8 }}>{nameError}</p>}
+            </Repli>
+          )}
         </>
       )}
 
@@ -172,19 +358,41 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
   );
 }
 
-/** Jamais le numéro entier : « •• •• 00 01 » à l'écran, « Numéro finissant par 00 01 » à l'oreille. */
-function callerText({ kind, end, mark }: CallerShown, form: "seen" | "spoken"): string {
-  const label = kind === "hidden" ? t("views.calls.hiddenNumber") : kind === "special" ? t("views.calls.specialNumber")
-    : t(form === "seen" ? "views.calls.numberEnd" : "views.calls.numberEndSpoken", { end: end ?? "" });
-  return mark ? t("views.calls.marked", { label, mark }) : label;
+/** Affiche le nom donné par le parent et/ou le numéro complet (Lot B2), ou les 4 derniers chiffres pour l'historique antérieur. */
+function callerText(ev: CommEvent, { kind, end, mark }: CallerShown, form: "seen" | "spoken"): string {
+  const num = ev.full_number ? formatFullNumber(ev.full_number) : null;
+  const base = num ?? (
+    kind === "hidden" ? t("views.calls.hiddenNumber")
+      : kind === "special" ? t("views.calls.specialNumber")
+        : t(form === "seen" ? "views.calls.numberEnd" : "views.calls.numberEndSpoken", { end: end ?? "" })
+  );
+  const withMark = !num && mark ? t("views.calls.marked", { label: base, mark }) : base;
+  return ev.contact_name ? `${ev.contact_name} (${withMark})` : withMark;
 }
 
-function CallerName({ shown }: { shown: CallerShown }) {
-  if (shown.kind !== "number") return <>{callerText(shown, "seen")}</>;
+function CallerName({ event, shown }: { event: CommEvent; shown: CallerShown }) {
+  if (event.full_number) {
+    const formatted = formatFullNumber(event.full_number);
+    return (
+      <>
+        {event.contact_name && <strong>{event.contact_name} </strong>}
+        <bdi dir="ltr">{formatted}</bdi>
+      </>
+    );
+  }
+  if (shown.kind !== "number") {
+    return (
+      <>
+        {event.contact_name && <strong>{event.contact_name} </strong>}
+        {callerText({ ...event, contact_name: null }, shown, "seen")}
+      </>
+    );
+  }
   return (
     <>
-      <bdi dir="ltr" aria-hidden="true">{callerText(shown, "seen")}</bdi>
-      <span className="visually-hidden">{callerText(shown, "spoken")}</span>
+      {event.contact_name && <strong>{event.contact_name} </strong>}
+      <bdi dir="ltr" aria-hidden="true">{callerText({ ...event, contact_name: null }, shown, "seen")}</bdi>
+      <span className="visually-hidden">{callerText({ ...event, contact_name: null }, shown, "spoken")}</span>
     </>
   );
 }

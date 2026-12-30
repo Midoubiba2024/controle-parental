@@ -212,7 +212,7 @@ dans les Paramètres Android, voir le tableau).
 | **Localisation — tout le temps (arrière-plan)** | Relevés périodiques et zones même app fermée | Après la précédente : bouton → Réglages → **Toujours autoriser**. Android impose cette 2ᵉ étape séparée |
 | **Connexion VPN (filtrage)** | Filtrage des sites par **nom de domaine** (DNS), **en local** sur le téléphone : aucun trafic détourné vers un serveur, aucun déchiffrement, aucun contenu lu | Bouton → fenêtre Android « Demande de connexion » → **OK**. Une **icône clé** reste visible dans la barre d'état |
 | **VPN permanent** (recommandé) | Pour que le filtrage **redémarre tout seul** après un redémarrage du téléphone ou une mise à jour de l'app (sinon il faut rouvrir l'app) | **Paramètres → Réseau et Internet → VPN** → ⚙ à côté de *Supervision familiale* → activer **VPN permanent** (*Always-on VPN*). Ne cochez **pas** « Bloquer les connexions sans VPN » |
-| **Journaux d'appels** (facultatif, au choix de l'enfant) | Partager le type, la date, l'heure et la durée de ses appels, et les 4 derniers chiffres du numéro. Jamais le contenu, jamais le numéro entier ni le nom ; les appels aux secours et aux numéros d'aide ne sont jamais montrés | Demandée **après** l'accord de l'enfant (**Réglages** → *Partager le détail de mes appels*, ou en réponse à votre demande depuis la page *Appels*) → **Autoriser** |
+| **Journaux d'appels** (facultatif, au choix de l'enfant) | Partager le type, la date, l'heure, la durée et le numéro entier de ses appels, chiffré côté serveur et effacé dès l'arrêt du partage. Jamais le contenu ni le carnet d'adresses ; les appels aux secours et aux numéros d'aide ne sont jamais montrés | Demandée **après** l'accord de l'enfant (**Appareil** → *Partager le détail de mes appels*, ou en réponse à votre demande depuis la page *Appels*) → **Autoriser** |
 | **Accès aux notifications** (profil **ado** uniquement, optionnel) | Analyse de **bien-être / sécurité SUR L'APPAREIL** : repère des situations de danger (harcèlement, mal-être, contact suspect). Le parent ne reçoit qu'une **alerte de catégorie** — **jamais** le texte des notifications. Désactivé par défaut ; l'ado le voit et peut le couper/mettre en pause (K8). Rien pour le jeune enfant | Depuis « mes données » (section ado) → bouton → **Réglages → Accès aux notifications → Supervision familiale → activer** (voir §3 : **paramètre restreint** sur app sideloadée) |
 | **Verrouillage de l'écran à distance** (« administrateur de l'appareil », recommandé) | Verrouiller réellement l'écran quand vous appuyez sur « Verrouiller ». Sans elle, « Verrouiller » affiche seulement l'écran de pause (la console vous le dit). Ne donne accès à rien d'autre | Bouton **Activer le verrouillage** → écran Android → **Activer** (voir §3 si grisé) |
 | **Fonctionnement en arrière-plan** (batterie, recommandé) | Permet à la supervision de **redémarrer toute seule** si Android l'arrête (indispensable sur Android 12 et plus, hors mode Renforcé) | Bouton **Autoriser en arrière-plan** → **Autoriser** |
@@ -265,7 +265,7 @@ terminal dans le dossier).
 4. Installer et activer :
    ```bash
    adb install controle-parental-enfant-release-vN.apk
-   adb shell dpm set-device-owner fr.controleparental.child/.service.AdminReceiver
+   adb shell dpm set-device-owner fr.coconfamilial.enfant/fr.controleparental.child.service.AdminReceiver
    ```
    Réponse attendue : `Success: Device owner set to package …`.
    Erreurs courantes : *« there are already some accounts on the device »* → un compte
@@ -285,6 +285,20 @@ Une fois les étapes ci-dessous faites **une seule fois**, chaque nouvelle versi
 **toute seule** sur le téléphone de l'enfant **dans la demi-heure** (délai aléatoire de
 3 à 30 min avant chaque installation, pour ne rien laisser deviner des appels), sans action de
 personne. Détails : [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md).
+
+### Bascule depuis l’ancienne application (`fr.controleparental.child` → `fr.coconfamilial.enfant`)
+
+L’application enfant utilise désormais l’identifiant **`fr.coconfamilial.enfant`** (enregistré sur la console Android Developer Console en distribution limitée, avec la même clé de signature de production) et son propre canal de mise à jour (`app-enfant-v2`).
+
+1. **Autoriser chaque téléphone de la famille chez Google** (une seule fois par téléphone, 50 au maximum) : sur Android Developer Console, ouvrez l’onglet **Appareils**, générez le QR code ou le lien d’autorisation, et validez-le sur le téléphone de l’enfant.
+2. **Ne jamais laisser les deux applications installées ensemble** (deux services de supervision et deux filtres réseau entreraient en conflit — l’application affiche un bandeau d’alerte si l’ancienne est encore présente) :
+   - dans l’application parent (**Famille**), retirez d’abord l’ancien téléphone ;
+   - désinstallez l’ancienne application sur le téléphone de l’enfant ;
+   - installez le nouvel APK signé (`fr.coconfamilial.enfant`) ;
+   - refaites l’appairage (§4) et réactivez les autorisations demandées (§5).
+3. **Contrôles immédiats après installation** :
+   - vérifiez que le bouton **SOS** et le raccourci **Appel d’urgence 112** s’ouvrent bien sans blocage ;
+   - vérifiez dans l’onglet **Appareil** que **« Réveil instantané : Actif »** s’affiche, puis verrouillez le téléphone écran éteint et envoyez une pause ou un message depuis l’application parent pour confirmer la réception immédiate.
 
 ### Une seule fois
 

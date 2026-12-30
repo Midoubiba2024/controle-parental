@@ -3,6 +3,8 @@ package fr.controleparental.child.ui.model
 import fr.controleparental.child.R
 
 import androidx.annotation.StringRes
+import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.location.SosCard
 import fr.controleparental.child.ui.mydata.CallConsentUi
@@ -190,4 +192,8 @@ data class SettingsUi(
     val versionCode: Int = 0,
     /** LOT 24 — date d'édition (BuildConfig.BUILD_TIME, ISO UTC) ; null = version de développement. */
     val buildTime: String? = null,
+    /** Contrôle renforcé : état réel des protections actives (Device Owner). */
+    val reinforcedStatus: ReinforcedEnforcer.Status = ReinforcedEnforcer.Status(),
+    /** Lot B1 : état du réveil instantané (actif, en cours, ou indisponible avec raison). */
+    val wakeStatus: DeviceWakeClient.WakeStatus = DeviceWakeClient.WakeStatus.Pending,
 )

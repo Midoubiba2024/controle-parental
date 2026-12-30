@@ -163,7 +163,7 @@ jobs:
           # la limite d'inscriptions anonymes par heure et par adresse (10 en production)
           # est relevée, car l'essai appaire plusieurs appareils depuis une même machine.
           sed -i 's/^anonymous_users = .*/anonymous_users = 300/' supabase/config.toml
-          supabase start -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,postgres-meta,supavisor
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,postgres-meta,supavisor
           supabase status -o env > "$RUNNER_TEMP/supabase.env"
           # Clés PUBLIQUES par défaut du Supabase local (aucune clé du projet hébergé).
           . "$RUNNER_TEMP/supabase.env"
@@ -203,7 +203,7 @@ jobs:
           cp app/build/outputs/apk/withBgLocation/e2e/app-withBgLocation-e2e.apk "$MAJ_DOSSIER/controle-parental-enfant-v101.apk"
           bash ../../.github/scripts/publier-app-enfant.sh manifeste "$MAJ_DOSSIER/controle-parental-enfant-v101.apk" http://10.0.2.2:8099 "$GITHUB_SHA" > "$MAJ_DOSSIER/latest.json"
           cat "$MAJ_DOSSIER/latest.json"
-          ./gradlew :app:assembleWithBgLocationE2e :jeufictif:assembleJeuDebug :jeufictif:assembleVideoDebug :robot:assembleDebug :robot:assembleDebugAndroidTest \
+          ./gradlew :app:assembleWithBgLocationE2e :jeufictif:assembleJeuDebug :jeufictif:assembleVideoDebug :jeufictif:assembleAncienneDebug :robot:assembleDebug :robot:assembleDebugAndroidTest \
             -PversionCode=100 "${ESSAI_ARGS[@]}"
           find . -name '*.apk' -path '*outputs*' | sort
 
@@ -226,6 +226,7 @@ jobs:
           APK_LIVRES: ${{ github.workspace }}/${{ env.LIVRE_DEBUG }}:${{ github.workspace }}/${{ env.LIVRE_RELEASE }}
           APK_JEU: ${{ github.workspace }}/apps/child-android/essais/jeufictif/build/outputs/apk/jeu/debug/jeufictif-jeu-debug.apk
           APK_VIDEO: ${{ github.workspace }}/apps/child-android/essais/jeufictif/build/outputs/apk/video/debug/jeufictif-video-debug.apk
+          APK_ANCIENNE: ${{ github.workspace }}/apps/child-android/essais/jeufictif/build/outputs/apk/ancienne/debug/jeufictif-ancienne-debug.apk
           APK_ROBOT: ${{ github.workspace }}/apps/child-android/essais/robot/build/outputs/apk/debug/robot-debug.apk
           APK_ROBOT_TEST: ${{ github.workspace }}/apps/child-android/essais/robot/build/outputs/apk/androidTest/debug/robot-debug-androidTest.apk
           PW_CHROMIUM: /usr/bin/google-chrome

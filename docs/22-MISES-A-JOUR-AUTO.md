@@ -46,7 +46,7 @@ installée » pour l'enfant → version remontée au serveur (app_update_report)
 |---|---|
 | `releases/latest/download/…` | « latest » désigne la dernière Release **quelle qu'elle soit** : une Release de tag `v*` (LOT 8a) la remplacerait, sans `latest.json` → 404 sur tous les téléphones. |
 | `latest.json` sur GitHub Pages (avec la console) | Pages ne se publie que si la console change, et sert les fichiers avec `max-age=600` (jusqu'à 10 min de retard) ; cela couplerait aussi la publication de l'app à celle de la console. |
-| **Release `app-enfant` (retenu)** | Adresse stable et publique `https://github.com/<dépôt>/releases/download/app-enfant/latest.json` ; aucun secret ; pas de limite de débit de l'API (téléchargement de fichier, pas l'API REST) ; le téléchargement redirige vers le CDN de GitHub. Une vérification par minute et par appareil = quelques centaines d'octets. |
+| **Release `app-enfant-v2` (retenu)** | Adresse stable et publique `https://github.com/<dépôt>/releases/download/app-enfant-v2/latest.json` (identifiant `fr.coconfamilial.enfant` ; l'ancienne Release `app-enfant` reste figée à la v471 pour éviter tout refus `PACKAGE_MISMATCH`) ; aucun secret ; pas de limite de débit de l'API (téléchargement de fichier, pas l'API REST) ; le téléchargement redirige vers le CDN de GitHub. Une vérification par minute et par appareil = quelques centaines d'octets. |
 
 Le téléphone ajoute un paramètre anti-cache et `Cache-Control: no-cache` à chaque lecture.
 Le manifeste est refusé **sans être lu** s'il dépasse 16 Kio (taille annoncée, puis lecture

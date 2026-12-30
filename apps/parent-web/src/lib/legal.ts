@@ -10,16 +10,22 @@ import { t } from "../i18n";
  * 2026-12-11 (LOT 26) : SMS par l'opérateur du parent (Free) et WhatsApp gratuit par
  * CallMeBot (service non officiel, possiblement hors UE).
  * 2026-12-12 (LOT 28) : alertes SOS par Telegram (Bot API officielle, hors UE).
- * 2026-12-26 (LOT 38) : détail des appels, seulement avec l'accord de l'enfant ; le numéro
- * passe par le serveur, qui n'en garde qu'un code et les 4 derniers chiffres (docs/26-APPELS-ACCORD.md).
+ * 2026-12-26 (LOT 38) : détail des appels, seulement avec l'accord de l'enfant.
+ * 2026-12-29 (Lot B2) : numéro entier chiffré côté serveur avec un nouvel accord ;
  * 27/12/2026, SANS montée de version (décision du parent) : une ligne d'information dit que les
  * adresses proposées pour placer une zone viennent du service public des adresses. Rien n'est
  * recueilli de plus sur l'enfant ; aucune nouvelle confirmation n'est demandée.
  * 27/12/2026, SANS montée de version non plus (même précédent) : une ligne d'information dit que
  * l'invitation d'un adulte peut partir par le service d'envoi d'e-mails du compte (migration 0110).
  * Rien n'est recueilli ni transmis de plus sur l'enfant.
+ * 2026-12-29 (Lot B) : réveil silencieux du téléphone par Web Push (aucune donnée dans le réveil),
+ * numéros entiers des appels chiffrés avec nouvel accord de l'enfant (supprimés aussitôt à l'arrêt),
+ * pièces jointes dans la messagerie interne (sélecteurs système uniquement, 30 jours, 700 Mo/famille),
+ * adresse exacte à la demande (IGN Géoplateforme) et positions 90 j par défaut, alerte 60 min réseaux
+ * sociaux / vidéo (sans blocage, hors messageries), messages 90 j et nettoyage automatique par semaine
+ * au-delà de 80 % d'occupation.
  */
-export const LEGAL_VERSION = "2026-12-26";
+export const LEGAL_VERSION = "2026-12-29";
 
 /**
  * LOT 26 — Version de BASE (= app.legal_base_version()) : une attestation sur cette
@@ -53,10 +59,14 @@ export function legalVersionOk(v: string | null | undefined): boolean {
  * 2026-12-11 (LOT 26) : l'alerte peut aussi passer par l'opérateur du téléphone des
  * parents (SMS) ou par un service WhatsApp non officiel, qui ne reçoit que le prénom et l'heure.
  * 2026-12-12 (LOT 28) : l'alerte peut aussi passer par Telegram (prénom, heure, lien).
- * 2026-12-26 (LOT 38) : l'enfant décide seul de partager ou non le détail de ses appels ; le
- * numéro devient un code ; les secours et les numéros d'aide ne sont jamais montrés.
+ * 2026-12-26 (LOT 38) : l'enfant décide seul de partager ou non le détail de ses appels ;
+ * les secours et les numéros d'aide ne sont jamais montrés.
+ * 2026-12-29 (Lot B2) : numéro entier chiffré avec nouvel accord et effacé dès l'arrêt.
+ * 2026-12-29 (Lot B) : numéros entiers des appels avec nouvel accord (effacés dès l'arrêt),
+ * pièces jointes choisies par l'enfant dans la messagerie interne (30 j), alerte 60 min réseaux
+ * sociaux / vidéo sans blocage, réveil silencieux sans donnée, conservation des messages à 90 j.
  */
-export const CHILD_NOTICE_VERSION = "2026-12-26";
+export const CHILD_NOTICE_VERSION = "2026-12-29";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {

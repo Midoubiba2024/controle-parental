@@ -194,8 +194,8 @@ export default {
 
       let rapide = false;
       await verifier("S31.5", async () => {
-        await page.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles d[’']accès/ }).first().click();
-        await jusqua(async () => (await direct()).commandes > 0, { delai: 20_000, pas: 1_000, quoi: "le battement de la page « Règles d'accès »" });
+        await page.locator("nav button, nav a, aside button, aside a").filter({ hasText: /Règles & pauses|Règles d[’']accès/ }).first().click();
+        await jusqua(async () => (await direct()).commandes > 0, { delai: 20_000, pas: 1_000, quoi: "le battement de la page « Règles & pauses »" });
         // Témoin (« Reprendre », sans effet ici) : relevé au plus tard par le cycle normal de 15 s,
         // qui lit le signal juste après les commandes. Une fois exécuté, le mode rapide est en place.
         const temoin = await delaiCommande("resume");
@@ -212,12 +212,15 @@ export default {
       });
 
       await verifier("S31.6", async () => {
-        exiger(rapide, "La page « Règles d'accès » n'a pas pu mettre en place les commandes rapides (S31.5).");
+        exiger(rapide, "La page « Règles & pauses » n'a pas pu mettre en place les commandes rapides (S31.5).");
         await tel.shell("cmd notification set_dnd off", { tolere: true });
+        const instant = page.getByTestId("regles-instant");
+        await instant.waitFor({ timeout: 20_000 });
+        if ((await instant.getAttribute("open")) === null) await instant.locator("> summary").click();
         const t0 = await base.maintenant();
-        await page.getByRole("button", { name: "Faire sonner", exact: true }).click();
+        await instant.getByRole("button", { name: "Faire sonner", exact: true }).click();
         await jusqua(async () => (await tel.sonnerie()).lecteurs.length > 0, { delai: 30_000, pas: 500, quoi: "la sonnerie du téléphone" });
-        await page.getByRole("button", { name: "Arrêter la sonnerie" }).click({ timeout: 20_000 });
+        await instant.getByRole("button", { name: "Arrêter la sonnerie" }).click({ timeout: 20_000 });
         const fin = await jusqua(async () => (await base.lignes(
           `select r.ring_end_reason as raison, round(extract(epoch from r.ring_ended_at - arret.created_at)::numeric, 1) as delai
              from public.commands arret

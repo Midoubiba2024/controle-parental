@@ -6,6 +6,7 @@ import fr.controleparental.child.data.ReportTrigger
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
+import fr.controleparental.child.sync.DeviceWakeClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +54,8 @@ object PairingController {
                     // LOT 17 — fin de l'appairage : relevé tout de suite (jamais sans
                     // notification de supervision visible ; rien d'avant l'appairage).
                     SupervisionService.requestReport(app, ReportTrigger.Reason.PAIRED)
+                    // Lot B1 — enregistrement du réveil instantané dès l'appairage terminé.
+                    scope.launch(Dispatchers.IO) { runCatching { DeviceWakeClient.register(app) } }
                     State(errorSeq = previous.errorSeq)
                 }
                 is PairingClient.Result.Error -> State(errorCode = r.code, errorSeq = previous.errorSeq + 1)

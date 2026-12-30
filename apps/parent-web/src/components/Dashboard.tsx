@@ -814,7 +814,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <ViewSkeleton />
           ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} viewerId={session.user.id} onNavigate={go} />
             : view === "screen" ? <ScreenTimeView obs={obs} />
-            : view === "apps" ? <ApplicationsView obs={obs} />
+            : view === "apps" ? <ApplicationsView obs={obs} childId={currentChild?.id ?? null} />
             : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}
         </Suspense>
         </ViewErrorBoundary>

@@ -42,6 +42,7 @@ const reglages = {
   apkAppli: env("APK_APPLI", ""),
   apkJeu: env("APK_JEU", ""),
   apkVideo: env("APK_VIDEO", ""),
+  apkAncienne: env("APK_ANCIENNE", ""),
   apkRobot: env("APK_ROBOT", ""),
   apkRobotTest: env("APK_ROBOT_TEST", ""),
   consoleDist: resolve(env("CONSOLE_DIST", join(depot, "apps/parent-web/dist"))),

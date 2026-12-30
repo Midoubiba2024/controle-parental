@@ -1759,6 +1759,14 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
 @media (max-height: 500px) and (min-width: 700px) {
   .grid.dash-wide { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 }
+/* Entre 581 et 659 px (ex. 600 px) : la date courte sous la version, sinon une date longue
+   (« Mercredi 30 décembre ») chevauche « Actualiser ». */
+@media (max-width: 659px) {
+  .header-date > * { display: block; }
+  .header-date > :not(:last-child)::after { content: none; }
+  .header-date .date-longue { display: none; }
+  .header-date .date-courte { display: block; }
+}
 /* Téléphone : tout tient sur UNE ligne. Le numéro de version est au-dessus de la date courte ;
    « Actualiser » et « Déconnexion » ont leur nom sous l'icône (une icône seule n'était pas
    reconnue). Écran minuscule (texte grossi à 200 %) : les boutons vont à la ligne. */
@@ -1766,10 +1774,6 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
   .header-top { gap: 8px; }
   .header-actions { gap: 4px; }
   .header-actions .ghost { flex-direction: column; gap: 2px; padding: 0 4px; font-size: 10.5px; line-height: 1.1; }
-  .header-date > * { display: block; }
-  .header-date > :not(:last-child)::after { content: none; }
-  .header-date .date-longue { display: none; }
-  .header-date .date-courte { display: block; }
   .report-line { flex: 1 1 100%; }
   .report-line .status-pill { width: 100%; border-radius: var(--r-ctl); }
   .report-line .status-pill .txt { flex: 1; }
@@ -2402,8 +2406,60 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .sv-bar-val { font-size: var(--fs-caption); font-weight: 600; color: var(--c-muted); white-space: nowrap; min-height: 1.2em; font-variant-numeric: tabular-nums; }
 .sv-bar-btn.active .sv-bar-val { color: var(--c-ink); font-weight: 700; }
 .sv-bar-track {
+  position: relative;
   width: 78%; max-width: 36px; height: 112px; display: flex; align-items: flex-end;
   border-bottom: 1px solid var(--chart-grid);
+}
+.sv-threshold-line {
+  position: absolute; left: -4px; right: -4px; height: 0;
+  border-top: 2px dashed var(--c-warn, #c27c1a); pointer-events: none; z-index: 2;
+}
+.sv-sw-line {
+  display: inline-block; width: 16px; height: 0; border-top: 2px dashed var(--c-warn, #c27c1a);
+  vertical-align: middle; margin-inline-end: 6px;
+}
+.address-on-demand {
+  padding: 10px 12px; border-radius: var(--r-ctl); background: var(--c-bg); border: 1px solid var(--c-divider);
+}
+.composer-attach-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.composer-attach-btn { min-height: 40px; }
+.composer-pending-list {
+  list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px;
+}
+.composer-pending-item {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  border-radius: var(--r-ctl); background: var(--c-bg); border: 1px solid var(--c-divider);
+  max-width: 100%;
+}
+.composer-pending-thumb {
+  width: 38px; height: 38px; object-fit: cover; border-radius: var(--r-xs); flex-shrink: 0;
+}
+.composer-pending-ic {
+  width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-xs);
+  background: var(--c-surface); color: var(--c-accent); flex-shrink: 0;
+}
+.composer-pending-meta {
+  display: flex; flex-direction: column; min-width: 0;
+}
+.composer-pending-name {
+  font-size: var(--fs-small); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px;
+}
+.msg-attachments {
+  margin-top: 8px; display: flex; flex-direction: column; gap: 8px;
+}
+.msg-att-img-link { display: inline-block; max-width: 240px; }
+.msg-att-img { max-width: 100%; max-height: 220px; border-radius: var(--r-ctl); display: block; object-fit: cover; }
+.msg-att-video { max-width: 100%; max-height: 220px; border-radius: var(--r-ctl); background: #000; }
+.msg-att-audio { width: 100%; min-width: 210px; max-width: 280px; }
+.msg-att-doc {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-radius: var(--r-ctl); background: var(--c-surface); color: var(--c-ink);
+  border: 1px solid var(--c-divider); text-decoration: none; font-size: var(--fs-small);
+}
+.msg-attachment-expired {
+  font-size: var(--fs-caption); opacity: .78; font-style: italic;
 }
 .sv-bar-stack {
   width: 100%; display: flex; flex-direction: column; overflow: hidden;

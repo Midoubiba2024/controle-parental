@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -48,6 +49,7 @@ import fr.controleparental.child.enforce.NetworkCadence
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.enforce.ReinforcedPolicy
 import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
@@ -214,6 +216,8 @@ class SupervisionService : Service() {
             // relance) par la boucle ; la tâche horaire reste en filet de secours.
             requestReport(applicationContext, ReportTrigger.Reason.START)
             MetricsWorker.schedule(this)
+            // Lot B1 — enregistrement du réveil instantané au démarrage du service.
+            scope.launch(Dispatchers.IO) { runCatching { fr.controleparental.child.sync.DeviceWakeClient.register(applicationContext) } }
             scope.launch { loop() }
         } else if (origin == FgsPolicy.Origin.APP) {
             // L'enfant rouvre l'appli : relevé si le dernier a plus de 2 min (#40).
@@ -248,6 +252,7 @@ class SupervisionService : Service() {
 
     override fun onDestroy() {
         foregroundActive = false
+        releaseWakeLock()
         if (enforcement === manager) enforcement = null
         locationAccessEffective = false
         scope.cancel()
@@ -333,7 +338,7 @@ class SupervisionService : Service() {
             // l'accueil). Idem pour la localisation. Ordonnancement pur et testé
             // (NetworkCadence).
             val plan = NetworkCadence.plan(tick, SLOW_EVERY, netJob?.isActive == true, locationJob?.isActive == true)
-            if (plan.launchNetwork) netJob = scope.launch { networkCycle() }
+            if (plan.launchNetwork || (wakePending.get() && netJob?.isActive != true)) netJob = scope.launch { networkCycle() }
             // Localisation : relevé périodique (si activé) + diffusion SOS live.
             // Le coordinateur borne lui-même ses cadences.
             if (plan.launchLocation) locationJob = scope.launch { runCatching { location.onTick() } }
@@ -481,36 +486,41 @@ class SupervisionService : Service() {
      */
     private suspend fun networkCycle() {
         val now = SystemClock.elapsedRealtime()
-        val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, NetworkCadence.FULL_SYNC_MS, NetworkCadence.COMMANDS_MS)
-        if (due.fullSync) {
-            lastFullSyncAt = now
-            runCatching { syncRules(full = true) }
-            runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
-            runCatching { ackLocationCadence() }
-        }
-        if (due.commands) {
-            lastCommandsAt = now
-            // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
-            // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
-            // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
-            // (FilterWatchdog borne sa cadence, ne se chevauche pas).
-            scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
-            // LOT 18 : mise à jour automatique de l'app (manifeste lu chaque minute au plus,
-            // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
-            scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
-            scope.launch { runCatching { CallConsentSync.tick(this@SupervisionService) } }  // accord sur les appels (LOT 38)
-            runCatching { executor.processPending() }
-            runCatching { executor.processMessages() }  // messages parent (LOT 5)
-            runCatching { AttentionCoordinator.flushReceipts(this@SupervisionService) }  // « J'ai lu », fin de sonnerie (LOT 19)
-            val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
-            // LOT 17 — règles modifiées par le parent : appliquées en moins de 15 s,
-            // écran allumé ou non (signal léger, une petite requête sans contenu).
-            val rulesChanged = runCatching { checkSyncHint(now) }.getOrDefault(false)
-            if (approved || rulesChanged || manager.syncDue()) runCatching { syncRules(full = false) }
-            runCatching { manager.shareUsage(policyClient, now, force = rulesChanged) }   // limite commune téléphone + tablette
-            if (rulesChanged) {
-                runCatching { location.onSync() }   // réglages de position, zones
+        val wakeRequested = wakePending.getAndSet(false)
+        runWithWakeLockRelease(wakeRequested) {
+            val due = NetworkCadence.due(now, lastFullSyncAt, lastCommandsAt, NetworkCadence.FULL_SYNC_MS, NetworkCadence.COMMANDS_MS)
+            if (due.fullSync) {
+                lastFullSyncAt = now
+                runCatching { syncRules(full = true) }
+                runCatching { location.onSync() }   // réglages + ré-enregistrement geofences
                 runCatching { ackLocationCadence() }
+            }
+            if (due.commands || wakeRequested) {
+                lastCommandsAt = now
+                // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
+                // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
+                // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
+                // (FilterWatchdog borne sa cadence, ne se chevauche pas).
+                scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
+                // LOT 18 : mise à jour automatique de l'app (manifeste lu chaque minute au plus,
+                // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
+                scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
+                scope.launch { runCatching { CallConsentSync.tick(this@SupervisionService) } }  // accord sur les appels (LOT 38)
+                runCatching { executor.processPending() }
+                // Lot B7 : appliquer les réponses aux demandes et les règles AVANT d'afficher
+                // le message du parent (supprime le décalage de 12 s entre la réponse et son effet).
+                val approved = runCatching { manager.pollRequests(policyClient) }.getOrDefault(false)
+                // LOT 17 — règles modifiées par le parent : appliquées en moins de 15 s,
+                // écran allumé ou non (signal léger, une petite requête sans contenu).
+                val rulesChanged = runCatching { checkSyncHint(now) }.getOrDefault(false)
+                if (approved || rulesChanged || wakeRequested || manager.syncDue()) runCatching { syncRules(full = false) }
+                runCatching { executor.processMessages() }  // messages parent (LOT 5)
+                runCatching { AttentionCoordinator.flushReceipts(this@SupervisionService) }  // « J'ai lu », fin de sonnerie (LOT 19)
+                runCatching { manager.shareUsage(policyClient, now, force = rulesChanged) }   // limite commune téléphone + tablette
+                if (rulesChanged) {
+                    runCatching { location.onSync() }   // réglages de position, zones
+                    runCatching { ackLocationCadence() }
+                }
             }
         }
     }
@@ -591,6 +601,12 @@ class SupervisionService : Service() {
             // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
             // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
             runCatching { reinforced.applySupportMessages(enrolled = true) }
+            // Contrôle renforcé : désinstallation protégée tant que l'appareil est appairé en propriétaire.
+            runCatching {
+                reinforced.setUninstallProtection(
+                    ReinforcedPolicy.shouldBlockUninstall(enrolled = true, isDeviceOwner = reinforced.isDeviceOwner()),
+                )
+            }
             if (fetched != null) {
                 // Base des applis connues : seulement d'après un inventaire de CE cycle.
                 policyClient.commitToCache(policyCache, fetched, inventory ?: emptySet())
@@ -756,6 +772,70 @@ class SupervisionService : Service() {
         private fun notificationShown(context: Context): Boolean {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             return nm.activeNotifications.any { it.id == NOTIF_ID }
+        }
+
+        private const val WAKE_LOCK_TIMEOUT_MS = 30_000L
+        private const val WAKE_LOCK_TAG = "controleparental:wake_sync"
+        private val wakeLockMonitor = Any()
+        @Volatile private var wakeLock: PowerManager.WakeLock? = null
+
+        private val wakePending = java.util.concurrent.atomic.AtomicBoolean(false)
+        internal var wakeEnrollmentCheck: (Context) -> Boolean = { SupervisionStore(it).isEnrolled }
+        internal var startServiceForWake: (Context) -> Boolean = { start(it, FgsPolicy.Origin.APP) }
+
+        internal fun isWakePendingForTest(): Boolean = wakePending.get()
+        internal fun consumeWakePendingForTest(): Boolean = wakePending.getAndSet(false)
+        internal fun isWakeLockHeldForTest(): Boolean = synchronized(wakeLockMonitor) { wakeLock?.isHeld == true }
+        internal fun resetWakePendingForTest() {
+            wakePending.set(false)
+            releaseWakeLock()
+            synchronized(wakeLockMonitor) { wakeLock = null }
+            wakeEnrollmentCheck = { SupervisionStore(it).isEnrolled }
+            startServiceForWake = { start(it, FgsPolicy.Origin.APP) }
+        }
+
+        internal fun acquireWakeLock(context: Context) {
+            synchronized(wakeLockMonitor) {
+                val app = context.applicationContext ?: context
+                val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+                val lock = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                    setReferenceCounted(false)
+                    wakeLock = this
+                }
+                runCatching { lock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+            }
+        }
+
+        internal fun releaseWakeLock() {
+            synchronized(wakeLockMonitor) {
+                val lock = wakeLock ?: return
+                if (lock.isHeld) runCatching { lock.release() }
+            }
+        }
+
+        internal suspend inline fun runWithWakeLockRelease(wakeRequested: Boolean, block: () -> Unit) {
+            try {
+                block()
+            } finally {
+                if (wakeRequested && !wakePending.get()) releaseWakeLock()
+            }
+        }
+
+        /** Lot B1 — Réveil silencieux (Web Push) : garde le CPU éveillé (max 30 s) jusqu'à la fin de la relève. */
+        fun wakeNow(context: Context) {
+            if (!wakeEnrollmentCheck(context)) return
+            acquireWakeLock(context)
+            wakePending.set(true)
+            if (!foregroundActive) {
+                val started = runCatching { startServiceForWake(context) }.getOrDefault(false)
+                if (!started) {
+                    wakePending.set(false)
+                    releaseWakeLock()
+                    runCatching {
+                        SupervisionWatchdog.onStartRefused(context.applicationContext ?: context, FgsPolicy.Origin.APP)
+                    }
+                }
+            }
         }
 
         /** Arrêt (désenrôlement) : la notification de supervision disparaît. */

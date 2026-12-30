@@ -21,7 +21,7 @@ val supabaseAnonKey: String = (project.findProperty("supabaseAnonKey") as String
 // en clair n'est accepté que pour une adresse en http:// (seule la variante e2e le
 // permet, par sa configuration réseau).
 val updateManifestUrl: String = (project.findProperty("updateManifestUrl") as String?)?.takeIf { it.isNotBlank() }
-    ?: "https://github.com/Midoubiba2024/controle-parental/releases/download/app-enfant/latest.json"
+    ?: "https://github.com/Midoubiba2024/controle-parental/releases/download/app-enfant-v2/latest.json"
 val updateAllowCleartext: Boolean = updateManifestUrl.startsWith("http://")
 
 // --- LOT 8a — Signature release STABLE (sideload familial) -------------------
@@ -66,7 +66,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "fr.controleparental.child"
+        applicationId = "fr.coconfamilial.enfant"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
@@ -245,6 +245,15 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     // LOT 16 — activité d'accueil des tests Compose (variante debug seulement, jamais en release).
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Lot B1 — connecteur UnifiedPush officiel + distributeur FCM embarqué (services Google Play,
+    // sans compte Firebase ni nouvelle clé : notre serveur signe déjà en VAPID).
+    implementation("org.unifiedpush.android:connector:3.0.10") {
+        // Une seule variante de Tink dans l'APK, partagée avec security-crypto.
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.0.0")
+    implementation("com.google.crypto.tink:tink-android:1.17.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 

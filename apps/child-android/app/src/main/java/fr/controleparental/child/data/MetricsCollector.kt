@@ -48,7 +48,7 @@ class MetricsCollector(
         val gaps = store.excludedGaps()
         val clock = store.rebaseClock()
         val usage = UsageStatsCollector(context).collect(
-            daysBack = 3, notBefore = store.usageFloor(clock), gaps = store.usageExcludedGaps(clock),
+            daysBack = 3, notBefore = store.usageFloor(clock), gaps = store.usageExcludedGaps(clock), clock = clock,
         )
         val ids = BatchRows.base(e.familyId, e.childId, e.deviceId)
         // Un upsert PAR JEU DE CLÉS : une colonne facultative inconnue est retirée

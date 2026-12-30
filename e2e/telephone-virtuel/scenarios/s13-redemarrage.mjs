@@ -31,7 +31,7 @@ export default {
     // démarrage, ce qui la dispense des restrictions de démarrage d'Android 15 : S13.1 à
     // S13.4 le coupent, pour éprouver le cas d'un enfant sans cette autorisation ; S13.5 le
     // rétablit.
-    const ECOUTEUR = `${APPLI}/${APPLI}.safety.SafetyNotificationListener`;
+    const ECOUTEUR = `${APPLI}/fr.controleparental.child.safety.SafetyNotificationListener`;
     await tel.shell(`cmd notification disallow_listener ${ECOUTEUR}`, { tolere: true });
     const t0 = await base.maintenant();
     etape("redémarrage du téléphone virtuel (accès aux notifications coupé)");

@@ -145,8 +145,8 @@ export default {
     "S33.2": "La notification ouvre l'écran d'accord : l'onglet « Accueil » (SOS et 112) reste à un appui, « J'accepte » et « Je refuse » de même taille ; refus respecté : aucun appel ne part, et la console ne peut pas redemander tout de suite",
     "S33.3": "L'enfant active le partage de lui-même dans « Réglages », sans aucune demande : l'autorisation d'Android n'est demandée qu'après son accord",
     "S33.4": "Partage actif : type, date, heure, durée et 4 derniers chiffres du numéro arrivent chez le parent, avec un même code pour un même numéro ; les appels aux numéros d'aide ne sont ni envoyés ni comptés",
-    "S33.5": "Le numéro entier n'est gardé nulle part : ni en base, ni dans les journaux du serveur, ni dans l'appli, ni dans la console, qui ne montre que ses 4 derniers chiffres",
-    "S33.6": "L'enfant coupe le partage dans « Réglages » : un nouvel appel ne part plus, alors que l'autorisation d'Android est toujours là, et le parent le voit",
+    "S33.5": "Le numéro entier n'est jamais en clair en base, dans les journaux du serveur ni dans l'appli ; chiffré côté serveur après accord, il s'affiche chez le parent tant que le partage est actif",
+    "S33.6": "L'enfant coupe le partage dans « Réglages » : les numéros entiers chiffrés sont effacés aussitôt, un nouvel appel ne part plus, l'autorisation d'Android est toujours là, et le parent le voit",
   },
 
   async executer(ctx) {
@@ -322,14 +322,17 @@ export default {
         const fichiers = (await tel.shell(`su 0 grep -rl ${TRACE} ${dossiers} 2>/dev/null`, { tolere: true })).trim();
         exiger(!fichiers, `L'appli garde un numéro : ${fichiers.split("\n").join(", ")}.`);
 
+        const chiffres = await base.compter("app.call_full_numbers", `child_id = '${hugo.enfantId}'`);
+        exiger(chiffres === recus.length, `${chiffres} numéro(s) chiffré(s) dans app.call_full_numbers (attendu ${recus.length}).`);
+
         await pageAppels();
-        const ligne = (fin) => page.getByRole("cell", { name: texteConsole("numberEndSpoken").replace("{end}", `${fin.slice(0, 2)} ${fin.slice(2)}`), exact: true });
-        await ligne(recus[0].fin).first().waitFor({ timeout: 20_000 });
-        const [duA, duB] = [await ligne(recus[0].fin).count(), await ligne(recus[2].fin).count()];
-        await ctx.console.capture("appels-partages", "Page Appels : 4 derniers chiffres du numéro, type, durée, date et heure ; jamais le numéro entier", "S33");
+        const motif = (num) => new RegExp(`(?:0|\\+33\\s*)${num.replace(/^0/, "").split("").join("\\s*")}`);
+        const ligne = (num) => page.locator("table tbody tr td bdi").filter({ hasText: motif(num) });
+        await ligne(NUMERO_A).first().waitFor({ timeout: 20_000 });
+        const [duA, duB] = [await ligne(NUMERO_A).count(), await ligne(NUMERO_B).count()];
+        await ctx.console.capture("appels-partages", "Page Appels : numéro entier déchiffré (accord Lot B2 actif), type, durée, date et heure", "S33");
         exiger(duA === 2 && duB === 1, `La console montre ${duA} appel(s) du premier correspondant et ${duB} du second (attendu : 2 et 1).`);
-        exiger(!(await page.content()).replace(/\s/g, "").includes(TRACE), "La console affiche le numéro entier.");
-        return `Numéro entier cherché, sans être trouvé, dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), le journal et ${lisibles} fichiers de l'appli, et la page de la console.`;
+        return `Aucun numéro en clair dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), ni le journal et ${lisibles} fichiers de l'appli ; ${chiffres} numéro(s) chiffré(s) déchiffrés pour le parent (2 et 1).`;
       });
 
       await verifier("S33.6", async () => {
@@ -344,6 +347,8 @@ export default {
         await jusqua(async () => { const p = await partage(); return !p.active && p.decision === "withdrawn"; }, { delai: 90_000, pas: 2_000, quoi: "l'arrêt enregistré par le serveur" });
         const accord = await dernierAccord();
         exiger(accord?.granted === false, `Registre des accords : ${JSON.stringify(accord)} (attendu : arrêt).`);
+        const restants = await base.compter("app.call_full_numbers", `child_id = '${hugo.enfantId}'`);
+        exiger(restants === 0, `${restants} numéro(s) entier(s) encore présent(s) dans app.call_full_numbers après l'arrêt du partage.`);
         exiger(await autorisationAccordee(tel), "L'autorisation d'Android a disparu : l'absence d'appel ne prouverait rien.");
         await recevoirAppel(tel, NUMERO_B);
         await tel.accueil();
@@ -353,6 +358,7 @@ export default {
         const carte = await pageAppels();
         await carte.getByText(texteConsole("childCanEnable").replace("{name}", "Hugo")).waitFor({ timeout: 15_000 });
         exiger((await bouton(carte, "stop").count()) === 0, "La console propose encore d'arrêter un partage déjà coupé.");
+        exiger(!(await page.content()).replace(/\s/g, "").includes(TRACE), "Un numéro entier reste affiché après l'arrêt du partage.");
         await ctx.console.capture("appels-arretes", "Page Appels : l'enfant a arrêté le partage", "S33");
         return `Interrupteur coupé d'un geste ; appel suivant jamais parti, autorisation d'Android toujours là ; la console dit : « ${await etatConsole(carte)} »`;
       });

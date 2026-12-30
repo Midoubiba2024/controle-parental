@@ -19,6 +19,8 @@ data class AccessPolicyData(
     val vacationUntil: String?,           // YYYY-MM-DD
     /** Mode vacances : le coucher reste en vigueur, les autres plannings sont suspendus. */
     val vacationKeepBedtime: Boolean = true,
+    /** Lot B5 : alerte quotidienne réseaux sociaux et vidéo (minutes, sans blocage ; null = désactivée). */
+    val socialVideoAlertMinutes: Int? = 60,
 )
 
 data class AppRuleData(

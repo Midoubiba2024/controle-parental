@@ -518,7 +518,8 @@ class LocationCoordinator(context: Context) {
         // « localisation impossible ») ; le parent apprend que l'enfant doit ouvrir
         // l'application (NEEDS_APP_OPEN).
         LocationAccess.checkInBlocked(access())?.let { return it }
-        val loc = client.currentFix(highAccuracy = s.highAccuracy) ?: return CheckInResult.NO_FIX
+        // Lot B4 : « Demander la position » utilise toujours le GPS précis.
+        val loc = client.currentFix(highAccuracy = true) ?: return CheckInResult.NO_FIX
         val sent = repo.insertFix(loc, source = "on_demand", batteryLevel = batteryLevel())
         return if (sent) CheckInResult.SENT else CheckInResult.UPLOAD_FAILED
     }

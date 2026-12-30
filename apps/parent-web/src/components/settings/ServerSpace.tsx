@@ -39,10 +39,15 @@ export function ServerSpace({ familyId, tour, onEtat }: {
     const echec = () => setLecture((avant) => (typeof avant === "object" ? avant : "unread"));
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc("database_usage", { p_family: familyId });
+        // Lot B6 : storage_usage inclut les pièces jointes et les données vivantes ;
+        // repli automatique vers database_usage (0111) si le serveur n'a pas encore 0113.
+        let res = await supabase.rpc("storage_usage", { p_family: familyId });
+        if ((res.error && SANS_JAUGE.has(res.error.code)) || (!res.error && !parseDatabaseUsage(res.data))) {
+          res = await supabase.rpc("database_usage", { p_family: familyId });
+        }
         if (!courante) return;
-        if (!error) setLecture(parseDatabaseUsage(data) ?? "absent");
-        else if (SANS_JAUGE.has(error.code)) setLecture("absent");
+        if (!res.error) setLecture(parseDatabaseUsage(res.data) ?? "absent");
+        else if (SANS_JAUGE.has(res.error.code)) setLecture("absent");
         else echec();
       } catch {
         if (courante) echec();
@@ -76,6 +81,14 @@ export function ServerSpace({ familyId, tour, onEtat }: {
           <LigneEtat ton={TON[niveau]} testid={`server-space-${niveau}`}>
             {t(`views.settings.database.level.${niveau === "alert" && pourcent >= 100 ? "full" : niveau}`, { percent: pourcent })}
           </LigneEtat>
+          {usage.attachmentsBytes !== undefined && usage.attachmentsLimitBytes !== undefined && (
+            <p className="muted small" data-testid="server-space-attachments-cap" style={{ margin: "6px 0 0" }}>
+              {t("views.settings.database.attachmentsCap", {
+                used: megabytes(usage.attachmentsBytes),
+                limit: megabytes(usage.attachmentsLimitBytes),
+              })}
+            </p>
+          )}
           {niveau !== "ok" && <p className="msg" data-testid="server-space-advice">{t("views.settings.database.advice")}</p>}
           {parts.length > 0 && (
             <>

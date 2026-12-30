@@ -381,6 +381,15 @@ class CommandExecutor(
             // Sans cela, toucher la notification la faisait disparaître sans rien ouvrir (26/12/2026).
             .setContentIntent(MainActivity.openMessages(context))
             .setAutoCancel(true)
+        // Lot B7 : limite l'empilement des notifications de messages dans le volet (3 au plus).
+        val dropped = synchronized(recentMessageNotifs) {
+            recentMessageNotifs.remove(notifId)
+            recentMessageNotifs.addLast(notifId)
+            buildList {
+                while (recentMessageNotifs.size > MAX_ACTIVE_MESSAGE_NOTIFS) add(recentMessageNotifs.removeFirst())
+            }
+        }
+        for (oldId in dropped) runCatching { nm.cancel(oldId) }
         nm.notify(notifId, parentMessage().build())
         // Android 16 regroupe d'office deux messages : toucher SON groupe ouvrait l'accueil. Avec notre
         // résumé, muet, le groupe ouvre « Messages » ; Android le retire avec le dernier message.
@@ -404,6 +413,9 @@ class CommandExecutor(
         // Plages d'ID DISJOINTES : la commande `message` (one-shot) a son ID dédié,
         // les messages sondés occupent [3000,3999] via un hash stable de leur id.
         const val CMD_MSG_NOTIF_ID = NotificationIds.PARENT_MESSAGE_COMMAND
+        /** Plafond d'empilement des notifications de messages (Lot B7). */
+        const val MAX_ACTIVE_MESSAGE_NOTIFS = 3
+        val recentMessageNotifs = ArrayDeque<Int>()
         /** « Tes parents ont verrouillé l'écran » (registre unique : NotificationIds). */
         const val LOCK_NOTIF_ID = NotificationIds.SCREEN_LOCKED
     }

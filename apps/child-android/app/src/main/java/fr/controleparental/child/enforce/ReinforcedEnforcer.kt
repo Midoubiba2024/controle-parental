@@ -4,7 +4,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
-import android.os.UserManager
 import fr.controleparental.child.R
 import fr.controleparental.child.service.AdminReceiver
 
@@ -125,15 +124,46 @@ class ReinforcedEnforcer(private val context: Context) {
     /** Active/lève les restrictions système anti-contournement (device owner). */
     fun setSystemSettingsLock(enabled: Boolean) {
         if (!isDeviceOwner()) return
-        val restrictions = buildList {
-            add(UserManager.DISALLOW_CONFIG_DATE_TIME)
-            add(UserManager.DISALLOW_MODIFY_ACCOUNTS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(UserManager.DISALLOW_DEBUGGING_FEATURES)
-        }
+        val restrictions = ReinforcedPolicy.systemLockRestrictions(Build.VERSION.SDK_INT)
         runCatching {
             for (r in restrictions) {
                 if (enabled) dpm.addUserRestriction(admin, r) else dpm.clearUserRestriction(admin, r)
             }
         }
+    }
+
+    /**
+     * Bloque ou autorise la désinstallation de l'application enfant (device owner).
+     * Toujours levé au désenrôlement AVANT clearDeviceOwnerApp() (Unenrollment.kt).
+     */
+    fun setUninstallProtection(enabled: Boolean) {
+        if (!isDeviceOwner()) return
+        runCatching { dpm.setUninstallBlocked(admin, context.packageName, enabled) }
+    }
+
+    fun isUninstallProtected(): Boolean =
+        isDeviceOwner() && runCatching { dpm.isUninstallBlocked(admin, context.packageName) }.getOrDefault(false)
+
+    fun isAlwaysOnVpnActive(): Boolean =
+        isDeviceOwner() && runCatching { dpm.getAlwaysOnVpnPackage(admin) == context.packageName }.getOrDefault(false)
+
+    /** État réel des protections du mode Renforcé, affiché en clair dans l'onglet Appareil. */
+    data class Status(
+        val isDeviceOwner: Boolean = false,
+        val isAdminActive: Boolean = false,
+        val uninstallProtected: Boolean = false,
+        val settingsLocked: Boolean = false,
+        val alwaysOnVpn: Boolean = false,
+    )
+
+    fun status(settingsLocked: Boolean): Status {
+        val owner = isDeviceOwner()
+        return Status(
+            isDeviceOwner = owner,
+            isAdminActive = isAdminActive(),
+            uninstallProtected = owner && isUninstallProtected(),
+            settingsLocked = owner && settingsLocked,
+            alwaysOnVpn = owner && isAlwaysOnVpnActive(),
+        )
     }
 }

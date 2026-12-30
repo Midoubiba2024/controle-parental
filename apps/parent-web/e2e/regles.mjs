@@ -1464,6 +1464,7 @@ if (captures) essai("Captures pour le parent", async () => {
       }
       serveur.contact(TEL);
       await avecPage(serveur, async (page) => {
+        await ouvrir(page, cadrer === temps ? "time" : "instant");
         await preparer(serveur, page);
         await serveur.calme(page);
         await page.mouse.move(0, 0);   // un bouton survolé paraît grisé
@@ -1472,12 +1473,12 @@ if (captures) essai("Captures pour le parent", async () => {
     };
     await prendre("1-repos", async () => {});
     await prendre("2-en-attente", async (s, page) => {
-      await bouton(instant(page), "Pause").click();
-      await etat(page, "Pause").getByText(/en attente/).waitFor();
+      await bouton(instant(page), PAUSE).click();
+      await etat(page, PAUSE).getByText(/en attente/).waitFor();
     });
     await prendre("3-pause-active", async (s, page) => {
       await instant(page).getByLabel("Durée de la pause").selectOption("30");
-      await bouton(instant(page), "Pause").click();
+      await bouton(instant(page), PAUSE).click();
       await jusqua(() => s.derniere("pause").status === "pending", "pause demandée");
       s.repond(s.derniere("pause"), "paused");
       await bouton(instant(page), "Reprendre").waitFor();
@@ -1488,16 +1489,22 @@ if (captures) essai("Captures pour le parent", async () => {
       await bouton(instant(page), "Arrêter la sonnerie").waitFor();
     });
     await prendre("5-message", async (s, page) => {
-      await instant(page).getByPlaceholder("Message à afficher").fill("À table !");
-      await instant(page).getByLabel("Sans son").check();
-    }, { cadrer: (page) => instant(page).locator(".instant-message") });
+      const menu = page.locator(".menu-btn");
+      if (await menu.isVisible()) await menu.click();
+      await page.locator(".nav-label").getByText("Messagerie", { exact: true }).click();
+      await page.getByRole("button", { name: "À l’écran, tout de suite" }).click();
+      await page.evaluate(() => { window.squelettes = 0; });
+      const zone = page.locator(".unified-composer");
+      await zone.getByLabel("Écrire un message…").fill("À table !");
+      await zone.getByLabel("Sans son").check();
+    }, { cadrer: (page) => page.locator(".unified-composer") });
     await prendre("6-limites-par-jour", async () => {}, { cadrer: temps });
     await prendre("7-pause-inconnue", async () => {}, { historique: false });
     await prendre("8-sans-reponse", async (s, page) => {
-      await bouton(instant(page), "Pause").click();
-      await etat(page, "Pause").getByText(/en attente/).waitFor();
+      await bouton(instant(page), PAUSE).click();
+      await etat(page, PAUSE).getByText(/en attente/).waitFor();
       await avancer(page, s, 2 * MIN + 5_000);
-      await etat(page, "Pause").getByText(/Toujours pas de réponse/).waitFor();
+      await etat(page, PAUSE).getByText(/Toujours pas de réponse/).waitFor();
     });
     await prendre("9-sonnerie-demandee", async (s, page) => {
       await bouton(instant(page), "Faire sonner").click();

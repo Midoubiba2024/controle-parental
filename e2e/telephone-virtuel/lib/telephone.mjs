@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { lancer, dormir, jusqua, contient, normaliser } from "./outils.mjs";
 import { egal } from "./textes.mjs";
 
-export const APPLI = "fr.controleparental.child";
+export const APPLI = "fr.coconfamilial.enfant";
 export const JEU = "fr.controleparental.essais.jeufictif";
 export const VIDEO = "fr.controleparental.essais.jeufictif.video";
 /** Adresse « trou noir » rendue par certains filtres pour un nom bloqué. */
@@ -83,6 +83,19 @@ export function coteACote(brut, paquets) {
   if (cadres.some((c) => !c)) return false;
   const separes = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
   return cadres.every((a, i) => cadres.slice(i + 1).every((b) => separes(a, b)));
+}
+
+/**
+ * Le volet des notifications est-il réellement déroulé (d'après « dumpsys window windows ») ?
+ * Un simple bandeau furtif (heads-up) rend NotificationShade visible mais garde NOT_FOCUSABLE ;
+ * le volet déroulé retire ce drapeau et s'affiche à l'écran (Android 14, 15 et 16).
+ */
+export function voletOuvert(brut) {
+  return String(brut).split(/\n\s*Window #\d+ /).some((bloc) =>
+    (/NotificationShade/.test(bloc) || /ty=(?:NOTIFICATION_SHADE|2040)\b/.test(bloc)) &&
+    /isOnScreen=true/.test(bloc) &&
+    !/isVisible=false/.test(bloc) &&
+    !/\bNOT_FOCUSABLE\b/.test(bloc));
 }
 
 export class Telephone {
@@ -289,7 +302,7 @@ export class Telephone {
     await this.adb(["install", ...(remplacer ? ["-r"] : []), "-t", apk], { delai: 240_000 });
   }
 
-  async lancerAppli() { await this.shell(`am start -n ${APPLI}/.MainActivity`); await dormir(1_500); }
+  async lancerAppli() { await this.shell(`am start -n ${APPLI}/fr.controleparental.child.MainActivity`); await dormir(1_500); }
   /**
    * Collecte immédiate, comme au redémarrage de la supervision. Depuis le LOT 13d, la collecte
    * immédiate ne part qu'au PREMIER démarrage d'une instance du service (pas à chaque ouverture
@@ -409,7 +422,23 @@ export class Telephone {
     return liste;
   }
 
-  async ouvrirVolet() { await this.shell("cmd statusbar expand-notifications"); await dormir(1_500); }
+  /**
+   * Déroule le volet des notifications et vérifie qu'il est réellement affiché.
+   * Sur Android 16 (S35.1), si « cmd statusbar expand-notifications » arrive au moment exact
+   * où un bandeau (heads-up) se replie, SystemUI peut ignorer la commande sans erreur :
+   * on vérifie via le gestionnaire de fenêtres et on recommence une fois si besoin.
+   */
+  async ouvrirVolet({ pauseMs = 1_500, reessaiMs = 800 } = {}) {
+    for (let essai = 1; essai <= 2; essai++) {
+      await this.shell("cmd statusbar expand-notifications");
+      await dormir(pauseMs);
+      if (voletOuvert(await this.shell("dumpsys window windows", { tolere: true }))) return;
+      if (essai === 1) {
+        this.journal("      (le volet des notifications ne s'est pas ouvert : nouvel essai)");
+        await dormir(reessaiMs);
+      }
+    }
+  }
   async fermerVolet() { await this.shell("cmd statusbar collapse"); await dormir(800); }
 
   // --- Fenêtre de pause -------------------------------------------------------------

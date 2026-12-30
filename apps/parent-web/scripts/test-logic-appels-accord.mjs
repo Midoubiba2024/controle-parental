@@ -143,7 +143,7 @@ test("chaque situation a sa phrase, chaque erreur du serveur sa traduction", () 
 const code = (debut) => debut.padEnd(64, "0");
 const appel = (debut, last4) => ({ counterparty_hash: debut && code(debut), counterparty_last4: last4 });
 
-test("un correspondant s'affiche par ses 4 derniers chiffres, sans code", () => {
+test("un appel antérieur au Lot B2 s'affiche par ses 4 derniers chiffres, sans code", () => {
   const appels = [appel("a91f3c", "0001"), appel("7be20d", "0002"), appel("a91f3c", "0001"), appel("c40e88", null), appel(null, null)];
   const montre = describeCallers(appels);
   assert.deepEqual(appels.map((a) => { const { kind, end, mark } = montre(a); return [kind, end, mark]; }), [
@@ -173,8 +173,8 @@ const texteAndroid = (xml, nom) => {
   return bloc[2].replace(/<[^>]+>/g, " ").replace(/\\'/g, "'").replace(/\s+/g, " ");
 };
 
-test("« les 4 derniers chiffres du numéro » : annoncés partout, des deux côtés, avant l'accord", () => {
-  assert.match(numeros, /right\(p_normalized, 4\)/, "le serveur en garde 4");
+test("« numéro entier chiffré » : annoncé des deux côtés avant le nouvel accord", () => {
+  assert.match(numeros, /right\(p_normalized, 4\)/, "l'historique antérieur garde 4 chiffres");
   const appli = android("strings_lot38.xml"), liste = android("strings.xml");
   const textes = {
     "notification": texteAndroid(appli, "calls_notice_text"), "écran d'accord": texteAndroid(appli, "calls_seen_lines"),
@@ -183,12 +183,13 @@ test("« les 4 derniers chiffres du numéro » : annoncés partout, des deux cô
     "politique": lire("policy"), "notice 6-10 ans": lire("child6"), "notice 11 ans et plus": lire("child11"),
     "nouveaux textes": fr.views.family.attest.updatedHint, "confidentialité": fr.views.overview.transparency.see.calls,
     "page Appels": fr.views.calls.notice, "ce que vous verrez": fr.views.calls.consent.detailsShown,
-    "copie des données": fr.views.privacy.exportReadable.columns.counterparty_last4,
   };
   for (const [ou, texte] of Object.entries(textes)) {
-    assert.match(texte, /4 derniers chiffres/, ou);
-    assert.doesNotMatch(texte, /code à la place|changé en code|voient ce code|remplacé par un code|jamais le numéro[ ,.](?!entier)/, `${ou} : ancienne phrase`);
+    assert.match(texte, /numéro entier/, ou);
+    assert.match(texte, /chiffr/, `${ou} : chiffrement annoncé`);
+    assert.doesNotMatch(texte, /jamais le numéro entier|n'en garde qu'un code/, `${ou} : ancienne phrase`);
   }
+  assert.match(fr.views.privacy.exportReadable.columns.counterparty_last4, /4 derniers chiffres/);
 });
 
 test("numéro court, en 08 ou par Internet : aucun chiffre, et c'est dit des deux côtés", () => {
@@ -217,13 +218,16 @@ test("textes en vigueur : ils décrivent les appels, sinon aucun accord n'est po
   assert.ok(version("CHILD_NOTICE_VERSION") >= minimum);
 });
 
-test("textes légaux : ce qui est fait du numéro, et ce que l'enfant décide", () => {
-  assert.match(lire("policy"), /envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code/);
-  assert.match(lire("policy"), /administre l’hébergement a les moyens techniques de retrouver un numéro/);
+test("textes légaux : numéro chiffré, effacement à l'arrêt et choix de l'enfant", () => {
+  for (const doc of ["policy", "child6", "child11"]) {
+    assert.match(lire(doc), /numéro entier/, doc);
+    assert.match(lire(doc), /chiffr/, `${doc} : chiffrement annoncé`);
+    assert.match(lire(doc), /effac/, `${doc} : effacement à l'arrêt annoncé`);
+    assert.doesNotMatch(lire(doc), /jamais le numéro entier|n’en garde que ces 4 chiffres/);
+  }
+  assert.match(lire("policy"), /administre l’hébergement du service.*accès technique à la base de données/);
   assert.match(lire("policy"), /Le détail des appels fait exception : rien n’est recueilli sans l’accord de l’enfant/);
-  assert.match(lire("child6"), /seulement si tu dis oui.*4 derniers chiffres du numéro.*jamais le numéro entier.*Tu peux dire non, ou changer d’avis quand tu veux/);
-  assert.match(lire("child11"), /envoie le numéro au serveur, qui n’en garde que ces 4 chiffres et un code/);
-  for (const doc of ["child6", "child11"]) assert.match(lire(doc), /ils peuvent (parfois )?reconnaître/, `${doc} : ces chiffres peuvent suffire à reconnaître quelqu'un`);
+  assert.match(lire("policy"), /Les parents peuvent donner eux-mêmes un nom à un correspondant connu/);
   assert.match(lire("child11"), /Pour tes appels, c’est toi qui décides/);
   for (const doc of ["policy", "child6", "child11"]) assert.doesNotMatch(lire(doc), /prochaine mise à jour|appels, si l’enfant donne l’accès/);
 });

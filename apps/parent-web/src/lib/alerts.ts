@@ -16,6 +16,7 @@ import type { Child } from "./types";
 export const ALERT_TYPES = [
   "sos", "sos_ended", "zone_enter", "zone_exit", "request", "message", "low_battery",
   "protection_off", "wellbeing", "new_app", "device_silent", "device_removed", "not_arrived",
+  "social_video_limit", "storage_warning", "storage_pruned",
 ] as const;
 /** Types que le parent ne peut pas couper (SOS et sa fin). */
 export const LOCKED_TYPES: readonly AlertType[] = ["sos", "sos_ended"];
@@ -74,9 +75,11 @@ export function alertView(type: AlertType): View {
     case "zone_enter": case "zone_exit": case "not_arrived": return "location";
     case "request": return "requests";
     case "wellbeing": return "wellbeing";
-    case "new_app": return "apps";
+    case "new_app": case "social_video_limit": return "apps";
     case "protection_off": return "overview";
     case "device_silent": case "device_removed": return "family";
+    case "storage_warning": case "storage_pruned": return "settings";
+    default: return "alerts";
   }
 }
 
@@ -251,8 +254,34 @@ export function alertText(a: ParentAlert, children: Child[]): string {
       return t("views.alerts.text.device_silent", {
         name, since: typeof d.last_sign_at === "string" ? fmtAgo(d.last_sign_at) : t("common.none"),
       });
+    case "social_video_limit":
+      return t("views.alerts.text.social_video_limit", {
+        name,
+        minutes: typeof d.minutes === "number" ? d.minutes : (typeof d.threshold_minutes === "number" ? d.threshold_minutes : 60),
+        threshold: typeof d.threshold_minutes === "number" ? d.threshold_minutes : 60,
+      });
+    case "storage_warning":
+      return t(
+        d.space === "attachments" ? "views.alerts.text.storage_warning_attachments" : "views.alerts.text.storage_warning",
+        { percent: typeof d.percent === "number" ? d.percent : 70 },
+      );
+    case "storage_pruned": {
+      if (d.space === "attachments") {
+        return t("views.alerts.text.storage_pruned_attachments", {
+          week: typeof d.week_start === "string" ? d.week_start : t("common.none"),
+        });
+      }
+      const cat = typeof d.category === "string" ? d.category : "";
+      const catLabel = (["attachments", "locations", "web", "messages", "calls", "zones"] as const).includes(cat as never)
+        ? t(`views.alerts.storageCategory.${cat as "attachments" | "locations" | "web" | "messages" | "calls" | "zones"}`)
+        : cat;
+      return t("views.alerts.text.storage_pruned", {
+        category: catLabel,
+        week: typeof d.week_start === "string" ? d.week_start : t("common.none"),
+      });
+    }
     default:
-      return t(`views.alerts.text.${a.type}`, { name });
+      return isAlertType(a.type) ? t(`views.alerts.text.${a.type}`, { name }) : t("views.alerts.title");
   }
 }
 

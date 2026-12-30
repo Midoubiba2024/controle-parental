@@ -1,9 +1,11 @@
 package fr.controleparental.child.enforce
 
+import android.content.Context
 import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.ui.model.Conversation
 import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.data.Http
+import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import java.net.URLEncoder
@@ -192,11 +194,20 @@ class PolicyClient(private val store: SupervisionStore) {
         // URL-encode : created_at renvoyé par PostgREST contient « +00:00 », dont le
         // '+' deviendrait un espace dans la query → le curseur casserait au 2e sondage.
         val since = URLEncoder.encode(sinceEffective, "UTF-8")
-        val res = client.get(
+        // Lot B7 : les messages miroirs d'une commande « À l'écran » (source_command_id non null)
+        // ont déjà été affichés par la commande : ne pas les notifier une seconde fois.
+        // Repli sans le filtre UNIQUEMENT si le serveur renvoie « colonne inconnue » (0116 pas encore appliquée),
+        // jamais sur une panne réseau.
+        val filtered = client.get(
+            "messages",
+            "child_id=eq.${e.childId}&sender=eq.parent&source_command_id=is.null&created_at=gt.$since" +
+                "&order=created_at.asc&select=id,body,created_at",
+        )
+        val res = if (isMissingColumn(filtered, "source_command_id")) client.get(
             "messages",
             "child_id=eq.${e.childId}&sender=eq.parent&created_at=gt.$since" +
                 "&order=created_at.asc&select=id,body,created_at",
-        )
+        ) else filtered
         val arr = rows(res) ?: return emptyList()
         val out = mutableListOf<MessageRow>()
         for (i in 0 until arr.length()) {
@@ -215,26 +226,94 @@ class PolicyClient(private val store: SupervisionStore) {
         val e = store.load() ?: return null
         val since = URLEncoder.encode(ParentMessages.iso(ParentMessages.floorMs(null, store.enrolledAt)), "UTF-8")
         val tail = "&created_at=gt.$since&order=created_at.desc&limit=${Conversation.MAX_SHOWN}"
-        val thread = rows(client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at")) ?: return null
+        val threadRes = client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at,source_command_id")
+        val thread = rows(
+            if (isMissingColumn(threadRes, "source_command_id"))
+                client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at")
+            else threadRes,
+        ) ?: return null
         // Reçus par CET appareil seulement ; illisibles : le fil s'affiche sans eux.
         val commands = rows(client.get(
             "commands", "child_id=eq.${e.childId}&device_id=eq.${e.deviceId}&type=eq.message&status=eq.acked$tail&select=id,payload,created_at",
         )) ?: JSONArray()
+        val mirroredCommandIds = thread.objects().mapNotNull { o ->
+            if (o.isNull("source_command_id")) null else o.optString("source_command_id").takeIf { it.isNotBlank() }
+        }.toSet()
+        // Lot B3 : lire UNIQUEMENT les pièces jointes des messages affichés (sans troncature à 200).
+        val messageIds = thread.objects().mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.distinct()
+        val nowMs = System.currentTimeMillis()
+        val byMsg = HashMap<String, MutableList<MessageAttachments.AttachmentUi>>()
+        for (chunk in messageIds.chunked(40)) {
+            val inList = chunk.joinToString(",")
+            val attArr = rows(client.get(
+                "message_attachments",
+                "child_id=eq.${e.childId}&message_id=in.($inList)&order=created_at.asc" +
+                    "&select=id,message_id,kind,file_name,size_bytes,duration_sec,storage_path,expires_at,purged_at",
+            )) ?: continue
+            for (o in attArr.objects()) {
+                val mid = o.optString("message_id").takeIf { it.isNotBlank() } ?: continue
+                val kind = MessageAttachments.Kind.fromWire(o.optString("kind")) ?: continue
+                val expMs = ParentMessages.epochMs(o.optString("expires_at")) ?: 0L
+                val expired = !o.isNull("purged_at") || (expMs > 0L && expMs <= nowMs)
+                byMsg.getOrPut(mid) { mutableListOf() } += MessageAttachments.AttachmentUi(
+                    id = o.optString("id"),
+                    messageId = mid,
+                    kind = kind,
+                    fileName = o.optString("file_name"),
+                    sizeBytes = o.optLong("size_bytes", 0L),
+                    durationSec = if (o.isNull("duration_sec")) null else o.optInt("duration_sec"),
+                    storagePath = o.optString("storage_path"),
+                    expired = expired,
+                )
+            }
+        }
         return Conversation.merge(
             thread.objects().mapNotNull { o ->
                 val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
-                ChatMessageUi(o.optString("id"), o.optString("body"), o.optString("sender") == "child", sent, !o.isNull("read_at"))
+                val id = o.optString("id")
+                ChatMessageUi(id, o.optString("body"), o.optString("sender") == "child", sent, !o.isNull("read_at"), attachments = byMsg[id].orEmpty())
             },
             commands.objects().mapNotNull { o ->
+                val cid = o.optString("id")
+                if (cid in mirroredCommandIds) return@mapNotNull null
                 val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
                 val body = o.optJSONObject("payload")?.let(CommandPolicy::messageOf) ?: return@mapNotNull null
                 // Déjà affiché à sa réception, avec son propre « J'ai lu » : jamais compté comme nouveau.
-                ChatMessageUi(o.optString("id"), body, mine = false, sentAtMs = sent, read = true)
+                ChatMessageUi(cid, body, mine = false, sentAtMs = sent, read = true)
             },
         )
     }
 
+    /** Lot B3 : envoie un message avec ses pièces jointes et purge les anciens fichiers expirés. */
+    suspend fun sendMessageWithAttachments(
+        context: Context,
+        id: String,
+        body: String,
+        files: List<MessageAttachments.PendingFile>,
+    ): Boolean {
+        val e = store.load() ?: return false
+        if (!sendMessage(id, body)) return false
+        if (files.isEmpty()) return true
+        return MessageAttachments.uploadAll(context, client, e.childId, id, files)
+    }
+
+    /** Lot B3 : lien signé court pour ouvrir une pièce jointe de la famille. */
+    suspend fun signAttachmentUrl(storagePath: String): String? =
+        client.storageSignUrl(MessageAttachments.BUCKET, storagePath)
+
+    /** Lot B3 : nettoyage client des fichiers expirés (> 30 j), sans service_role. */
+    suspend fun purgeExpiredAttachments() {
+        val e = store.load() ?: return
+        MessageAttachments.purgeExpired(client, e.childId)
+    }
+
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+
+    /** Repli colonne absente (migration 0116 pas encore appliquée) : jamais sur panne réseau (http_0 / 5xx). */
+    private fun isMissingColumn(res: SupabaseClient.GetResult, col: String): Boolean {
+        val code = (res as? SupabaseClient.GetResult.Error)?.code ?: return false
+        return "42703" in code || col in code || code.startsWith("http_400:PGRST204")
+    }
 
     /** Message de l'enfant à ses parents. [id] : généré par l'écran, un nouvel essai ne fait pas de doublon. */
     suspend fun sendMessage(id: String, body: String): Boolean {
@@ -328,6 +407,11 @@ class PolicyClient(private val store: SupervisionStore) {
                     vacationFrom = if (p.isNull("vacation_from")) null else p.optString("vacation_from"),
                     vacationUntil = if (p.isNull("vacation_until")) null else p.optString("vacation_until"),
                     vacationKeepBedtime = p.optBoolean("vacation_keep_bedtime", true),
+                    socialVideoAlertMinutes = when {
+                        !p.has("social_video_alert_minutes") -> 60
+                        p.isNull("social_video_alert_minutes") -> null
+                        else -> p.optInt("social_video_alert_minutes", 60)
+                    },
                 )
             }
             val weekday = HashMap<Int, Int>()

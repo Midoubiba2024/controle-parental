@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APPLI } from "../lib/telephone.mjs";
-import { NonVerifiable } from "../lib/outils.mjs";
+import { dormir, jusqua, NonVerifiable } from "../lib/outils.mjs";
 import { exiger, repondreDemandeNotifications, attendreEnAutorisantNotifications } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -15,6 +15,7 @@ export default {
     "S00.1": "Le serveur de test démarre à neuf avec toutes les migrations du dépôt",
     "S00.2": "L'application enfant s'installe et s'ouvre sur l'écran d'appairage",
     "S00.3": "Les tâches d'entretien du serveur (effacement selon les durées de conservation, purge des comptes d'appareil orphelins) se planifient et s'exécutent",
+    "S00.4": "Bascule fr.controleparental.child → fr.coconfamilial.enfant : présence de l'ancienne appli détectée, appairage bloqué, bouton ouvrant sa fiche système, puis levée dès sa désinstallation",
   },
 
   async executer({ tel, base, reglages, verifier, etape, journal }) {
@@ -69,6 +70,64 @@ export default {
       const transparence = await tel.attendreTexte(M("pairing_transparency"), { paquet: APPLI, delai: 8_000 }).catch(() => null);
       exiger(transparence, `L'écran d'appairage n'affiche pas la mention de transparence « ${T("pairing_transparency")} ».`);
       return `Écran « Associer cet appareil » affiché${demande ? ", après la question d'Android sur les notifications (acceptée)" : ""}.`;
+    });
+
+    await verifier("S00.4", async () => {
+      exiger(reglages.apkAncienne, "APK factice de l'ancienne appli (APK_ANCIENNE) absent.");
+      const ANCIENNE = "fr.controleparental.child";
+      etape("installation d'une appli factice portant l'ancien identifiant fr.controleparental.child (jamais lancée)");
+      await tel.shell(`pm uninstall ${ANCIENNE}`, { tolere: true });
+      await tel.installer(reglages.apkAncienne, { remplacer: false });
+      try {
+        await tel.accueil();
+        await tel.lancerAppli();
+        await tel.attendreTexte(T("legacy_app_banner_title"), { paquet: APPLI, delai: 20_000 });
+        await tel.capture("bascule-ancienne-appli", "Ancienne appli détectée : bandeau visible et appairage bloqué");
+        let ecran = await tel.lireEcran();
+        let champ = ecran.find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText");
+        let boutonAssocier = ecran.find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
+        if (!champ || !boutonAssocier) {
+          await tel.glisserVersLeBas();
+          ecran = await tel.lireEcran();
+          champ ??= ecran.find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText");
+          boutonAssocier ??= ecran.find((e) => e.paquet === APPLI && egal(e.texte, "pairing_submit"));
+        }
+        exiger(champ && !champ.actif, `Le champ de code d'appairage devrait être désactivé tant que l'ancienne appli est installée (${champ ? "actif" : "absent"}).`);
+        exiger(boutonAssocier && !boutonAssocier.actif, `Le bouton « Associer » devrait être désactivé tant que l'ancienne appli est installée (${boutonAssocier ? "actif" : "absent"}).`);
+
+        let ouvrirFiche = ecran.find((e) => e.paquet === APPLI && egal(e.texte, "legacy_app_banner_button"));
+        if (!ouvrirFiche) {
+          await tel.relancerAppli();
+          await tel.attendreTexte(T("legacy_app_banner_title"), { paquet: APPLI, delai: 20_000 });
+          ouvrirFiche = (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, "legacy_app_banner_button"));
+        }
+        exiger(ouvrirFiche && ouvrirFiche.actif, `Bouton « ${T("legacy_app_banner_button")} » absent ou inactif.`);
+        await tel.toucherPoint(ouvrirFiche.x, ouvrirFiche.y);
+        const fiche = await jusqua(async () => {
+          const pkg = await tel.premierPlan();
+          if (pkg !== "com.android.settings") return null;
+          const textes = (await tel.lireEcran()).map((e) => e.texte).join(" ");
+          return /Ancienne supervision|Désinstaller|Uninstall/i.test(textes) ? pkg : null;
+        }, { delai: 15_000, pas: 1_000, quoi: "la fiche système de l'ancienne application" });
+        await dormir(1_500);
+        exiger((await tel.premierPlan()) === "com.android.settings", "La fiche système s'est refermée toute seule.");
+        await tel.capture("bascule-fiche-systeme", "Fiche système de l'ancienne application ouverte par le bouton");
+
+        etape("désinstallation de l'ancienne appli : le bandeau disparaît et l'appairage redevient possible");
+        await tel.shell(`pm uninstall ${ANCIENNE}`);
+        await tel.accueil();
+        await tel.lancerAppli();
+        const apres = await jusqua(async () => {
+          const elts = await tel.lireEcran();
+          const bandeau = elts.some((e) => e.paquet === APPLI && egal(e.texte, "legacy_app_banner_title"));
+          const champActif = elts.find((e) => e.paquet === APPLI && e.classe === "android.widget.EditText" && e.actif);
+          return !bandeau && champActif ? elts : null;
+        }, { delai: 20_000, pas: 1_000, quoi: "la disparition du bandeau et la réactivation de l'appairage" });
+        exiger(apres, "Le bandeau n'a pas disparu après la désinstallation de l'ancienne appli.");
+        return `Ancienne appli détectée, champ et bouton « Associer » désactivés, fiche système ouverte (${fiche}) et restée visible, puis bandeau retiré et champ réactivé après désinstallation.`;
+      } finally {
+        await tel.shell(`pm uninstall ${ANCIENNE}`, { tolere: true });
+      }
     });
   },
 };

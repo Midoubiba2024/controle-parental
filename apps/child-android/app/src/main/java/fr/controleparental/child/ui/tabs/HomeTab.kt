@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui.tabs
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,6 +54,7 @@ import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.CardButton
 import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
@@ -107,30 +111,39 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, scroll: ScrollState, onS
 /** Numéro de version, puis « Bonjour » et l'état de la supervision. */
 @Composable
 private fun Greeting(state: ChildUiState) {
+    val c = ChildThemeColors.current
     // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
     ShortVersionLine(state.settings.versionCode)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        AppLogo(44.dp)
+        AppLogo(46.dp)
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
                 style = MaterialTheme.typography.headlineMedium,
             )
-            Text(
-                stringResource(
-                    R.string.home_status,
-                    stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
-                ),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = ChildThemeColors.current.inkSecondary,
-            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (state.reinforced) c.tealSoft else c.neutralBg)
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    stringResource(
+                        R.string.home_status,
+                        stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state.reinforced) c.tealInk else c.neutralInk,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
+    val c = ChildThemeColors.current
     val limit = today.limitMinutes
     val pause = today.nextPauseMinuteOfDay
     if (limit == null && pause == null && !rulesKnown) return
@@ -142,33 +155,45 @@ private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
                 Spacer(Modifier.width(16.dp))
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CardTitle(stringResource(R.string.home_today_title))
+                CardTitle(
+                    stringResource(R.string.home_today_title),
+                    icon = if (fraction == null) ChildIcons.Clock else null,
+                    iconBg = c.tealSoft,
+                    iconTint = c.tealInk,
+                )
                 if (limit != null) {
                     Text(stringResource(R.string.home_limit, durationText(limit).text()), style = MaterialTheme.typography.bodyMedium)
                     if (today.remainingMinutes == null) {
                         Text(
                             stringResource(R.string.home_usage_unknown),
                             style = MaterialTheme.typography.bodySmall,
-                            color = ChildThemeColors.current.inkSecondary,
+                            color = c.inkSecondary,
                         )
                     }
                     if (today.otherDevicesMinutes != null) {
                         Text(
                             stringResource(R.string.home_other_devices, durationText(today.otherDevicesMinutes).text()),
                             style = MaterialTheme.typography.bodySmall,
-                            color = ChildThemeColors.current.inkSecondary,
+                            color = c.inkSecondary,
                         )
                     }
                 } else if (rulesKnown) {
                     Text(stringResource(R.string.home_no_limit), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (pause != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(ChildIcons.Moon, contentDescription = null, tint = ChildThemeColors.current.inkSecondary, modifier = Modifier.size(18.dp))
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.nightBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(ChildIcons.Moon, contentDescription = null, tint = c.nightInk, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             stringResource(R.string.home_next_pause, UiText.TimeOfDay(pause).text()),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.nightInk,
                         )
                     }
                 }
@@ -227,8 +252,8 @@ private fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     ChildCard(color = c.messageBg, borderColor = c.messageBorder) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(ChildIcons.Message, contentDescription = null, tint = c.messageTitle, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
+            IconBadge(ChildIcons.Message, bg = c.brandSoft, tint = c.brandDark, size = 34.dp, iconSize = 18.dp)
+            Spacer(Modifier.width(10.dp))
             Text(
                 messageHeader(message),
                 style = MaterialTheme.typography.labelMedium,

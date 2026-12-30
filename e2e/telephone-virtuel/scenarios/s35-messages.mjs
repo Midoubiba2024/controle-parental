@@ -18,6 +18,7 @@ export default {
     "S35.3": "L'enfant répond en un appui et écrit un message : les deux arrivent chez ses parents, qui reçoivent une alerte",
     "S35.5": "« Écouter » : le téléphone lit le message à voix haute, ou dit franchement qu'il ne sait pas le faire",
     "S35.4": "Depuis l'accueil, « Ouvrir et répondre » mène au message",
+    "S35.6": "Pièces jointes (vraie API Storage) : envoi, MIME interdit refusé, expiration et effacement d'un message — zéro objet restant",
   },
 
   async executer(ctx) {
@@ -97,6 +98,80 @@ export default {
       await jusqua(dansLOnglet, { delai: 10_000, quoi: "l'onglet « Messages » depuis l'accueil" });
       await tel.accueil();
       return "« Ouvrir et répondre » mène à l'onglet « Messages ».";
+    });
+
+    await verifier("S35.6", async () => {
+      // Point D : essai complet contre la VRAIE pile Supabase Storage (sans service_role).
+      const parent = etat.parent;
+      const jeton = await parent.jeton();
+      const bucket = "message-attachments";
+      // Petit JPEG minimal valide (en-tête SOI/APP0/EOI).
+      const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9]);
+      const storageCall = async (methode, chemin, { corps, contentType } = {}) => {
+        const res = await fetch(`${parent.url}/storage/v1/object/${chemin}`, {
+          method: methode,
+          headers: {
+            apikey: parent.cle,
+            Authorization: `Bearer ${jeton}`,
+            ...(contentType ? { "Content-Type": contentType } : {}),
+            ...(methode === "POST" ? { "x-upsert": "false" } : {}),
+          },
+          body: corps,
+        });
+        return { statut: res.status, texte: await res.text() };
+      };
+      const compterObjets = (chemin) => base.compter("storage.objects", `bucket_id = '${bucket}' and name = '${chemin.replaceAll("'", "''")}'`);
+
+      // 1) Envoi valide + expiration + effacement via Storage remove() -> zéro objet restant.
+      const prep1 = await parent.rpc("attachment_prepare_upload", {
+        p_child_id: lea.enfantId, p_kind: "image", p_mime_type: "image/jpeg",
+        p_file_name: "essai-s35.jpg", p_size_bytes: jpeg.byteLength,
+      });
+      const up1 = await storageCall("POST", `${bucket}/${prep1.storage_path}`, { corps: jpeg, contentType: "image/jpeg" });
+      exiger(up1.statut >= 200 && up1.statut < 300, `Téléversement Storage refusé : HTTP ${up1.statut} ${up1.texte}`);
+      const [msg1] = await parent.inserer("messages", { family_id: lea.familleId, child_id: lea.enfantId, sender: "parent", body: "Photo essai S35.6 (expiration)" });
+      await parent.rpc("attachment_attach_message", { p_attachment_ids: [prep1.id], p_message_id: msg1.id });
+      exiger(await compterObjets(prep1.storage_path) === 1, "Objet absent de storage.objects après téléversement.");
+
+      // MIME interdit refusé par allowed_mime_types du compartiment.
+      const svgRes = await storageCall("POST", `${bucket}/${lea.familleId}/${lea.enfantId}/interdit.svg`, {
+        corps: "<svg xmlns='http://www.w3.org/2000/svg'/>", contentType: "image/svg+xml",
+      });
+      exiger(svgRes.statut >= 400, `Un fichier SVG a été accepté par Storage (HTTP ${svgRes.statut}).`);
+
+      // Expiration -> attachments_mark_purged refuse tant que le fichier est là, puis DELETE Storage réussit.
+      await base.executer(`update public.message_attachments set expires_at = now() - interval '1 hour' where id = '${prep1.id}'`);
+      const premature = await parent.rpc("attachments_mark_purged", { p_ids: [prep1.id] });
+      exiger(premature === 0, `attachments_mark_purged a marqué ${premature} ligne(s) alors que le fichier existait encore.`);
+      const exp1 = await parent.rpc("attachments_expired_paths", { p_family_id: lea.familleId, p_child_id: lea.enfantId });
+      exiger(Array.isArray(exp1) && exp1.some((x) => x.storage_path === prep1.storage_path), "Chemin expiré absent de attachments_expired_paths.");
+      const rm1 = await storageCall("DELETE", bucket, { corps: JSON.stringify({ prefixes: [prep1.storage_path] }), contentType: "application/json" });
+      exiger(rm1.statut >= 200 && rm1.statut < 300, `Suppression Storage sur fichier expiré refusée : HTTP ${rm1.statut} ${rm1.texte}`);
+      exiger(await compterObjets(prep1.storage_path) === 0, "Le fichier expiré existe encore dans storage.objects après DELETE.");
+      const marked1 = await parent.rpc("attachments_mark_purged", { p_ids: [prep1.id] });
+      exiger(marked1 === 1, `attachments_mark_purged après DELETE : ${marked1} (attendu 1).`);
+
+      // 2) Effacement du message par le parent -> chemin mis en file -> DELETE Storage -> zéro objet restant.
+      const prep2 = await parent.rpc("attachment_prepare_upload", {
+        p_child_id: lea.enfantId, p_kind: "image", p_mime_type: "image/jpeg",
+        p_file_name: "essai-s35-del.jpg", p_size_bytes: jpeg.byteLength,
+      });
+      const up2 = await storageCall("POST", `${bucket}/${prep2.storage_path}`, { corps: jpeg, contentType: "image/jpeg" });
+      exiger(up2.statut >= 200 && up2.statut < 300, `2e téléversement Storage refusé : HTTP ${up2.statut} ${up2.texte}`);
+      const [msg2] = await parent.inserer("messages", { family_id: lea.familleId, child_id: lea.enfantId, sender: "parent", body: "Photo essai S35.6 (effacement)" });
+      await parent.rpc("attachment_attach_message", { p_attachment_ids: [prep2.id], p_message_id: msg2.id });
+      await parent.rpc("history_erase", {
+        p_kind: "messages", p_child_id: lea.enfantId, p_family_id: lea.familleId, p_ids: [msg2.id], p_dry_run: false,
+      });
+      const exp2 = await parent.rpc("attachments_expired_paths", { p_family_id: lea.familleId, p_child_id: lea.enfantId });
+      const entry2 = (Array.isArray(exp2) ? exp2 : []).find((x) => x.storage_path === prep2.storage_path);
+      exiger(entry2, "Après effacement du message, le fichier joint n'apparaît pas dans attachments_expired_paths.");
+      const rm2 = await storageCall("DELETE", bucket, { corps: JSON.stringify({ prefixes: [prep2.storage_path] }), contentType: "application/json" });
+      exiger(rm2.statut >= 200 && rm2.statut < 300, `Suppression Storage après effacement du message refusée : HTTP ${rm2.statut} ${rm2.texte}`);
+      exiger(await compterObjets(prep2.storage_path) === 0, "Le fichier d'un message effacé existe encore dans storage.objects.");
+      const marked2 = await parent.rpc("attachments_mark_purged", { p_ids: [entry2.id] });
+      exiger(marked2 === 1, `Retrait de la file d'effacement : ${marked2} (attendu 1).`);
+      return "Vraie API Storage : envoi JPEG OK, SVG refusé, fichier expiré effacé (0 reste), fichier d'un message effacé purgé via file (0 reste).";
     });
   },
 };

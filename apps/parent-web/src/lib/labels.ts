@@ -65,6 +65,8 @@ export const AUDIT_ACTIONS = [
   "telegram_bot_token_set", "telegram_bot_token_cleared", "telegram_linked", "telegram_unlinked",
   // LOT 25 — effacement d'un historique.
   "history_erased",
+  // Lot B6 — nettoyage automatique par semaine sous pression du stockage.
+  "storage_auto_pruned",
 ] as const;
 type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

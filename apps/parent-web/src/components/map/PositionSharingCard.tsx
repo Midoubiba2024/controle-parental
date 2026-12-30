@@ -31,7 +31,7 @@ export function PositionSharingCard({ child, loc }: { child: Child; loc: ReturnT
     return () => window.clearInterval(id);
   }, [application, requestedSec]);
   // Positions gardées, environ : fréquence serrée × longue conservation = beaucoup de lignes.
-  const retentionDays = s?.retention_days ?? 30;
+  const retentionDays = s?.retention_days ?? 90;
   const kept = mode === "periodic" ? positionsKept(retentionDays, requestedSec) : 0;
 
   return (

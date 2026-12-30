@@ -66,6 +66,8 @@ object ClockRebase {
         val anchorProcess: String? = null,
         /** Changements d'heure mesurés depuis l'appairage (ms, signés), du plus ancien au plus récent. */
         val changes: List<Long> = emptyList(),
+        /** Lot B7 (§4.2) : heure murale observée (epoch ms) de chaque changement de [changes], alignée par index. */
+        val changeWalls: List<Long> = emptyList(),
         /** Démarrage de l'ancrage clos proprement (décalage mesuré jusqu'à l'extinction). */
         val closed: Boolean = false,
         /** « Supposer le pire » : rien d'antérieur n'est compté (0 = aucun), dans le repère de sa notation. */
@@ -125,6 +127,9 @@ object ClockRebase {
         val delta = (now - s.anchorWall) - (nowElapsed - s.anchorElapsed)
         if (abs(delta) <= THRESHOLD_MS) return Step(base, changed = base !== s)
         var changes = s.changes + delta
+        val paddedWalls = if (s.changeWalls.size == s.changes.size) s.changeWalls
+        else List(s.changes.size) { i -> s.changeWalls.getOrElse(i) { 0L } }
+        var changeWalls = paddedWalls + now
         var merged = s.seq - s.changes.size > 0
         var bMin = s.blockMin
         var bMax = s.blockMax
@@ -136,9 +141,13 @@ object ClockRebase {
             bMin = minOf(bMin + c1, c1)
             bMax = maxOf(bMax + c1, c1)
             changes = listOf(c0 + c1) + changes.drop(2)
+            changeWalls = listOf(maxOf(changeWalls[0], changeWalls[1])) + changeWalls.drop(2)
         }
         return Step(
-            base.copy(anchorWall = now, anchorElapsed = nowElapsed, changes = changes, seq = s.seq + 1, blockMin = bMin, blockMax = bMax),
+            base.copy(
+                anchorWall = now, anchorElapsed = nowElapsed, changes = changes, changeWalls = changeWalls,
+                seq = s.seq + 1, blockMin = bMin, blockMax = bMax,
+            ),
             changed = true,
         )
     }
@@ -226,6 +235,23 @@ object ClockRebase {
             },
             cap = Int.MAX_VALUE,
         )
+    }
+
+    /**
+     * Lot B7 (§4.2) — Défaut autour de minuit : si l'heure du téléphone est avancée après minuit,
+     * Android re-date l'usage de la veille d'autant et l'amène dans le nouveau jour, où il serait
+     * compté une seconde fois. Borne le début du jour [[dayStartMs], [dayEndMs]) à `dayStartMs + décalage`
+     * pour le décalage positif net survenu pendant ce jour (jamais au-delà de [dayEndMs]).
+     */
+    fun dayStartFloor(dayStartMs: Long, dayEndMs: Long, s: State): Long {
+        if (s.changes.isEmpty() || dayEndMs <= dayStartMs) return dayStartMs
+        var netInDay = 0L
+        val count = minOf(s.changes.size, s.changeWalls.size)
+        for (i in 0 until count) {
+            val wall = s.changeWalls[i]
+            if (wall in dayStartMs until dayEndMs) netInDay += s.changes[i]
+        }
+        return if (netInDay > 0L) minOf(dayEndMs, dayStartMs + netInDay) else dayStartMs
     }
 
     /**

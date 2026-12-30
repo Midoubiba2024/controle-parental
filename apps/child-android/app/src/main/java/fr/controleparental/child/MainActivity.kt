@@ -52,6 +52,7 @@ import androidx.lifecycle.lifecycleScope
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.FgsPolicy
+import fr.controleparental.child.service.LegacyAppGuard
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.service.Unenrollment
 import fr.controleparental.child.ui.MyDataScreen
@@ -75,6 +76,9 @@ class MainActivity : ComponentActivity() {
     /** Notifications autorisées (app + canal « supervision ») — relu à chaque reprise. */
     private var notificationsAllowed by mutableStateOf(true)
 
+    /** Ancienne application (fr.controleparental.child) encore installée en même temps. */
+    private var legacyAppInstalled by mutableStateOf(false)
+
     /** Change à chaque retour au premier plan : l'écran « mes données » relit ses états. */
     private var resumeTick by mutableIntStateOf(0)
 
@@ -89,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         notificationsAllowed = SupervisionService.notificationsAllowed(this)
+        legacyAppInstalled = LegacyAppGuard.isLegacyInstalled(this)
         resumeTick++
         // LOT 13d (S5) — relance du service à CHAQUE retour au premier plan, si
         // enrôlé : l'app est à l'écran, Android accorde alors le type `location`
@@ -121,6 +126,7 @@ class MainActivity : ComponentActivity() {
         // Écran recréé (rotation) : l'onglet affiché est déjà gardé, la demande ne compte qu'une fois.
         if (savedInstanceState == null && intent?.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
 
+        legacyAppInstalled = LegacyAppGuard.isLegacyInstalled(this)
         val store = SupervisionStore(this)
         if (store.isEnrolled) {
             // Vérifier que le parent n'a pas retiré l'appareil entre-temps
@@ -153,6 +159,7 @@ class MainActivity : ComponentActivity() {
                             resumeTick = resumeTick,
                             messagesAskedAt = messagesAskedAt,
                             topBanner = {
+                                if (legacyAppInstalled) LegacyAppBanner { openLegacyUninstall() }
                                 // Transparence (LOT 12b) : sans notification, la supervision
                                 // ne se voit plus — collecte et analyse sont suspendues (seul
                                 // l'état des permissions est signalé au parent) ; on explique
@@ -161,11 +168,24 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     } else {
-                        PairingScreen(store = store, notice = unenrolled)
+                        PairingScreen(
+                            store = store,
+                            notice = unenrolled,
+                            legacyBlocked = legacyAppInstalled,
+                            topBanner = if (legacyAppInstalled) {
+                                { LegacyAppBanner { openLegacyUninstall() } }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
         }
+    }
+
+    private fun openLegacyUninstall() {
+        runCatching { startActivity(LegacyAppGuard.detailsIntent()) }
     }
 
     private fun openNotificationSettings() {
@@ -179,6 +199,34 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+    }
+}
+
+/** Bandeau : ancienne application fr.controleparental.child encore installée (bascule). */
+@Composable
+private fun LegacyAppBanner(onUninstall: () -> Unit) {
+    val c = ChildThemeColors.current
+    Card(
+        modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = c.warningBg, contentColor = c.warningInk),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                stringResource(R.string.legacy_app_banner_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.legacy_app_banner_body),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onUninstall, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.legacy_app_banner_button), style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 

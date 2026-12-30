@@ -22,7 +22,7 @@ export const DATABASE_ALERT = 0.85;
 const MEGABYTE = 1024 * 1024;
 
 /** Les gros historiques d'une famille, dans l'ordre où ils sont affichés. */
-export const DATABASE_PARTS = ["locations", "sos_photos", "web", "messages"] as const;
+export const DATABASE_PARTS = ["locations", "sos_photos", "web", "messages", "attachments"] as const;
 export type DatabasePart = (typeof DATABASE_PARTS)[number];
 
 export type DatabaseLevel = "ok" | "attention" | "alert";
@@ -32,6 +32,11 @@ export interface DatabaseUsage {
   usedBytes: number;
   /** Place offerte par l'hébergeur, en octets. */
   limitBytes: number;
+  /** Lot B6 : estimation des données vivantes (optionnelle sur serveur antérieur à 0113). */
+  liveBytes?: number;
+  /** Lot B6 / B3 : poids des pièces jointes de la famille et plafond (optionnels). */
+  attachmentsBytes?: number;
+  attachmentsLimitBytes?: number;
   /** Part de chaque historique de la famille, en octets ; absente si le serveur ne l'a pas donnée. */
   family: Partial<Record<DatabasePart, number>>;
 }
@@ -51,7 +56,17 @@ export function parseDatabaseUsage(raw: unknown): DatabaseUsage | null {
     const size = bytes(given[part]);
     if (size !== null) family[part] = size;
   }
-  return { usedBytes, limitBytes, family };
+  const liveBytes = bytes(r.live_bytes);
+  const attachmentsBytes = bytes(r.attachments_bytes);
+  const attachmentsLimitBytes = bytes(r.attachments_limit_bytes);
+  return {
+    usedBytes,
+    limitBytes,
+    ...(liveBytes !== null ? { liveBytes } : {}),
+    ...(attachmentsBytes !== null ? { attachmentsBytes } : {}),
+    ...(attachmentsLimitBytes !== null && attachmentsLimitBytes > 0 ? { attachmentsLimitBytes } : {}),
+    family,
+  };
 }
 
 /**

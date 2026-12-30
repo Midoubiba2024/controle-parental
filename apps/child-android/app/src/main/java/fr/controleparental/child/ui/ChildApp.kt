@@ -63,9 +63,9 @@ private val TABS = listOf(
     TabSpec(ChildTab.HOME, R.string.nav_home, ChildIcons.Home, "onglet-accueil"),
     TabSpec(ChildTab.MESSAGES, R.string.nav_messages, ChildIcons.Message, "onglet-messages"),
     TabSpec(ChildTab.RULES, R.string.nav_rules, ChildIcons.Rules, "onglet-regles"),
-    // « Mes données » : le nom donné à cet écran par les notices légales et par la console.
+    // « Mes données » : le nom donné à cet écran par les notices légales et par l'application parent.
     TabSpec(ChildTab.SHARED, R.string.mydata_title, ChildIcons.Eye, "onglet-partage"),
-    TabSpec(ChildTab.SETTINGS, R.string.nav_settings, ChildIcons.Settings, "onglet-reglages"),
+    TabSpec(ChildTab.SETTINGS, R.string.nav_settings, ChildIcons.Smartphone, "onglet-reglages"),
 )
 
 /**

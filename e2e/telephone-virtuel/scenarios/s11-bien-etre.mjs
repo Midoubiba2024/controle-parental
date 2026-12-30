@@ -3,7 +3,7 @@ import { jusqua, resteAbsent, dormir, lancer, normaliser, contient } from "../li
 import { exiger, ecouteurRelie, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
-const ECOUTEUR = `${APPLI}/${APPLI}.safety.SafetyNotificationListener`;
+const ECOUTEUR = `${APPLI}/fr.controleparental.child.safety.SafetyNotificationListener`;
 // Mot-témoin glissé dans la notification : il ne doit JAMAIS sortir du téléphone.
 const TEMOIN = "ZEBRE";
 

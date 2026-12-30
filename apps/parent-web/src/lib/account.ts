@@ -1,6 +1,7 @@
 // LOT 15 — Compte parent : double authentification (TOTP, Supabase Auth),
 // codes de secours (RPC 0045), mot de passe, e-mail, suppression (RPC 0046).
 import { supabase } from "./supabase";
+import { purgeAllAttachmentsBeforeDelete } from "./attachments";
 import { errorMessage, t } from "../i18n";
 import { isTotp } from "./accountLogic";
 import { appBaseUrl, type DeletionDecision, type DeletionFamily } from "./accountLogic";
@@ -216,6 +217,16 @@ export async function deletionPreview(): Promise<{ families?: DeletionFamily[]; 
 }
 
 export async function deleteAccount(decisions: DeletionDecision[]): Promise<string | null> {
+  // Point B.2 : pour chaque famille supprimée avec le compte, effacer d'abord ses
+  // pièces jointes dans Storage tant que le propriétaire en a encore le droit.
+  for (const d of decisions) {
+    if (d.action === "delete") {
+      const purged = await purgeAllAttachmentsBeforeDelete(d.family_id, null);
+      if (purged.remaining > 0 || purged.error) {
+        return t("views.privacy.attachmentsPurgeFailed");
+      }
+    }
+  }
   const { error } = await supabase.rpc("delete_my_account", { p_decisions: decisions });
   if (error) return errorMessage(error);
   // Le compte n'existe plus : on efface seulement la session locale.

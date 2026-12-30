@@ -230,6 +230,7 @@ class SupervisionStore(context: Context) {
      * rendre le statut de propriétaire de l'appareil ([UnenrollReason.DEVICE_REMOVED]).
      */
     fun unenroll(reason: UnenrollReason, majority: Boolean = false) {
+        val previous = load()
         prefs.edit().clear()
             .putString(KEY_UNENROLL_REASON, reason.name)
             // LOT 21 — fin à 18 ans : seulement le message de l'écran d'appairage.
@@ -240,7 +241,7 @@ class SupervisionStore(context: Context) {
         _current.value = null
         _callConsents.value = null
         _unenrolled.value = reason
-        Unenrollment.releaseAsync(appContext, reason)
+        Unenrollment.releaseAsync(appContext, reason, previous)
     }
 
     /** Message de désenrôlement affiché : consommé par l'écran d'appairage. */
@@ -381,6 +382,7 @@ class SupervisionStore(context: Context) {
             anchorBoot = prefs.getInt(KEY_CLOCK_ANCHOR_BOOT, -1),
             anchorProcess = prefs.getString(KEY_CLOCK_ANCHOR_PROCESS, null),
             changes = ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)),
+            changeWalls = ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGE_WALLS, null)),
             closed = prefs.getBoolean(KEY_CLOCK_CLOSED, false),
             worstFloor = prefs.getLong(KEY_CLOCK_WORST_FLOOR, 0L),
             seq = prefs.getInt(KEY_CLOCK_SEQ, ClockRebase.changesFromJson(prefs.getString(KEY_CLOCK_CHANGES, null)).size),
@@ -399,6 +401,7 @@ class SupervisionStore(context: Context) {
             .putInt(KEY_CLOCK_ANCHOR_BOOT, st.anchorBoot)
             .putString(KEY_CLOCK_ANCHOR_PROCESS, st.anchorProcess)
             .putString(KEY_CLOCK_CHANGES, ClockRebase.changesToJson(st.changes))
+            .putString(KEY_CLOCK_CHANGE_WALLS, ClockRebase.changesToJson(st.changeWalls))
             .putBoolean(KEY_CLOCK_CLOSED, st.closed)
             .putLong(KEY_CLOCK_WORST_FLOOR, st.worstFloor)
             .putInt(KEY_CLOCK_SEQ, st.seq)
@@ -695,6 +698,7 @@ class SupervisionStore(context: Context) {
         private const val KEY_CLOCK_ANCHOR_ELAPSED = "clock_anchor_elapsed"
         private const val KEY_CLOCK_ANCHOR_BOOT = "clock_anchor_boot"
         private const val KEY_CLOCK_CHANGES = "clock_changes"
+        private const val KEY_CLOCK_CHANGE_WALLS = "clock_change_walls"
         private const val KEY_CLOCK_ANCHOR_PROCESS = "clock_anchor_process"
         private const val KEY_CLOCK_CLOSED = "clock_closed"
         private const val KEY_CLOCK_WORST_FLOOR = "clock_worst_floor"

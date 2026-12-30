@@ -794,7 +794,7 @@ update public.commands set status = 'cancelled' where child_id = :'lea' and type
 select t.ok(exists (select 1 from public.audit_log where action = 'command.cancelled' and subject_child_id = :'lea'), 'F1 annulation d''une commande journalisée');
 
 select count(*) as before_noop from public.audit_log where subject_child_id = :'lea' \gset
-update public.location_settings set retention_days = 30 where child_id = :'lea';
+update public.location_settings set retention_days = 90 where child_id = :'lea';
 select t.ok((select count(*) = :before_noop from public.audit_log where subject_child_id = :'lea'), 'F2 réenregistrer un réglage à l''identique n''ajoute rien au journal');
 update public.location_settings set mode = 'on_demand', retention_days = 14 where child_id = :'lea';
 select t.ok(exists (select 1 from public.audit_log where action = 'location_settings.update' and subject_child_id = :'lea'
