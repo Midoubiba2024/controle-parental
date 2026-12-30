@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir, lancer } from "../lib/outils.mjs";
+import { jusqua, dormir, lancer, NonVerifiable } from "../lib/outils.mjs";
 import { boutonsDUrgence, ouvrirComposeur } from "./s20-sos-onglets.mjs";
 import { exiger, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, egal } from "../lib/textes.mjs";
@@ -127,6 +127,21 @@ export default {
     const resolu = async (domaine) => (await tel.resoudreCommeAppli(domaine)).resolu;
     const statut = async (depuis = "-infinity") => (await base.lignes(
       `select vpn_active, updated_at, updated_at > '${depuis}' as recent, to_jsonb(f)->>'bypass_reason' as raison from public.filter_status f where device_id = '${cible.appareilId}'`))[0];
+    // La perte d’un réseau secondaire remet les échecs à zéro. Un nom neuf toutes les
+    // 9 à 10 s entretient le trafic sans que l’attente du DNS retarde les contrôles.
+    const attendreSuspension = (lire, options) => {
+      let prochaineSonde = 0;
+      return jusqua(async () => {
+        const suspension = await lire();
+        const maintenant = Date.now();
+        if (!suspension && maintenant >= prochaineSonde) {
+          prochaineSonde = maintenant + 9_000;
+          void tel.resoudreCommeAppli(`essai-${maintenant}.example.com`)
+            .catch((e) => journal(`      Sonde DNS sans réponse : ${e.message}`));
+        }
+        return suspension;
+      }, options);
+    };
     const journalFiltre = async () => tel.shell("logcat -d -v time -s FiltreDns:* FiltreDnsEssai:*", { tolere: true, delai: 30_000 });
     const compter = (texte, motif) => (texte.match(motif) ?? []).length;
     const sauverJournal = async (nom) => {
@@ -189,9 +204,7 @@ export default {
       await verifierS28("S28.2", async () => {
         exiger(/^OK amont muet/.test(await ordre("amont-muet")), "Les crochets d'essai ne répondent pas.");
         t0 ??= await base.maintenant();
-        // Une requête de plus nourrit la veille (sans trafic, elle n'a rien à constater).
-        await tel.resoudreCommeAppli(neuf()).catch(() => null);
-        const s = await jusqua(async () => {
+        const s = await attendreSuspension(async () => {
           const l = await statut(t0);
           return l && !l.vpn_active && l.raison === "upstream_unreachable" && l.recent ? l : null;
         }, { delai: 180_000, pas: 5_000, quoi: "l'état « suspendu (amont injoignable) » remonté au parent" });
@@ -308,8 +321,7 @@ export default {
       let alerte;
       await verifierS28("S28.8", async () => {
         exiger(/^OK amont muet/.test(await ordre("amont-muet")), "Le service DNS doit être muet.");
-        await tel.resoudreCommeAppli(`essai-${Date.now()}.example.com`).catch(() => null);
-        await jusqua(async () => (await episodes(debut)).length,
+        await attendreSuspension(async () => (await episodes(debut)).length,
           { delai: 180_000, pas: 3_000, quoi: "la seconde suspension du filtre" });
         alerte = await jusqua(async () => {
           const [e] = await episodes(debut);
@@ -322,6 +334,7 @@ export default {
       });
       await verifierS28("S28.9", async () => {
         await ordre("amont-normal");
+        if (!alerte) throw new NonVerifiable("Aucune alerte observée en S28.8. Impossible de vérifier son rétablissement.");
         await jusqua(async () => (await episodes(debut))[0]?.detail?.restored,
           { delai: 180_000, pas: 3_000, quoi: "la protection rétablie dans la même alerte" });
         const lignes = await episodes(debut);
