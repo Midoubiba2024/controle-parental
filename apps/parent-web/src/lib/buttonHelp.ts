@@ -13,7 +13,7 @@ export type HelpKey =
   | "lock_now" | "block_phone" | "unblock_phone" | "pause" | "resume" | "ring" | "ring_stop"
   | "family_pause" | "family_resume"
   | "locate" | "period" | "send_message" | "message_mode" | "emoji"
-  | "save" | "rule_guide" | "rule_filter" | "validate_app" | "add_schedule" | "approve" | "deny" | "bonus"
+  | "save" | "command_filter" | "rule_guide" | "rule_filter" | "validate_app" | "add_schedule" | "approve" | "deny" | "bonus"
   | "mark_read" | "mark_all_read" | "select_mode" | "delete" | "clear_all"
   | "export" | "open_page" | "show_more" | "retry" | "cancel" | "close" | "generic";
 

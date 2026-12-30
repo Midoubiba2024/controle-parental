@@ -1194,7 +1194,9 @@ essai("Effacer des commandes : la sélection survit aux nouvelles", async () => 
   for (let i = 0; i < 6; i++) serveur.commande("message", { ilYaMs: (7 - i) * H, statut: "acked", resultat: "message_shown", payload: { message: `Bonjour ${i}`, level: "normal" } });
   await avecPage(serveur, async (page) => {
     await ouvrir(page, "history");
-    const cases = historique(page).locator("ul.plain input.row-check");
+    const cases = historique(page).locator("ul.alert-list input.row-check");
+    assert.equal(await historique(page).getByRole("checkbox").count(), 0);
+    await bouton(historique(page), "Sélectionner").click();
     await cases.last().check();
     const zone = await ouvrir(page, "instant");
     await bouton(zone, LOCK).click();
@@ -1225,7 +1227,7 @@ essai("Horloge du parent fausse, ou serveur sans public.server_now()", async () 
       await serveur.calme(page);
       assert.ok(await bouton(zone, LOCK).isDisabled());
       await ouvrir(page, "history");
-      assert.equal(await historique(page).locator("ul.plain").getByText("Expirée").count(), 0);
+      assert.equal(await historique(page).locator("ul.alert-list").getByText("Expirée").count(), 0);
       ok(`horloge du parent qui ${quoi} : pause, sonnerie et attente restent justes`);
     });
   }
@@ -1649,6 +1651,24 @@ essai("Bonus ciblé par catégorie et application", async () => {
     await apps.getByRole("searchbox").fill("duolingo");
     assert.match(await apps.locator(".app-rule-row", { hasText: "Duolingo" }).innerText(), /17.min de bonus/);
     ok("Bonus ciblés sans doublon et visibles par application");
+  });
+});
+
+essai("Commandes groupées avec filtre par type", async () => {
+  const s = new ServeurRegles();
+  s.commande("pause", { ilYaMs: 25 * H, statut: "acked", resultat: "paused" });
+  s.commande("lock_now", { statut: "acked", resultat: "screen_locked" });
+  await avecPage(s, async (page) => {
+    const panneau = await ouvrir(page, "history");
+    assert.equal(await panneau.locator(".alerts-day-head").count(), 2);
+    assert.equal(await panneau.locator(".alert-item").count(), 2);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (captures) await page.screenshot({ path: join(captures, `commandes-${width}.png`), fullPage: true });
+    }
+    await panneau.locator(".rule-filters button").last().click();
+    assert.equal(await panneau.locator(".alert-item").count(), 1);
+    ok("Deux jours puis un seul type de commande");
   });
 });
 

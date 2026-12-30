@@ -780,6 +780,8 @@ const fr = {
       },
       history: {
         title: "Dernières commandes",
+        filter: "Type de commande",
+        all: "Toutes",
         empty: "Aucune commande envoyée récemment.",
         resume: { one: "La dernière commande envoyée au téléphone", other: "Les {count} dernières commandes envoyées au téléphone" },
       },
@@ -3819,6 +3821,7 @@ const fr = {
       nav_screen: "Affiche l’évolution détaillée du temps d’écran sur la période choisie. Lecture seule.",
       nav_apps: "Montre toutes les applications installées ainsi que le bilan « Réseaux sociaux et vidéo ». Lecture seule.",
       nav_calls: "Affiche le journal des appels si votre enfant a accepté ce partage (jamais le contenu ni les numéros d’urgence).",
+      command_filter: "Affiche les dernières commandes du type choisi. La sélection est effacée quand le filtre change.",
       rule_guide: "Ouvre le tableau qui compare les effets de chaque choix.",
       rule_filter: "Filtre les applications selon leur règle ou leur installation récente. Le nombre tient compte de la recherche.",
       nav_rules: "Ouvre les réglages de contrôle : pause, blocage, limites de temps, plannings et règles par application. Chaque règle est visible par l’enfant.",

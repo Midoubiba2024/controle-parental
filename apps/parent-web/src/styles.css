@@ -2912,3 +2912,8 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 .bonus-targets { max-height: 250px; overflow: auto; }
 .bonus-targets .check { align-items: center; padding: 6px; border-bottom: 1px solid var(--c-divider); }
 .bonus-targets .check span:last-child { margin-inline-start: auto; }
+
+.history-day .alert-head, .command-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.history-day .alert-time { margin-inline-start: auto; }
+.history-day .alert-body { overflow-wrap: anywhere; }
+.rules-cols button[aria-controls="commands-tools"] { min-height: 44px; }
