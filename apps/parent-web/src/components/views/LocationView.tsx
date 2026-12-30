@@ -26,7 +26,7 @@ import { dayStillThere } from "../../lib/pageLogic";
 import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
 import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
 import {
-  byDevice, dayKeyOf, dayStart, fixesToTrack, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, retentionGap, runsOf,
+  byDevice, dayKeyOf, dayStart, fixesToTrack, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, periodOf, retentionGap, runsOf,
   STOP_MIN_MS, stepsOf, tripsFromTrack, typicalIntervalMinutes, zoneRefs,
   type DayInfo, type Period, type Step, type TripSummary,
 } from "../../lib/trajets";
@@ -60,10 +60,13 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const loc = useLocation(familyId, child.id);
   const days = useLocationDays(child.id);
   const texts = useStepTexts();
+  const today = dayKeyOf(new Date());
   // Serveur d'avant la migration 0109 : jour choisi parmi ceux des positions chargées.
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  // Période choisie, pour CET enfant (jamais reportée sur un autre).
-  const [choice, setChoice] = useState<{ childId: string; period: Period | null }>({ childId: child.id, period: null });
+  // Période choisie, pour CET enfant (P1 : « Aujourd'hui » par défaut, jamais reportée sur un autre).
+  const [choice, setChoice] = useState<{ childId: string; period: Period | null }>(() => ({
+    childId: child.id, period: periodOf("day", today),
+  }));
   const [trackVersion, setTrackVersion] = useState(0);
   const [focus, setFocus] = useState<(MapFocus & { step: Step | null }) | null>(null);
   const [mapMoved, setMapMoved] = useState(false);
@@ -79,12 +82,13 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const addressAbort = useRef<AbortController | null>(null);
   const mapBox = useRef<HTMLDivElement | null>(null);
 
-  const wanted = days.state === "ok" && choice.childId === child.id ? choice.period : null;
+  const wanted = days.state === "ok"
+    ? (choice.childId === child.id ? choice.period : periodOf("day", today))
+    : null;
   const track = useLocationTrack(child.id, wanted, trackVersion);
   // Les deux fonctions arrivent ensemble ; si la seconde manque quand même, comme un serveur d'avant.
   const byPeriod = days.state === "ok" && !track.absent;
   const period = byPeriod ? wanted : null;
-  const today = dayKeyOf(new Date());
   const choosePeriod = (p: Period | null) => { setChoice({ childId: child.id, period: p }); setFocus(null); };
 
   const last = loc.fixes[0] ?? null;
@@ -311,30 +315,35 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
       const p = g.points[g.points.length - 1];
       if (p && (!best || p.ms > best.ms)) best = { lat: p.lat, lng: p.lng, ms: p.ms };
     }
-    return best ? { lat: best.lat, lng: best.lng } : null;
+    return best;
   }, [periodView]);
   const currentPos = useMemo(() => (last ? { lat: last.latitude, lng: last.longitude } : null), [last]);
   const followPoint = useMemo(() => {
-    if (isMultiDay) return currentPos ?? periodLastPoint;
-    if (period) return periodLastPoint ?? (periodIsLive(period, today) ? currentPos : null);
+    if (isMultiDay) return currentPos ?? (periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : null);
+    if (period) {
+      if (periodIsLive(period, today) && last && localDayKey(last.captured_at) === today) {
+        const lastMs = Date.parse(last.captured_at);
+        if (!periodLastPoint || lastMs >= periodLastPoint.ms) return currentPos;
+      }
+      return periodLastPoint ? { lat: periodLastPoint.lat, lng: periodLastPoint.lng } : (periodIsLive(period, today) ? currentPos : null);
+    }
     if (selectedDay) {
       const head = shown[shown.length - 1];
       return head ? { lat: head.latitude, lng: head.longitude } : null;
     }
     return currentPos;
-  }, [isMultiDay, period, periodLastPoint, currentPos, today, selectedDay, shown]);
+  }, [isMultiDay, period, periodLastPoint, currentPos, last, today, selectedDay, shown]);
 
-  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernière position connue).
+  // Lot B4 : point ciblé pour « Afficher l'adresse exacte » (point/arrêt choisi, ou dernière position affichée).
   const addressTarget = useMemo(() => {
     if (focus && focus.points.length === 1) {
       const p = focus.points[0];
       return { key: `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`, lat: p.lat, lng: p.lng };
     }
-    if (!period && last) {
-      return { key: `${last.latitude.toFixed(5)},${last.longitude.toFixed(5)}`, lat: last.latitude, lng: last.longitude };
-    }
+    const base = !period ? currentPos : !isMultiDay ? (followPoint ?? currentPos) : null;
+    if (base) return { key: `${base.lat.toFixed(5)},${base.lng.toFixed(5)}`, lat: base.lat, lng: base.lng };
     return null;
-  }, [focus, period, last]);
+  }, [focus, period, isMultiDay, followPoint, currentPos]);
 
   useEffect(() => () => { addressAbort.current?.abort(); }, []);
 

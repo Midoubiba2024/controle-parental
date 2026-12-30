@@ -172,9 +172,13 @@ const capture = (page, nom) => page.screenshot({ path: join(app.captures, `${nom
 const ORDINATEUR = { taille: { width: 1280, height: 900 } };
 
 const vues = (page) => page.getByRole("group", { name: J.viewsLabel });
-/** Ouvre la vue « Réseaux sociaux et vidéo » du journal. */
+/** Ouvre la vue « Réseaux sociaux et vidéo » du journal, sur toute la période chargée. */
 async function ouvrirVue(page) {
   await vues(page).waitFor();
+  const grpPeriode = page.getByRole("group", { name: J.periodLabel });
+  if (await grpPeriode.count()) {
+    await grpPeriode.getByRole("button", { name: "Tout", exact: true }).click();
+  }
   await vues(page).getByRole("button", { name: J.view.socialVideo, exact: true }).click();
   await page.getByTestId("social-video-journal").waitFor();
   await repos(page);

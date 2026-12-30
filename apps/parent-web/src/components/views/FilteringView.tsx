@@ -20,7 +20,10 @@ import {
   matchingPreset,
 } from "../../lib/filterJournal";
 import { FILTER_LIST_SIZES } from "../../lib/filterLists";
-import { fmtAgo, fmtAt, fmtDateTime, localDayKey } from "../../lib/format";
+import { fmtAgo, fmtAt, fmtDateTime, dayKey, localDayKey } from "../../lib/format";
+import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
+import { periodRange, type PeriodChoice } from "../../lib/periods";
+import { useStepValue } from "../../lib/navigationSteps";
 import type { CSSProperties, RefObject } from "react";
 import {
   Ban, BellRing, CircleCheck, CirclePause, FolderOpen, Hand, Info, Plus, Search, ShieldAlert, ShieldCheck,
@@ -854,6 +857,8 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
   const actions = useActions();
   const [view, setView] = useState<JournalView>("sites");
   const [selecting, setSelecting] = useState(false);
+  const [journalPeriod, setJournalPeriod] = useStepValue<PeriodChoice>("filtering.journalPeriod", "today", "filter");
+  const today = dayKey(0);
   const { journalSearch, setJournalSearch } = f;
   const [queryInput, setQueryInput] = useState(journalSearch.query);
   const p = effectivePolicy(f.policy);
@@ -867,9 +872,18 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
     return () => window.clearTimeout(id);
   }, [view, queryInput, journalSearch.query, journalSearch.filter, setJournalSearch]);
 
+  const periodEvents = useMemo(() => {
+    if (journalPeriod === "all") return f.events;
+    const { from, to } = periodRange(journalPeriod, today);
+    return f.events.filter((e) => {
+      const d = localDayKey(e.occurred_at);
+      return d >= from && d <= to;
+    });
+  }, [f.events, journalPeriod, today]);
+
   const ctx = useMemo(() => ({ rules: f.rules, whitelistOnly: p.whitelist_only }), [f.rules, p.whitelist_only]);
-  const days = useMemo(() => groupJournal(f.events, { ...ctx, query: journalSearch.query, filter: journalSearch.filter }),
-    [f.events, ctx, journalSearch.query, journalSearch.filter]);
+  const days = useMemo(() => groupJournal(periodEvents, { ...ctx, query: journalSearch.query, filter: journalSearch.filter }),
+    [periodEvents, ctx, journalSearch.query, journalSearch.filter]);
   // LOT 25 — une ligne = un site un jour donné (ses événements chargés) ;
   // « Tout sélectionner (sur ce filtre) » : les lignes de la recherche en cours.
   const groupIds = useMemo(() => {
@@ -878,8 +892,8 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
     return m;
   }, [days]);
   const webSel = useEraseSelection(useMemo(() => [...groupIds.keys()], [groupIds]));
-  const engines = useMemo(() => searchEnginesUsed(f.events), [f.events]);
-  const socialVideo = useMemo(() => socialVideoUsed(f.events), [f.events]);
+  const engines = useMemo(() => searchEnginesUsed(periodEvents), [periodEvents]);
+  const socialVideo = useMemo(() => socialVideoUsed(periodEvents), [periodEvents]);
   const anyProtected = useMemo(() => days.some((d) => d.sites.some((s) => touchesProtected(s.site))), [days]);
 
   async function addBlock(site: string) {
@@ -921,7 +935,7 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
       {view === "sites" && (!empty || erased) ? (
         <EraseBar compact kind="web" familyId={familyId} child={child} sel={webSel}
           toScope={(keys) => ({ ids: keys.flatMap((k) => groupIds.get(k) ?? []) })}
-          onErased={onErased} filtered={searching}
+          onErased={onErased} filtered={searching || journalPeriod !== "all"}
           selecting={selecting} onSelectingChange={setSelecting}
           heading={
             <h2 style={{ margin: 0 }}>{t("views.filtering.journal.title")} <span className="muted small">{t("views.filtering.journal.subtitle")}</span></h2>
@@ -934,12 +948,16 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
           params={{ count: p.retention_days }} />
       </p>
 
-      <div className="seg screen-periods" role="group" aria-label={t("views.filtering.journal.viewsLabel")} style={{ marginBottom: 12 }}>
-        {views.map((v) => (
-          <button key={v} type="button" className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => changeView(v)}>
-            {t(`views.filtering.journal.view.${v}`)}
-          </button>
-        ))}
+      <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+        <div className="seg screen-periods" role="group" aria-label={t("views.filtering.journal.viewsLabel")}>
+          {views.map((v) => (
+            <button key={v} type="button" className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => changeView(v)}>
+              {t(`views.filtering.journal.view.${v}`)}
+            </button>
+          ))}
+        </div>
+        <PeriodPicker value={journalPeriod} options={WITH_ALL} onChange={setJournalPeriod}
+          label={t("views.filtering.journal.periodLabel")} />
       </div>
 
       {nothing && !erased ? (
@@ -984,7 +1002,17 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
             )
           ) : view === "sites" ? (
             days.length === 0 ? (
-              <p className="muted small" role="status">{t("views.filtering.journal.noMatch")}</p>
+              <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <p className="muted small" role="status" style={{ margin: 0 }}>
+                  {t(journalPeriod !== "all" && periodEvents.length === 0 && !searching
+                    ? "views.filtering.journal.emptyPeriod" : "views.filtering.journal.noMatch")}
+                </p>
+                {journalPeriod !== "all" && f.events.length > 0 && (
+                  <button type="button" className="link" data-help="period" onClick={() => setJournalPeriod("all")}>
+                    {t("views.filtering.journal.showAllPeriod")}
+                  </button>
+                )}
+              </div>
             ) : (
               <>
                 {days.map((d) => (

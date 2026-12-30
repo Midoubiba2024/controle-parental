@@ -190,16 +190,20 @@ const aucuneErreur = async (page, quoi) => egal(await page.locator("main .msg.er
 
 /* =============================== Jour ======================================== */
 cas("Jour : arrêts et trajets écrits avec leur zone, le trou est écrit et la carte ne le relie pas", "location", hierEtAujourdhui, async ({ s, page }) => {
-  egal(await periode(page).getByRole("button").allInnerTexts(), ["Récent", "Jour", "Semaine", "Mois", "De… à…"], "choix de période");
-  egal(await periode(page).getByRole("button", { name: "Récent" }).getAttribute("aria-pressed"), "true", "« Récent » d'abord, comme avant");
-  egal(s.recues("RPC location_track").length, 0, "aucune période lue tant que le parent n'en choisit pas");
-
-  await choisir(page, "Jour");
-  egal(await titreDePeriode(page), enToutesLettres(0), "le jour proposé est aujourd'hui");
+  egal(await periode(page).getByRole("button").allInnerTexts(), ["Aujourd’hui", "Hier", "Semaine", "Ce mois-ci", "De… à…", "Récent"], "choix de période");
+  egal(await periode(page).getByRole("button", { name: "Aujourd’hui" }).getAttribute("aria-pressed"), "true", "« Aujourd’hui » par défaut (P1)");
+  egal(await titreDePeriode(page), enToutesLettres(0), "le jour affiché est aujourd'hui");
   verifier(await auBout(page, "Jour suivant"), "« Jour suivant » mène à demain : il doit être sans effet, sans être « disabled »");
   await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
+  egal(s.recues("RPC location_track").length, 1, "journée d'aujourd'hui lue une fois à l'ouverture");
   await fleche(page, "Jour suivant").click({ force: true });   // sans attendre qu'elle soit « active » : elle ne le sera pas
   egal([await titreDePeriode(page), s.recues("RPC location_track").length], [enToutesLettres(0), 1], "« Jour suivant » au bout : ni demain affiché, ni lecture demandée");
+
+  // « Récent » reste disponible et revient sans relire location_track.
+  await choisir(page, "Récent");
+  egal(await periode(page).getByRole("button", { name: "Récent" }).getAttribute("aria-pressed"), "true", "« Récent » reste accessible");
+  await choisir(page, "Aujourd’hui");
+  await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
 
   await page.getByRole("button", { name: "Jour précédent" }).click();
   egal(await titreDePeriode(page), enToutesLettres(1), "jour précédent");
@@ -241,7 +245,6 @@ cas("Jour : arrêts et trajets écrits avec leur zone, le trou est écrit et la 
 });
 
 cas("P17 — Un arrêt dès 5 min : aide franche quand l'écart dépasse 5 min, renvoi vers la fréquence sans la modifier", "location", hierEtAujourdhui, async ({ s, page }) => {
-  await choisir(page, "Jour");
   await fleche(page, "Jour précédent").click();
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
   await resultat(page).getByText(/Un arrêt : au moins 5 minutes au même endroit/).waitFor();
@@ -275,7 +278,6 @@ cas("P17 — Avec des positions toutes les 2 min, un arrêt de 5 min est vu et a
     position(a(0, 0, 1), MAISON),
   ];
 }, async ({ page }) => {
-  await choisir(page, "Jour");
   await fleche(page, "Jour précédent").click();
   await resultat(page).getByText("8 positions · 1 arrêt · 2 trajets").waitFor();
   egal(await etapes(page), [
@@ -421,7 +423,6 @@ cas("Jour : deux téléphones du même enfant font deux listes, jamais un seul t
   t.devices.push({ ...t.devices[0], id: AUTRE_APPAREIL, label: "Téléphone de Léa", model: "Téléphone" });
   for (let q = 0; q <= 4; q++) t.location_fixes.push(position(a(1, 9, q * 15), entre(MAISON, ECOLE, 3), { device_id: AUTRE_APPAREIL }));
 }, async ({ page }) => {
-  await choisir(page, "Jour");
   await page.getByRole("button", { name: "Jour précédent" }).click();
   await resultat(page).getByText("38 positions · 5 arrêts · 2 trajets").waitFor();
   egal((await page.locator(".trip-device").allInnerTexts()).sort(), ["Tablette Android", "Téléphone de Léa"], "une liste par appareil");
@@ -443,12 +444,13 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
   await resultat(page).getByText(/une position toutes les 5 minutes est affichée/).waitFor();
   await resultat(page).getByText(/Les positions que vous avez demandées et celles d’un SOS sont toutes affichées/).waitFor();
 
+  const avantSemainePrec = s.recues("RPC location_track").length;
   await page.getByRole("button", { name: "Semaine précédente" }).click();
-  await jusquA(() => s.recues("RPC location_track").length === 2, "semaine précédente demandée");
+  await jusquA(() => s.recues("RPC location_track").length === avantSemainePrec + 1, "semaine précédente demandée");
   egal(Date.parse(semaine.p_from) - Date.parse(derniere(s, "RPC location_track").p_from) >= 6.9 * 86_400_000, true, "une semaine plus tôt");
   egal(await fleche(page, "Semaine suivante").getAttribute("aria-disabled"), "false", "« Semaine suivante » doit ramener à cette semaine");
 
-  await choisir(page, "Mois");
+  await choisir(page, "Ce mois-ci");
   const mois = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long", year: "numeric" }).format(new Date(derniere(s, "RPC location_track").p_from));
   egal((await titreDePeriode(page)).toLowerCase(), mois, "mois affiché");
   await resultat(page).getByText(/une position toutes les 15 minutes est affichée/).waitFor();
@@ -469,8 +471,11 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
   // Horloge figée en milieu de journée (14 h Paris) : même si l'essai tourne entre 0 h et 0 h 21,
   // la position qui arrive reste à plus de 20 min de celle de 00:01 et forme une étape distincte.
   await page.clock.install({ time: new Date(a(0, 14, 0)) });
-  const lectures = () => s.recues("RPC location_track").length;
-  await choisir(page, "Jour");
+  await choisir(page, "Hier");
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  const depart = s.recues("RPC location_track").length;
+  const lectures = () => s.recues("RPC location_track").length - depart;
+  await choisir(page, "Aujourd’hui");
   await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
   egal(lectures(), 1, "journée lue une fois");
 
@@ -506,7 +511,6 @@ cas("Aujourd'hui : une position qui arrive est ajoutée à la journée affichée
 
 cas("Écran de 320 px, texte agrandi à 200 % : la période, ses dates et la liste des arrêts ne dépassent pas", "location", hierEtAujourdhui, async ({ page }) => {
   const depasse = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  await choisir(page, "Jour");
   await fleche(page, "Jour précédent").click();
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
   egal(await depasse(), 0, "journée et liste des arrêts à 320 px");
@@ -525,11 +529,13 @@ cas("Écran de 320 px, texte agrandi à 200 % : la période, ses dates et la lis
 
 /* ============================ De… à… ========================================= */
 cas("De… à… : une date à venir, plus de 90 jours ou deux dates à l'envers sont refusées, sans rien demander au serveur", "location", hierEtAujourdhui, async ({ s, page }) => {
+  await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
+  const avant = s.recues("RPC location_track").length;
   await choisir(page, "De… à…");
   const [du, au] = [page.getByLabel("Du", { exact: true }), page.getByLabel("Au", { exact: true })];
   egal([await du.inputValue(), await au.inputValue()], [jour(6), jour(0)], "les sept derniers jours proposés");
   egal([await du.getAttribute("min"), await au.getAttribute("max")], [jour(89), jour(0)], "bornes du calendrier : 90 jours, aujourd'hui compris");
-  await jusquA(() => s.recues("RPC location_track").length === 1, "période proposée lue");
+  await jusquA(() => s.recues("RPC location_track").length === avant + 1, "période proposée lue");
   egal(derniere(s, "RPC location_track"), { p_child_id: CHILD, p_from: a(6, 0), p_to: a(-1, 0) }, "du premier jour à minuit au lendemain du dernier");
 
   await au.fill(jour(-1));
@@ -544,12 +550,12 @@ cas("De… à… : une date à venir, plus de 90 jours ou deux dates à l'envers
   egal(await du.getAttribute("aria-invalid"), "true", "champ signalé invalide");
   await repos(page);
   // Seule la saisie valide du milieu (du jour −6 au jour −3) est partie : jamais une date à venir, jamais plus de 90 jours.
-  egal(s.recues("RPC location_track").map((r) => [r.corps.p_from, r.corps.p_to]), [[a(6, 0), a(-1, 0)], [a(6, 0), a(2, 0)]],
+  egal(s.recues("RPC location_track").slice(avant).map((r) => [r.corps.p_from, r.corps.p_to]), [[a(6, 0), a(-1, 0)], [a(6, 0), a(2, 0)]],
     "périodes demandées au serveur pendant les saisies refusées");
 
   await du.fill(jour(4));
   await au.fill(jour(1));
-  await jusquA(() => s.recues("RPC location_track").length === 4, "période valide lue");
+  await jusquA(() => s.recues("RPC location_track").length === avant + 4, "période valide lue");
   egal(derniere(s, "RPC location_track"), { p_child_id: CHILD, p_from: a(4, 0), p_to: a(0, 0) }, "période valide demandée");
   egal(await page.locator("#period-custom-error").count(), 0, "le message d'erreur est retiré");
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
@@ -557,14 +563,13 @@ cas("De… à… : une date à venir, plus de 90 jours ou deux dates à l'envers
   egal(propre(await page.locator(".trip-day").first().innerText()), enToutesLettres(1), "jour rappelé dans la liste");
 
   await du.fill(jour(89));
-  await jusquA(() => s.recues("RPC location_track").length === 5, "90 jours lus");
+  await jusquA(() => s.recues("RPC location_track").length === avant + 5, "90 jours lus");
   await resultat(page).getByText(/une position toutes les 45 minutes est affichée/).waitFor();
 });
 
 /* ============================ Conservation =================================== */
 cas("Conservation : une période plus longue que la durée gardée est dite, le réglage n'est jamais changé tout seul", "location",
   (t) => { hierEtAujourdhui(t); t.location_settings[0].retention_days = 7; }, async ({ s, page }) => {
-    await choisir(page, "Jour");
     egal(await page.getByTestId("retention-note").count(), 0, "aujourd'hui est gardé : rien à dire");
     await choisir(page, "De… à…");
     await page.getByLabel("Du", { exact: true }).fill(jour(20));
@@ -641,26 +646,24 @@ cas("Repli : serveur sans les fonctions (réponse vide), la page marche comme av
 cas("Repli : serveur sans les fonctions (fonction inconnue), la page marche comme avant, sans message", "location", hierEtAujourdhui,
   async ({ page }) => { await commeAvant(page); }, (s) => { s.refuser("RPC location_days", ABSENTE); s.refuser("RPC location_track", ABSENTE); });
 cas("Repli : la liste des jours répond mais pas les trajets, le choix d'un jour revient à l'affichage d'avant", "location", hierEtAujourdhui, async ({ page }) => {
-  await choisir(page, "Jour");
   await commeAvant(page);
 }, (s) => { s.rpc.location_days = location_days; s.refuser("RPC location_track", ABSENTE); });
 cas("Repli : une panne du serveur pendant la lecture d'une période est dite, avec « Réessayer »", "location", hierEtAujourdhui, async ({ s, page }) => {
   const panne = s.refuser("RPC location_track", { statut: 503, message: "indisponible" });
-  await choisir(page, "Jour");
+  await choisir(page, "Hier");
   await resultat(page).getByText(/Les positions de cette période n’ont pas pu être lues/).waitFor();
   panne.retirer();
   await resultat(page).getByRole("button", { name: "Réessayer" }).click();
-  await resultat(page).getByText("1 position · 0 arrêt · 0 trajet").waitFor();
+  await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
 });
 
 /* ================= Consultation notée au journal, comme avant ================= */
 cas("Journal : ouvrir la page note la consultation une fois ; lire une période n'écrit rien de plus", "location", hierEtAujourdhui, async ({ s, page }) => {
   await jusquA(() => s.recues("RPC audit_view").length === 1, "consultation notée à l'ouverture");
   egal(s.recues("RPC audit_view")[0].corps, { p_child_id: CHILD, p_what: "location_map" }, "ce qui est noté");
-  await choisir(page, "Jour");
   await page.getByRole("button", { name: "Jour précédent" }).click();
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
-  await choisir(page, "Mois");
+  await choisir(page, "Ce mois-ci");
   await repos(page);
   egal(s.recues("RPC audit_view").length, 1, "une seule note par demi-heure, quelle que soit la période");
 });
@@ -689,7 +692,6 @@ cas("Demander la position (Localisation) : tout en haut, utilisable pendant l'at
   egal(await page.getByRole("button", { name: "Demander la position" }).count(), 1, "un seul bouton Demander la position");
   const box = await bouton.boundingBox();
   verifier(box && box.y + box.height <= 800, "le bouton se voit sans défiler");
-  await choisir(page, "Jour");
   await bouton.click();
   await carteDemande(page).getByText(/^Envoyée Demande envoyée\. Le téléphone la prend/).waitFor();
   egal(await bouton.getAttribute("aria-busy"), "true", "demande en cours annoncée");

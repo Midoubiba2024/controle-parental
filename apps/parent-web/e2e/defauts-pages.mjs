@@ -360,17 +360,17 @@ cas("Filtrage : un réglage enregistré est signalé à la mise à jour automati
   await jusquA(async () => (await enregistre()).length === 1, "événement après « Conservation »");
   await page.getByLabel("YouTube en mode restreint").selectOption("moderate");
   await jusquA(async () => (await enregistre()).length === 2, "événement après « YouTube »");
-  await page.getByLabel("Action (bloquer ou autoriser)").selectOption("allow");
-  await page.getByLabel("Domaine", { exact: true }).fill("exemple.fr");
-  await page.getByRole("button", { name: "Ajouter" }).click();
-  await jusquA(async () => (await enregistre()).length >= 4, "événements après l'ajout d'un site");
+  const listeBlanche = page.getByTestId("site-list-allow");
+  await listeBlanche.getByRole("textbox").fill("exemple.fr");
+  await listeBlanche.getByRole("button", { name: "Autoriser" }).click();
+  await jusquA(async () => (await enregistre()).length >= 3, "événements après l'ajout d'un site");
   // L'adresse du site est signalée une fois VIDE : sinon son brouillon reviendrait après un rechargement.
-  egal(await enregistre(), ["INPUT « 45 »", "SELECT « moderate »", "INPUT «  »", "SELECT « allow »"], "champs signalés et leur valeur");
+  egal(await enregistre(), ["INPUT « 45 »", "SELECT « moderate »", "INPUT «  »"], "champs signalés et leur valeur");
   s.refuser("POST filter_policy", { ...REFUS, fois: 1 });
   await conservation(page).fill("50");
   await conservation(page).press("Tab");
   await page.getByText(TEXTE_REFUS).waitFor();
-  egal((await enregistre()).length, 4, "aucun événement après un échec");
+  egal((await enregistre()).length, 3, "aucun événement après un échec");
 });
 
 cas("Filtrage : réglage refusé → retour à la valeur du serveur, message à côté, gardé malgré une relecture", "filter", null, async ({ s, page }) => {
@@ -455,10 +455,16 @@ async function deuxPages(page) {
   await jusquA(async () => (await lignesChargees(page)) === 1_000, "deuxième page du journal");
 }
 
+const toutAfficherJournal = async (page) => {
+  const grp = page.getByRole("group", { name: "Période du journal des sites" });
+  if (await grp.count()) await grp.getByRole("button", { name: "Tout", exact: true }).click();
+};
+
 // Demande du parent du 25/12/2026 : « ven. 25 » ne disait ni le mois ni l'année.
 cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", grandJournal, async ({ page }) => {
+  await toutAfficherJournal(page);
   const MOIS = "(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)";
-  const jours = (await page.locator("section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
+  const jours = (await page.locator("#filter-journal section h3").allInnerTexts()).map(propre).filter((x) => /site/.test(x));
   verifier(jours.length > 1, "plusieurs jours affichés");
   for (const x of jours) verifier(new RegExp(`^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche) \\d{1,2} ${MOIS} \\d{4} \\(`).test(x), `jour en entier (${x})`);
   const fois = (await page.locator('section table.tbl td[data-label^="Dernière fois"]').allInnerTexts()).map(propre);
@@ -470,6 +476,7 @@ cas("Filtrage : le journal des sites écrit ses dates en entier", "filter", gran
 
 cas("Filtrage : après un effacement, le journal garde autant de lignes, sans se vider ni bouger", "filter", grandJournal, async ({ s, page }) => {
   await deuxPages(page);
+  await toutAfficherJournal(page);
   const outils = barre(page, "web");
   await ouvrirSelection(outils);
   await page.locator("input.row-check").nth(2).check();
@@ -956,6 +963,7 @@ for (const [vue, sorte, texte, preparer] of [
   ["wellbeing", "wellbeing", "3 éléments effacés.", signaux],
 ]) {
   cas(`Effacement (${sorte}) : la barre garde son message et sa place quand la liste est vidée`, vue, preparer, async ({ page }) => {
+    if (sorte === "web") await toutAfficherJournal(page);
     const outils = barre(page, sorte);
     await amener(page, outils, 250);
     const avant = await toutEffacer(outils);

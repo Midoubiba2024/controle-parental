@@ -18,7 +18,7 @@ import { CardHead, EmptyState, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { ChatComposerField } from "../messages/ChatComposerField";
 import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
-import { periodRange, type PeriodChoice } from "../../lib/periods";
+import { PERIODS, periodRange, type Period as SharedPeriod, type PeriodChoice } from "../../lib/periods";
 import { useStepValue } from "../../lib/navigationSteps";
 import {
   CHAT_THEMES, decorateMessages, isChatTheme, matchesChatQuery, type ChatTheme,
@@ -62,8 +62,6 @@ const CHAT_THEME_KEY = "cp.chat.theme";
 const CHAT_SOUND_KEY = "cp.chat.sound";
 
 type SendMode = "conversation" | "screen";
-type AppsPeriod = "today" | "yesterday" | "days7" | "days15" | "month" | "sinceMonth";
-const APPS_PERIODS: readonly AppsPeriod[] = ["today", "yesterday", "days7", "days15", "month", "sinceMonth"];
 
 /** Vide le champ envoyé puis le signale à la garde-brouillon (comme clearSent, pour textarea). */
 function clearSentTextarea(el: HTMLTextAreaElement | null, clear: () => void): void {
@@ -729,18 +727,8 @@ function fmtAppDur(ms: number, t: ReturnType<typeof useI18n>["t"]): string {
 
 function MessagingAppsCard({ obs }: { obs: ObservationData }) {
   const { t, fmt } = useI18n();
-  const [period, setPeriod] = useState<AppsPeriod>("days7");
-  const { from, to } = useMemo(() => {
-    const a = obs.anchorDay;
-    switch (period) {
-      case "today": return { from: a, to: a };
-      case "yesterday": { const y = shiftDay(a, -1); return { from: y, to: y }; }
-      case "days7": return { from: shiftDay(a, -6), to: a };
-      case "days15": return { from: shiftDay(a, -14), to: a };
-      case "month": return { from: `${a.slice(0, 8)}01`, to: a };
-      case "sinceMonth": return { from: shiftDay(a, -29), to: a };
-    }
-  }, [obs.anchorDay, period]);
+  const [period, setPeriod] = useStepValue<SharedPeriod>("messages.appsPeriod", "today", "filter");
+  const { from, to } = useMemo(() => periodRange(period, obs.anchorDay), [obs.anchorDay, period]);
   const days = useMemo(() => messagingDays(obs.usage, from, to), [obs.usage, from, to]);
   const [picked, setPicked] = useState<string | null>(null);
   const activeDay: MessagingDay | null = (picked && days.find((d) => d.day === picked)) || days[0] || null;
@@ -755,22 +743,14 @@ function MessagingAppsCard({ obs }: { obs: ObservationData }) {
   }, [days]);
   const activeDayMax = Math.max(1, ...(activeDay?.apps.map((a) => a.ms) ?? [1]));
 
-  const periodLabel = (p: AppsPeriod) => p === "days15"
-    ? t("views.screenTime.periodDays", { count: 15 })
-    : t(`views.calls.periods.${p}`);
-
   return (
     <section className="card stack-card" data-testid="messaging-apps-card" aria-labelledby="messaging-apps-title">
       <CardHead id="messaging-apps-title" icon={Smartphone} tone="sand"
         title={t("views.messages.appsCard.title")}
         sub={t("views.messages.appsCard.sub")} />
 
-      <div className="seg screen-periods" role="group" aria-label={t("views.messages.appsCard.periodLabel")}>
-        {APPS_PERIODS.map((p) => (
-          <button key={p} type="button" className={period === p ? "on" : ""} aria-pressed={period === p}
-            onClick={() => setPeriod(p)}>{periodLabel(p)}</button>
-        ))}
-      </div>
+      <PeriodPicker value={period} options={PERIODS} onChange={(next) => { setPicked(null); setPeriod(next); }}
+        label={t("views.messages.appsCard.periodLabel")} />
 
       {days.length === 0 ? (
         <EmptyState icon={Smartphone} title={t("views.messages.appsCard.empty")} />
