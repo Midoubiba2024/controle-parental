@@ -225,6 +225,16 @@ try {
     for (const width of [1280, 390]) {
       await p15.setViewportSize({ width, height: 844 });
       await repos(p15);
+      // D-3 : champ d'ajout sur une ligne (jamais ~160 px de haut) et aucun nom de site tronqué dans les pastilles.
+      for (const card of [allowCard, blockCard]) {
+        const ib = await card.locator('.site-list-form input[type="text"]').boundingBox();
+        assert.ok(ib && ib.height >= 44 && ib.height <= 60,
+          `D-3 : champ d'ajout trop haut à ${width} px : ${JSON.stringify(ib)}`);
+      }
+      const tronques = await allowCard.locator(".site-pill code").evaluateAll((els) => els
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === "ellipsis")
+        .map((el) => `${el.textContent} (${el.clientWidth}/${el.scrollWidth})`));
+      assert.deepEqual(tronques, [], `D-3 : noms tronqués dans les pastilles à ${width} px`);
       await capturerPage(p15, join(app.captures, `p15-listes-${width}.png`));
     }
     assert.deepEqual(err15, []);
