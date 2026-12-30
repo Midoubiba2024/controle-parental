@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../i18n";
 import { summarizeCallConsent, type CallConsentState, type CallConsentSummary } from "../../lib/callConsent";
+import { LEGAL_FULL_CALLS_VERSION } from "../../lib/legal";
 import { supabase } from "../../lib/supabase";
 import type { Child } from "../../lib/types";
 
@@ -14,6 +15,7 @@ export interface CallConsent {
   summary: CallConsentSummary | null;
   /** Rien à demander : serveur plus ancien que la console, ou supervision terminée. */
   absent: boolean;
+  pendingFullNumber: boolean;
   readError: string | null;
   actionError: string | null;
   busy: boolean;
@@ -69,6 +71,24 @@ export function useCallConsent(child: Child, refreshKey: number | null): CallCon
     return false;
   }
 
+  // terms_version dans la réponse RPC indique le seuil du serveur, pas le texte
+  // accepté. Seule call_sharing donne cette version, par téléphone (0097, 0114).
+  const [oldAgreement, setOldAgreement] = useState<CallConsentState | null>(null);
+  useEffect(() => {
+    const active = state?.phones.filter((p) => p.sharing === "on" && p.decision === "accepted");
+    if (!active?.length || absent || child.supervision_ended_at) return;
+    let cancelled = false;
+    void supabase.from("call_sharing").select("device_id,text_version")
+      .eq("child_id", child.id).eq("active", true).eq("decision", "accepted")
+      .then(({ data }) => {
+        if (cancelled) return;
+        const old = data?.some((row) => active.some((p) => p.device_id === row.device_id)
+          && /^\d{4}-\d{2}-\d{2}$/.test(row.text_version) && row.text_version < LEGAL_FULL_CALLS_VERSION);
+        setOldAgreement(old ? state : null);
+      });
+    return () => { cancelled = true; };
+  }, [state, child.id, child.supervision_ended_at, absent]);
+  const pendingFullNumber = !!state && state === oldAgreement && !absent && !child.supervision_ended_at;
   const summary = state && summarizeCallConsent(state);
   const waiting = summary !== null && (summary.pending !== null || summary.badge === "waiting");
   useEffect(() => {
@@ -77,5 +97,5 @@ export function useCallConsent(child: Child, refreshKey: number | null): CallCon
     return () => window.clearInterval(id);
   }, [waiting, refresh]);
 
-  return { state, summary, absent: absent || !!child.supervision_ended_at, readError, actionError, busy, refresh, act };
+  return { state, summary, pendingFullNumber, absent: absent || !!child.supervision_ended_at, readError, actionError, busy, refresh, act };
 }

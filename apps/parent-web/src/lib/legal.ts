@@ -41,6 +41,9 @@ export const LEGAL_CALLMEBOT_VERSION = "2026-12-11";
 /** LOT 38 — Version minimale pour Telegram (= app.legal_telegram_version()) : inchangée, elle aussi. */
 export const LEGAL_TELEGRAM_VERSION = "2026-12-12";
 
+/** Numéro entier : seuil de l’accord de chaque téléphone (app.legal_full_calls_version, 0114). */
+export const LEGAL_FULL_CALLS_VERSION = "2026-12-29";
+
 /** Version attestée encore valable pour les fonctions de base (même règle que app.legal_version_ok). */
 export function legalVersionOk(v: string | null | undefined): boolean {
   return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= LEGAL_BASE_VERSION && v <= LEGAL_VERSION;

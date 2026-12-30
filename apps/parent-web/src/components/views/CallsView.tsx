@@ -177,6 +177,15 @@ export function CallsView({ obs, familyId, child }: { obs: ObservationData; fami
 
   return (
     <div className="stack" style={{ gap: 20 }}>
+      {consent.pendingFullNumber && (
+        <div role="note" className="account-reminder" data-testid="calls-full-number">
+          <Info {...ic} size={18} />
+          <div>
+            <strong>{t("views.calls.fullNumberPending", { name: child.display_name })}</strong>
+            <div className="small">{t("views.calls.fullNumberHelp")}</div>
+          </div>
+        </div>
+      )}
       {hasHistory && !sharing && !consent.absent && (
         <div className="account-reminder" role="note" data-testid="calls-consent-shortcut">
           <Phone {...ic} size={18} />
