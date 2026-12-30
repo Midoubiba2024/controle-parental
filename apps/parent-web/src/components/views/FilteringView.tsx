@@ -1,3 +1,5 @@
+import { FilterHistory } from "../FilterHistory";
+import { filterExplanation, useFilterHistory, type FilterEpisode } from "../../lib/filterHistory";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { useEraseSelection, type EraseSelection } from "../../lib/historyErase";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -170,6 +172,7 @@ interface Base { f: ReturnType<typeof useFilter> }
 /* ------------------------- État + interrupteur général + presets --------- */
 function StatusCard({ f, child }: Base & { child: Child }) {
   const { t } = useI18n();
+  const history = useFilterHistory(child.family_id, child.id, f.status);
   const policy = f.policy;
   // Préréglage RÉELLEMENT en vigueur (les cinq réglages), pas seulement age_preset.
   const inForce = matchingPreset(policy);
@@ -224,7 +227,8 @@ function StatusCard({ f, child }: Base & { child: Child }) {
       ) : (
         <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
           {f.status.map((d) => (
-            <DeviceStatusRow key={d.status.id} f={f} device={d} enabled={enabled} />
+            <DeviceStatusRow key={d.status.id} f={f} device={d} enabled={enabled}
+              episode={history?.find((e) => e.device_id === d.status.device_id && e.duration_seconds === null)} />
           ))}
         </ul>
       )}
@@ -232,6 +236,7 @@ function StatusCard({ f, child }: Base & { child: Child }) {
         <Trans k="views.filtering.status.antiBypass" tags={{ b: (c) => <b>{c}</b> }} />
       </p>
 
+      <FilterHistory rows={history} children={[child]} />
       <h3 style={{ marginTop: 18 }}>{t("views.filtering.status.presetsTitle")}</h3>
       {/* Un niveau est TOUJOURS montré (demande du parent du 25/12/2026). LOT 15 (W1) : enfoncé
           seulement si les réglages réels correspondent ; sinon, c'est « Personnalisé » qui l'est. */}
@@ -291,6 +296,7 @@ function StateBadge({ state }: { state: DeviceFilterState }) {
     case "paused": return b("", CirclePause, t("views.filtering.status.badgePaused"));
     case "off": return b("danger", ShieldOff, t("views.filtering.status.badgeDisabled"));
     case "suspended": return b("danger", ShieldOff, t("views.filtering.status.badgeSuspended"));
+    case "unstableLoop": return b("warn", ShieldOff, t("views.filtering.status.badgeLoop"));
     case "suspendedUpstream": return b("danger", ShieldOff, t("views.filtering.status.badgeSuspendedUpstream"));
     case "otherVpn": return b("danger", ShieldX, t("views.filtering.status.badgeOtherVpn"));
     case "bypassed": return b("danger", ShieldAlert, t("views.filtering.status.badgeBypassed"));
@@ -301,7 +307,7 @@ function StateBadge({ state }: { state: DeviceFilterState }) {
   }
 }
 
-function DeviceStatusRow({ f, device, enabled }: Base & { device: FilterDeviceStatus; enabled: boolean }) {
+function DeviceStatusRow({ f, device, enabled, episode }: Base & { episode?: FilterEpisode; device: FilterDeviceStatus; enabled: boolean }) {
   const { t } = useI18n();
   const asking = useActions();
   const s = device.status;
@@ -328,7 +334,10 @@ function DeviceStatusRow({ f, device, enabled }: Base & { device: FilterDeviceSt
   else if (state === "quiet") detail = t("views.filtering.status.quietSince", { ago: fmtAgo(s.updated_at) });
   else detail = t("views.filtering.status.lastSeen", { when: fmtAt(s.updated_at) });
 
-  const explain = state === "bypassed"
+  const cause = state === "unstableLoop" ? "unstable_loop"
+    : state === "paused" ? "parent_pause" : state === "stale" || state === "active" || state === "quiet" ? null : episode?.reason;
+  const explanation = cause ? filterExplanation(cause) : null;
+  const explain = explanation ? [explanation.reason, explanation.advice].join(" ") : state === "bypassed"
     ? t(s.bypass_reason === "private_dns" ? "views.filtering.status.bypassPrivateDns" : "views.filtering.status.bypassOther")
     : state === "suspended" ? t("views.filtering.status.suspendedPrivateDns")
       : state === "suspendedUpstream" ? t("views.filtering.status.suspendedUpstream")

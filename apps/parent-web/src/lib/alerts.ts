@@ -1,3 +1,4 @@
+import { episodeDuration, filterExplanation } from "./filterHistory";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
@@ -234,6 +235,14 @@ export function alertText(a: ParentAlert, children: Child[]): string {
         ? t("views.alerts.text.low_battery", { name, level: d.battery_level })
         : t("views.alerts.text.low_battery_unknown", { name });
     case "protection_off":
+      if (a.source_table === "filter_state_events" && typeof d.duration_seconds === "number") {
+        const duration = episodeDuration(d.duration_seconds);
+        const explanation = filterExplanation(d.reason, !!d.restored || !!d.paused);
+        const result = t(d.paused ? "views.filtering.history.return.paused" : d.recovery === "automatic" ? "views.filtering.history.return.automatic"
+          : d.recovery === "manual" ? "views.filtering.history.return.manual" : "views.filtering.history.return.unknown");
+        return t(d.restored || d.paused ? "views.filtering.history.closed" : "views.filtering.history.alert",
+          { name, duration, result, ...explanation });
+      }
       return t("views.alerts.text.protection_off", { name, labels: strings(d.protections).map(protectionLabel).join(sep) });
     case "wellbeing":
       return t("views.alerts.text.wellbeing", {
