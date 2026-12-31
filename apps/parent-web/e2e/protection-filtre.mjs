@@ -127,8 +127,8 @@ try {
   });
   const { page, fermer } = await app.ouvrir(famille, "family");
   await page.getByText(/Mode non confirmé/).first().waitFor();
-  assert.match(await page.locator("main").innerText(), /Standard \(le mode renforcé demandé/);
-  assert.match(await page.locator(".device-item").filter({ hasText: "Téléphone de Léa" }).innerText(), /Renforcé/);
+  assert.equal(await page.locator(".device-item").filter({ hasText: "Renforcé demandé, non actif. Il fonctionne comme en Standard." }).count(), 1);
+  assert.match(await page.locator(".device-item").filter({ hasText: "Téléphone de Léa" }).locator("span").nth(1).innerText(), /Renforcé$/);
   assert.match(await page.locator(".device-item").filter({ hasText: "Autre tablette" }).innerText(), /Mode non confirmé/);
   await fermer();
   console.log("✓ Modes par appareil, historique, clavier, thèmes et serveur antérieur à 0118");

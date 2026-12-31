@@ -22,6 +22,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class FilterReportsTest {
+    @Test fun leRedemarragePrecedeLaRepriseAutomatique() {
+        val avant = FilterQueue(null, "A")
+        avant.add(FilterReason.ACTIVE, true, false, "manual", Instant.EPOCH)
+        val q = FilterQueue(avant.toString(), "A")
+        q.add(FilterReason.RESTART, false, false, "unknown", Instant.EPOCH.plusSeconds(1))
+        q.add(FilterReason.ACTIVE, true, false, "automatic", Instant.EPOCH.plusSeconds(5))
+        assertEquals("restart", q.pending.getJSONObject(1).getString("p_reason"))
+        assertEquals("active", q.pending.getJSONObject(2).getString("p_reason"))
+        assertEquals("automatic", q.pending.getJSONObject(2).getString("p_recovery"))
+    }
+
     @Test fun aucunConstatSansSupervisionOuSousUnAutreAppairage() {
         assertFalse(FilterQueue.allowed(null, null, true))
         assertFalse(FilterQueue.allowed("A", "B", true))

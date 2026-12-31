@@ -43,11 +43,11 @@ object PrivateDnsProbe {
     fun detect(context: Context): BypassDetector.Bypass? = BypassDetector.evaluate(facts(context))
 
     /** Un VPN tourne sur le téléphone. À n'appeler que quand NOTRE tunnel est arrêté. */
-    fun otherVpnActive(context: Context): Boolean = runCatching {
+    fun otherVpnActive(context: Context, ifUnknown: Boolean = false): Boolean = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         @Suppress("DEPRECATION")
         cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-    }.getOrDefault(false)
+    }.getOrDefault(ifUnknown)
 
     /** Serveurs DNS annoncés par les réseaux qui ne sont pas un VPN (Wi-Fi, données mobiles). */
     fun underlyingDnsServers(context: Context): List<InetAddress> = runCatching {

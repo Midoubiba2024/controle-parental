@@ -16,11 +16,22 @@ import { ic } from "./icons";
    ============================================================================= */
 
 interface PopoverState {
+  anchor: HTMLButtonElement;
   title: string;
   body: string;
   x: number;
   y: number;
   above: boolean;
+}
+
+// Un volet replié peut garder le bouton dans le DOM sans boîte à l'écran.
+function visibleBox(btn: HTMLButtonElement): DOMRect | null {
+  if (!btn.isConnected) return null;
+  const rect = btn.getBoundingClientRect();
+  if (!rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0 ||
+      rect.left >= window.innerWidth || rect.top >= window.innerHeight) return null;
+  if (getComputedStyle(btn).visibility !== "visible" || btn.checkVisibility?.({ opacityProperty: true }) === false) return null;
+  return rect;
 }
 
 function buttonLabel(btn: HTMLButtonElement): string {
@@ -41,12 +52,13 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
   const suppressNextClick = useRef(false);
 
   const showFor = useCallback((btn: HTMLButtonElement) => {
+    const rect = visibleBox(btn);
+    if (!rect) return false;
     const label = buttonLabel(btn);
     const key = helpKeyForButton({ dataHelp: btn.dataset.help, label });
     const body = key === "generic"
       ? t("buttonHelp.generic", { label: label || t("buttonHelp.thisButton") })
       : t(`buttonHelp.items.${key}`);
-    const rect = btn.getBoundingClientRect();
     const vw = window.innerWidth;
     const width = Math.min(300, vw - 24);
     const centerX = rect.left + rect.width / 2;
@@ -56,8 +68,24 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
     const inSos = Boolean(btn.closest(".sos-alarm"));
     const above = !inSos && rect.top - 140 > sosBottom;
     const y = above ? rect.top - 10 : Math.max(rect.bottom + 10, sosBottom > 0 ? sosBottom + 8 : 0);
-    setPop({ title: label || t("buttonHelp.thisButton"), body, x, y, above });
+    setPop({ anchor: btn, title: label || t("buttonHelp.thisButton"), body, x, y, above });
+    return true;
   }, [t]);
+
+  useEffect(() => {
+    if (!pop) return;
+    const close = () => setPop(current => current === pop ? null : current);
+    const intersection = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || !entry.intersectionRatio || !visibleBox(pop.anchor)) close();
+    });
+    intersection.observe(pop.anchor);
+    // visibility:hidden sur un parent ne change pas la géométrie du bouton.
+    const changes = new MutationObserver(() => { if (!visibleBox(pop.anchor)) close(); });
+    for (let el: HTMLElement | null = pop.anchor; el; el = el.parentElement) {
+      changes.observe(el, { attributes: true });
+    }
+    return () => { intersection.disconnect(); changes.disconnect(); };
+  }, [pop]);
 
   const clearTimers = () => {
     if (hoverTimer.current) { window.clearTimeout(hoverTimer.current); hoverTimer.current = null; }
@@ -78,7 +106,7 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       if (!btn) return;
       hoverTimer.current = window.setTimeout(() => {
         hoverTimer.current = null;
-        if (btn.isConnected) showFor(btn);
+        showFor(btn);
       }, 500);
     };
 
@@ -109,9 +137,7 @@ export function HelpTooltipLayer({ helpMode, onExitHelpMode }: {
       if (!btn) return;
       pressTimer.current = window.setTimeout(() => {
         pressTimer.current = null;
-        if (!btn.isConnected) return;
-        suppressNextClick.current = true;
-        showFor(btn);
+        if (showFor(btn)) suppressNextClick.current = true;
       }, 520);
     };
 

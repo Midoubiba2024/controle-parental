@@ -13,7 +13,6 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.net.VpnService
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -347,13 +346,7 @@ fun MyDataScreen(
             LocalDnsVpnService.start(context); filterOn = true
         }
     }
-    fun enableFilter() {
-        // VpnService.prepare : demande le consentement (toujours visible) ou null
-        // si déjà accordé. Gère proprement l'absence de permission (pas de crash).
-        val intent = runCatching { VpnService.prepare(context) }.getOrNull()
-        if (intent != null) vpnConsent.launch(intent)
-        else { LocalDnsVpnService.start(context); filterOn = true }
-    }
+    fun enableFilter() = FilterActivity.enable(context) { vpnConsent.launch(it) }
 
     // --- LOT 6 — Analyse de bien-être/sécurité ON-DEVICE (profil ado) --------
     // Transparence (K2) : l'ado voit que le texte de ses notifications est analysé

@@ -66,7 +66,7 @@ class FilterCache(context: Context) {
      */
     var revoked: Boolean
         get() = prefs.getBoolean(KEY_REVOKED, false)
-        set(v) { prefs.edit().putBoolean(KEY_REVOKED, v).apply() }
+        set(v) { prefs.edit().putBoolean(KEY_REVOKED, v).commit() }
 
     /** File des constats du filtre, effacée avec le reste à la fin de l’appairage. */
     internal val reports: String?

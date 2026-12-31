@@ -114,14 +114,14 @@ object FilterNotifications {
     /**
      * Filtrage COUPÉ : l'enfant est prévenu, avec un bouton « Réactiver ».
      * [askedByParent] : le parent vient de demander la réactivation depuis sa console.
-     * [otherVpn] : un autre VPN tourne ; le texte dit que « Réactiver » l'arrêtera.
+     * [otherVpn] : un autre VPN tourne ; il faut le déconnecter avant de réactiver.
      * Renvoie vrai seulement si la notification a réellement pu s'afficher.
      */
     internal fun showOff(context: Context, askedByParent: Boolean, otherVpn: Boolean = false, reason: FilterReason = FilterReason.UNKNOWN): Boolean {
         val reactivate = open(context, FilterActivity.ACTION_REACTIVATE, 1)
         val action = Notification.Action.Builder(null, context.getString(R.string.filter_reactivate_action), reactivate).build()
         val text = context.getString(if (askedByParent) R.string.filter_reactivate_asked_text else R.string.filter_disabled_text)
-        // Un autre VPN occupe la place : « Réactiver » l'arrêtera (après l'accord de l'enfant).
+        // Un autre VPN occupe la place : l'enfant doit le déconnecter dans les réglages.
         val full = if (otherVpn) text + " " + context.getString(R.string.filter_other_vpn_notice) else if (askedByParent) text else context.getString(reason.label) + " " + text
         return alert(
             context,

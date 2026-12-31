@@ -271,13 +271,17 @@ cas("Famille : la fiche dit le vrai mode du téléphone, le choix ne concerne qu
   egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
   const choix = page.getByLabel("Mode du téléphone à relier");
   verifier(await page.getByText(/Ce choix ne change pas le téléphone déjà relié/).isVisible(), "portée du choix, dite à côté");
-  egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "avertissement seulement pour « Renforcé »");
-  await choix.selectOption("reinforced");
-  verifier(await page.getByText(/remettre le téléphone à zéro/).isVisible(), "ce que « Renforcé » demande");
+  egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "aucune invitation à effacer le téléphone");
+  const renforce = choix.locator('option[value="reinforced"]');
+  egal(await renforce.textContent(), "Renforcé (bientôt disponible)", "option annoncée");
+  verifier(await renforce.evaluate((option) => option.disabled && option.matches(':disabled')), "Renforcé ne peut pas être choisi");
+  verifier(await page.getByText(/uniquement en mode Standard/).isVisible(), "disponibilité expliquée sous la liste");
+  await choix.press("ArrowDown");
+  egal(await choix.inputValue(), "standard", "Standard reste sélectionné au clavier");
   egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "le vrai mode n'a pas changé");
   await page.getByRole("button", { name: "Générer un code d’appairage" }).click();
   await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
-  egal(s.recues("RPC pairing_start")[0].corps.p_mode, "reinforced", "mode envoyé avec le code");
+  egal(s.recues("RPC pairing_start")[0].corps.p_mode, "standard", "mode envoyé avec le code");
 });
 
 cas("Filtrage : « recherche sécurisée » puis « consigner » pendant la relecture → les deux réglages restent", "filter", null, async ({ s, page }) => {

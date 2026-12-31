@@ -7,9 +7,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir, lancer, NonVerifiable } from "../lib/outils.mjs";
+import { jusqua, dormir, lancer, NonVerifiable, resteAbsent } from "../lib/outils.mjs";
 import { boutonsDUrgence, ouvrirComposeur } from "./s20-sos-onglets.mjs";
-import { exiger, ouvrirOnglet } from "./commun.mjs";
+import { exiger, ouvrirOnglet, deconnecterVpn, notificationSupervision } from "./commun.mjs";
 import { texteAppli as T, egal } from "../lib/textes.mjs";
 
 const RECEPTEUR = `${APPLI}/fr.controleparental.child.e2e.RecepteurEssaiFiltre`;
@@ -90,6 +90,24 @@ export async function mesurerRetour({ tel, parent, cible, ordre, journal, verifi
   return `${mesure} Internet fonctionne. Composeur ouvert sur le 112 puis refermé sans appel.`;
 }
 
+// Ne pas envoyer de commande à l’appli ni ouvrir son écran : Android doit la relancer seul.
+export async function redemarrerSansOuvrir(tel, revoque) {
+  await tel.accueil();
+  const avant = await tel.pidAppli();
+  exiger(/^[1-9]\d*$/.test(avant), "Processus enfant absent ou ambigu.");
+  const debut = Date.now();
+  await tel.shell(`su 0 kill -9 ${avant}`);
+  await jusqua(async () => {
+    const pid = await tel.pidAppli();
+    return pid && pid !== avant && await notificationSupervision(tel) && (revoque || await tel.tunnelVpn());
+  }, { delai: revoque ? 90_000 : 30_000, pas: 500, quoi: revoque ? "le retour de la supervision seule" : "le retour du filtre et de la supervision" });
+  const ms = Date.now() - debut;
+  if (!revoque) exiger(ms < 30_000, `Retour après ${ms} ms, limite de 30 s dépassée.`);
+  if (revoque) exiger(!(await tel.tunnelVpn()), "Le filtre révoqué est revenu au démarrage.");
+  exiger(await tel.premierPlan() !== APPLI, "L’application s’est ouverte pendant la reprise.");
+  return ms;
+}
+
 export default {
   id: "S28",
   titre: "Fiabilité du filtre DNS (LOT 23)",
@@ -102,6 +120,8 @@ export default {
     "S28.7": "Coupure DNS de moins de 90 secondes : historique seul, aucune alerte",
     "S28.8": "Coupure DNS prolongée : une seule alerte avec le motif et la durée",
     "S28.9": "Reprise automatique : même alerte rétablie, sans nouveau son",
+    "S28.10": "Processus arrêté : retour automatique du filtre en moins de 30 s, blocage vérifié et aucune alerte",
+    "S28.11": "Après révocation, le filtre ne repart pas au redémarrage du processus ni à la veille suivante",
     "S28.6": "Règle ajoutée hors ligne : délai entre le retour du réseau et le premier blocage, Internet et bouton 112 utilisables",
   },
 
@@ -343,6 +363,47 @@ export default {
           fin.last_occurred_at === alerte.last_occurred_at && fin.repeat_count === 1 && fin.recovery === "automatic" &&
           fin.duration_seconds != null && fin.duree_serveur === fin.detail.duration_seconds && await tel.tunnelVpn(), "Retour ou notification supplémentaire inattendus.");
         return "Même alerte rétablie, sans nouvelle notification.";
+      });
+
+      const appareil = `device_id = '${cible.appareilId}'`;
+      await verifierS28("S28.10", async () => {
+        exiger(await tel.tunnelVpn() && (await statut())?.vpn_active, "Filtre inactif avant l’arrêt du processus.");
+        const depuis = await base.maintenant();
+        const ms = await redemarrerSansOuvrir(tel, false);
+        exiger(!(await resolu(SITE_INTERDIT)), "Le site interdit reste accessible après le redémarrage.");
+        const sonde = `reprise-${Date.now()}.${SITE_INTERDIT}`;
+        exiger(!(await resolu(sonde)), "Le site interdit se résout après le redémarrage.");
+        exiger(await resolu(SITE_TEMOIN), "Le site témoin ne se résout pas non plus.");
+        await jusqua(() => base.compter("public.domain_events",
+          `${appareil} and domain = '${sonde}' and action = 'blocked' and created_at >= '${depuis}'`),
+          { delai: 60_000, pas: 3_000, quoi: "la preuve du blocage par le filtre après le changement de processus" });
+        const interruptions = await base.lignes(
+          `select reason, recovery, received_end_at < received_at + interval '90 seconds' as bref
+             from public.filter_state_events where ${appareil} and state = 'interrupted' and received_at >= '${depuis}'`);
+        exiger(interruptions.length === 1 && interruptions[0].reason === "restart" &&
+          interruptions[0].recovery === "automatic" && interruptions[0].bref && (await statut())?.vpn_active,
+          "Il faut une seule interruption brève pour redémarrage, rétablie automatiquement.");
+        exiger(!await base.compter("public.parent_alerts",
+          `${appareil} and type = 'protection_off' and created_at >= '${depuis}'`), "Alerte après une reprise brève.");
+        return `Reprise en ${ms} ms sans ouvrir l’application. Blocage confirmé, aucune alerte.`;
+      });
+
+      await verifierS28("S28.11", async () => {
+        exiger(await tel.tunnelVpn(), "Pas de tunnel à révoquer.");
+        const depuis = await base.maintenant();
+        await deconnecterVpn(tel, journal);
+        await jusqua(() => base.compter("public.filter_state_events",
+          `${appareil} and reason = 'revoked' and received_at >= '${depuis}'`),
+          { delai: 45_000, quoi: "la révocation constatée par Android" });
+        await redemarrerSansOuvrir(tel, true);
+        exiger(await resteAbsent(() => tel.tunnelVpn(), { duree: 40_000, pas: 1_000 }),
+          "Le VPN a redémarré sans geste malgré la révocation.");
+        exiger(!await base.compter("public.filter_state_events",
+          `${appareil} and reason = 'revoked' and received_at >= '${depuis}' and received_end_at is not null`),
+          "L’historique indique une reprise malgré la révocation.");
+        exiger(await notificationSupervision(tel) && (await statut())?.vpn_active === false,
+          "La supervision doit rester visible et le parent doit voir le filtre coupé.");
+        return "Après révocation et changement de processus, seule la supervision est revenue.";
       });
     } finally {
       await ordre("remise-a-zero").catch(() => null);

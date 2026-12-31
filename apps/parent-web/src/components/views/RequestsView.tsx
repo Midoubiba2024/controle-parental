@@ -1,3 +1,4 @@
+import { useAlertSubjects } from "../../lib/alertSubjects";
 import { useAlertSource } from "../../lib/navigationSteps";
 import { HistoryDays } from "../HistoryDays";
 import { PeriodPicker, WITH_ALL } from "../PeriodPicker";
@@ -36,6 +37,7 @@ export function RequestsView({ familyId, children, onChanged }: {
   onChanged?: () => void;      // une demande a reçu une réponse (badge de navigation)
 }) {
   const { t, fmt } = useI18n();
+  const { watch } = useAlertSubjects();
   const source = useAlertSource("requests");
   const sourceId = source.id;
   const [checkedId, setCheckedId] = useState<string | null>(null);
@@ -208,7 +210,7 @@ export function RequestsView({ familyId, children, onChanged }: {
               <strong>{childName(req.child_id)}</strong>
               <span className="badge sand">{REQUEST_KIND_LABEL[req.kind]}</span>
             </div>
-            <p className="small" style={{ margin: "6px 0" }}>{describe(req, (pkg) => appName(req.child_id, pkg))}</p>
+            <p ref={watch({ kind: "request", child: req.child_id, id: req.id })} className="small" style={{ margin: "6px 0" }}>{describe(req, (pkg) => appName(req.child_id, pkg))}</p>
             {req.child_note && <p className="muted small" style={{ margin: "4px 0" }}>{t("views.requests.childNote", { note: req.child_note })}</p>}
             <div className="muted small">{fmtDateTime(req.created_at)}</div>
             {a?.kind === "protected" && (

@@ -90,7 +90,7 @@ function principal() {
   const depot = process.argv[2];
   const sources = JSON.parse(readFileSync(join(ICI, "sources.json"), "utf8"));
   if (!depot || !existsSync(join(depot, ".git"))) throw new Error("Usage : generer.mjs <clone de StevenBlack/hosts>");
-  const rev = execFileSync("git", ["-C", depot, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const rev = execFileSync("git", ["-C", depot, "rev-parse", "HEAD"], { windowsHide: true, encoding: "utf8" }).trim();
   if (rev !== sources.revision) throw new Error(`Révision ${rev} ≠ ${sources.revision} (sources.json).`);
 
   const garde = lire(readFileSync(join(ICI, "jamais-bloques.txt"), "utf8"));

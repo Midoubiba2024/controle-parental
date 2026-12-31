@@ -2,7 +2,6 @@ package fr.controleparental.child.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.net.VpnService
 import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -120,12 +119,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) LocalDnsVpnService.start(context)
     }
-    fun enableFilter() {
-        // Android demande lui-même l'accord (fenêtre système) s'il ne l'a plus, ou si
-        // un autre VPN est actif (l'accepter arrête l'autre VPN : c'est le choix de l'enfant).
-        val intent = runCatching { VpnService.prepare(context) }.getOrNull()
-        if (intent != null) consent.launch(intent) else LocalDnsVpnService.start(context)
-    }
+    fun enableFilter() = FilterActivity.enable(context) { consent.launch(it) }
     // Arrivée par le bouton « Réactiver » d'une notification.
     LaunchedEffect(reactivateSignal) {
         if (reactivateSignal > 0 && !LocalDnsVpnService.isRunning) enableFilter()

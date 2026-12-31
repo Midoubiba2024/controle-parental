@@ -14,7 +14,7 @@
    E. Un lien ouvre la page suivante en haut.
    F. Réglages et Alertes ne sont pas remontées à l'arrivée de la liste des enfants.
    G. Plusieurs familles ; écran de connexion.
-   H. Infobulles : défilement ou retrait du bouton pendant le survol ou l'appui long.
+   H. Infobulles : défilement, retrait ou masquage du bouton pendant le survol ou l'appui long.
    Famille fictive DURAND, enfants Léa et Hugo, console « v312 ». Réseau : Supabase
    est servi par des données fictives (e2e/fixtures.mjs) ; rien ne sort.
    ============================================================================= */
@@ -1137,6 +1137,20 @@ async function controlerInfobulles(taille) {
     await page.waitForTimeout(600);
     verifier(await bulle.count() === 0, `${nom} : ${geste} interrompu par retrait du bouton, aucune infobulle`);
     await page.keyboard.press("Escape");
+
+    // Un volet replié laisse son bouton dans le document, sans boîte à l'écran.
+    await bouton.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await posee(page, etat);
+    await commencer();
+    const masque = await bouton.evaluate(b => {
+      b.style.display = "none";
+      return b.isConnected && b.getClientRects().length === 0;
+    });
+    await page.waitForTimeout(750);
+    verifier(masque && await bulle.count() === 0, `${nom} : ${geste}, bouton masqué pendant l'attente, aucune infobulle`);
+    await page.keyboard.press("Escape");
+    await bouton.evaluate(b => b.style.removeProperty("display"));
+    await defiler(page, 0);
   }
   // En paysage, le survol de Playwright peut lui-même faire défiler la page.
   await bouton.evaluate((b) => b.scrollIntoView({ block: "center" }));
@@ -1146,9 +1160,22 @@ async function controlerInfobulles(taille) {
   verifier(await bulle.isVisible(), `${nom} : le survol réel ouvre l’infobulle`);
   await page.mouse.move(0, 0);
   await bulle.waitFor({ state: "hidden" });
+  // Le focus clavier peut atteindre un bouton décalé hors de la fenêtre.
+  await page.keyboard.press("Escape");
+  const horsEcran = await bouton.evaluate(b => {
+    b.style.transform = "translateX(-200vw)";
+    b.focus({ preventScroll: true });
+    return b.matches(":focus-visible") && b.getBoundingClientRect().right <= 0;
+  });
+  await page.waitForTimeout(250);
+  verifier(horsEcran && await bulle.count() === 0, `${nom} : focus hors écran, aucune infobulle`);
+  await bouton.evaluate(b => { b.blur(); b.style.removeProperty("transform"); });
   await bouton.dispatchEvent("pointerdown", { pointerType: "touch" });
   await page.waitForTimeout(750);
   verifier(await bulle.isVisible(), `${nom} : l’appui long ouvre l’infobulle`);
+  await bouton.evaluate(b => { b.style.visibility = "hidden"; });
+  await page.waitForTimeout(250);
+  verifier(await bulle.count() === 0, `${nom} : masquer le bouton ferme l’infobulle déjà ouverte`);
   sansDefaut(erreurs, `${nom} : aucune erreur pendant les essais des infobulles`);
   await context.close();
 }

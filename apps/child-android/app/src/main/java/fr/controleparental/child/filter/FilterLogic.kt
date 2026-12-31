@@ -284,7 +284,7 @@ object ReactivationRequest {
  */
 object WatchdogPolicy {
 
-    /** Essais de relance silencieuse par épisode de suspension « DNS privé ». */
+    /** Essais de relance silencieuse par interruption. */
     const val MAX_SILENT_ATTEMPTS = 2
 
     enum class Resume {
@@ -296,7 +296,7 @@ object WatchdogPolicy {
         TRY_SILENT,
         /** Demander à l'enfant de toucher « Réactiver ». */
         ASK_CHILD,
-        /** Un autre VPN tourne : ne surtout pas le détrôner ; « Réactiver » l'arrêtera, après accord. */
+        /** Un autre VPN tourne : indiquer comment le déconnecter avant de réactiver. */
         ASK_CHILD_OTHER_VPN,
     }
 
@@ -306,6 +306,22 @@ object WatchdogPolicy {
         otherVpn -> Resume.ASK_CHILD_OTHER_VPN
         bypass != null -> Resume.NONE
         attempts < MAX_SILENT_ATTEMPTS -> Resume.TRY_SILENT
+        else -> Resume.ASK_CHILD
+    }
+
+    /** Un démarrage automatique, y compris si Android a recréé le service lui-même. */
+    fun restart(
+        enrolled: Boolean, visible: Boolean, desired: Boolean, active: Boolean, revoked: Boolean,
+        paused: Boolean, bypass: BypassDetector.Bypass?, otherVpn: Boolean, attempts: Int,
+    ): Resume = when {
+        !enrolled || !visible || active || revoked || paused -> Resume.NONE
+        else -> resume(true, desired, bypass, otherVpn, attempts)
+    }
+
+    /** Un accord absent impose un geste. Ne préparer que la tentative effective. */
+    fun consent(revoked: Boolean, otherVpn: Boolean, prepare: () -> Boolean): Resume = when {
+        revoked || otherVpn -> Resume.NONE
+        prepare() -> Resume.TRY_SILENT
         else -> Resume.ASK_CHILD
     }
 
@@ -354,8 +370,27 @@ object WatchdogPolicy {
 class ResumeAttempts {
     @Volatile var count = 0
         private set
+    private var device: String? = null
+    private var lastAttempt: Long? = null
+
+    @Synchronized fun countFor(id: String): Int = if (device == id) count else 0
+
+    /** Même budget pour la supervision, la veille, START_STICKY et le VPN permanent. */
+    @Synchronized fun reserve(id: String, now: Long): Boolean {
+        if (device != id) {
+            device = id
+            onTunnelRunning()
+        }
+        if (count >= WatchdogPolicy.MAX_SILENT_ATTEMPTS || lastAttempt?.let { now - it < RETRY_MS } == true) return false
+        lastAttempt = now
+        recordAttempt()
+        return true
+    }
+
     fun recordAttempt() { count++ }
-    fun onTunnelRunning() { count = 0 }
+    @Synchronized fun onTunnelRunning() { count = 0; lastAttempt = null }
+
+    companion object { const val RETRY_MS = 30_000L }
 }
 
 /** Demandes d'accès à un site (C6). */

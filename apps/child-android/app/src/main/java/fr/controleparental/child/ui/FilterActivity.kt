@@ -2,7 +2,12 @@ package fr.controleparental.child.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
+import android.widget.Toast
+import fr.controleparental.child.R
+import fr.controleparental.child.filter.LocalDnsVpnService
+import fr.controleparental.child.filter.PrivateDnsProbe
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -67,6 +72,17 @@ class FilterActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_REACTIVATE = "fr.controleparental.child.filter.REACTIVATE"
+
+        /** Geste explicite depuis l’un des deux écrans. Ne jamais évincer un autre VPN. */
+        fun enable(context: Context, ask: (Intent) -> Unit) {
+            if (LocalDnsVpnService.isActive) return
+            if (PrivateDnsProbe.otherVpnActive(context, ifUnknown = true)) {
+                Toast.makeText(context, R.string.filter_other_vpn_notice, Toast.LENGTH_LONG).show()
+                return
+            }
+            val consent = runCatching { VpnService.prepare(context) }.getOrElse { return }
+            if (consent != null) ask(consent) else LocalDnsVpnService.start(context)
+        }
 
         fun intent(context: Context, action: String?): Intent =
             Intent(context, FilterActivity::class.java)

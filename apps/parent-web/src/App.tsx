@@ -184,7 +184,7 @@ export function App() {
   } else {
     screen = (
       <ErrorBoundary>
-        <Dashboard session={session} onEnableMfa={mfa.enabled ? undefined : () => setSetupOpen(true)}
+        <Dashboard key={session.user.id} session={session} onEnableMfa={mfa.enabled ? undefined : () => setSetupOpen(true)}
           notice={notice} onNoticeShown={() => setNotice(null)} />
       </ErrorBoundary>
     );

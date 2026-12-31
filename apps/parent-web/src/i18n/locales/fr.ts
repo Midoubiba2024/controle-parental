@@ -3156,7 +3156,7 @@ const fr = {
         reinforced: "Renforcé",
         unknown: "Mode non confirmé",
         // Renforcé choisi à l'appairage, mais l'app n'est pas propriétaire de l'appareil.
-        reinforced_inactive: "Standard (le mode renforcé demandé n’est pas actif)",
+        reinforced_inactive: "Renforcé demandé, non actif. Il fonctionne comme en Standard.",
       },
 
       // Journal d'audit : <muted>…</muted> = précision atténuée.
@@ -3344,7 +3344,7 @@ const fr = {
 
       pairing: {
         modeStandard: "Standard",
-        modeReinforced: "Renforcé (appareil dédié)",
+        modeReinforced: "Renforcé (bientôt disponible)",
         generate: "Générer un code d’appairage",
         title: "Appairage de l’appareil",
         hint: "Un code à usage unique de 10 caractères (chiffres et lettres) relie l’appli enfant à cette famille.",
@@ -3353,7 +3353,7 @@ const fr = {
         // Choix qui ne vaut que pour le code à générer.
         modeLabel: "Mode du téléphone à relier",
         modeOnlyNew: "Ce choix ne change pas le téléphone déjà relié : le mode se décide au moment de l’appairage.",
-        modeReinforcedNote: "Le mode Renforcé demande de remettre le téléphone à zéro (toutes ses données sont effacées), puis de le préparer avec un ordinateur. Sans cette préparation, il fonctionnera comme en Standard.",
+        modeReinforcedNote: "Pour le moment, vous pouvez relier un téléphone uniquement en mode Standard.",
         kicker: "Code d’appairage",
         // {time} = heure d'expiration (« 10:42 »).
         expiresAt: "Expire à {time} · usage unique",

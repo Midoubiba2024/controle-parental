@@ -22,7 +22,7 @@ const bashBin = process.platform === "win32" && existsSync("C:\\Program Files\\G
   : "bash";
 function paquetDuBadging(ligne) {
   if (!fonctionPaquet) throw new Error("fonction paquet_du_badging absente du script de publication");
-  const resultat = spawnSync(bashBin, ["-c", `${fonctionPaquet}\npaquet_du_badging "$1"`, "badging", ligne], { encoding: "utf8" });
+  const resultat = spawnSync(bashBin, ["-c", `${fonctionPaquet}\npaquet_du_badging "$1"`, "badging", ligne], { windowsHide: true, encoding: "utf8" });
   if (resultat.status !== 0) throw new Error(`paquet_du_badging a échoué : ${resultat.stderr}`);
   return resultat.stdout.trim();
 }
@@ -45,7 +45,7 @@ verifier(autrePaquet === "org.exemple.enfant" && autrePaquet !== PAQUET_ATTENDU,
     'printf "apk-factice" > "$bac/autre.apk"',
     'tr -d "\\r" < .github/scripts/publier-app-enfant.sh > "$bac/publier.sh"',
     'ANDROID_HOME="$bac" ANDROID_SDK_ROOT="$bac" bash "$bac/publier.sh" publier "$bac/autre.apk" "exemple/depot" "0000000"',
-  ].join("\n"), "refus-paquet", ligneAutre], { cwd: racineDepot, encoding: "utf8" });
+  ].join("\n"), "refus-paquet", ligneAutre], { windowsHide: true, cwd: racineDepot, encoding: "utf8" });
   verifier(refus.status === 4 && /paquet 'org\.exemple\.enfant' au lieu de 'fr\.coconfamilial\.enfant'/.test(refus.stderr),
     `publier doit refuser un autre paquet avec le code 4 (obtenu code ${refus.status} : ${refus.stderr.trim()})`);
 }
