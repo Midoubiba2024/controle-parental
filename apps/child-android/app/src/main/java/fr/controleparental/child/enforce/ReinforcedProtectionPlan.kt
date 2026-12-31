@@ -11,13 +11,13 @@ object ReinforcedProtectionPlan {
         fun setSystemSettingsLock(enabled: Boolean)
     }
 
-    fun apply(target: Target, enrolled: Boolean, isDeviceOwner: Boolean, settingsLocked: Boolean) {
+    fun apply(target: Target, enrolled: Boolean, isDeviceOwner: Boolean, settingsLocked: Boolean, filterDesired: Boolean) {
         if (!isDeviceOwner) return
         target.clearForbiddenRestrictions()
         val protect = ReinforcedPolicy.shouldBlockUninstall(enrolled, isDeviceOwner)
         target.setUninstallProtection(protect)
         target.setUserControlProtection(protect)
-        target.setAlwaysOnVpn(protect)
+        target.setAlwaysOnVpn(protect && filterDesired)
         target.setSystemSettingsLock(protect && settingsLocked)
     }
 

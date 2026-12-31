@@ -7,6 +7,17 @@ import org.junit.Test
 
 class ReinforcedProtectionPlanTest {
 
+    @Test
+    fun `aucun accord implicite et retrait du VPN seul quand le filtrage cesse`() {
+        val target = FakeTarget()
+        for (wanted in listOf(false, true, false)) {
+            ReinforcedProtectionPlan.apply(target, true, true, settingsLocked = false, filterDesired = wanted)
+            assertEquals(wanted, target.alwaysOn)
+            assertTrue(target.uninstall && target.userControl)
+            assertFalse(target.settings)
+        }
+    }
+
     private class FakeTarget : ReinforcedProtectionPlan.Target {
         val events = mutableListOf<String>()
         var uninstall = false
@@ -44,7 +55,7 @@ class ReinforcedProtectionPlanTest {
     @Test
     fun `activation pose toutes les protections et lève les anciennes restrictions`() {
         val target = FakeTarget()
-        ReinforcedProtectionPlan.apply(target, enrolled = true, isDeviceOwner = true, settingsLocked = true)
+        ReinforcedProtectionPlan.apply(target, enrolled = true, isDeviceOwner = true, settingsLocked = true, filterDesired = true)
 
         assertTrue(target.uninstall)
         assertTrue(target.userControl)
@@ -57,7 +68,7 @@ class ReinforcedProtectionPlanTest {
     @Test
     fun `retrait lève toutes les protections même si les réglages étaient verrouillés`() {
         val target = FakeTarget()
-        ReinforcedProtectionPlan.apply(target, enrolled = true, isDeviceOwner = true, settingsLocked = true)
+        ReinforcedProtectionPlan.apply(target, enrolled = true, isDeviceOwner = true, settingsLocked = true, filterDesired = true)
         target.events.clear()
 
         ReinforcedProtectionPlan.release(target, isDeviceOwner = true)
@@ -79,7 +90,7 @@ class ReinforcedProtectionPlanTest {
     @Test
     fun `aucune protection n'est posée sans statut propriétaire réel`() {
         val target = FakeTarget()
-        ReinforcedProtectionPlan.apply(target, enrolled = true, isDeviceOwner = false, settingsLocked = true)
+        ReinforcedProtectionPlan.apply(target, enrolled = true, isDeviceOwner = false, settingsLocked = true, filterDesired = true)
         ReinforcedProtectionPlan.release(target, isDeviceOwner = false)
         assertTrue(target.events.isEmpty())
     }

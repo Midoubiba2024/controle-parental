@@ -4,7 +4,9 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import fr.controleparental.child.Config
 import fr.controleparental.child.R
+import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.service.AdminReceiver
 
 /**
@@ -61,14 +63,22 @@ class ReinforcedEnforcer(private val context: Context) : ReinforcedProtectionPla
     override fun setAlwaysOnVpn(enabled: Boolean) {
         if (!isDeviceOwner()) return
         runCatching {
-            dpm.setAlwaysOnVpnPackage(admin, if (enabled) context.packageName else null, false)
+            val current = dpm.getAlwaysOnVpnPackage(admin)
+            if (enabled) {
+                if (current == null || current == context.packageName) {
+                    dpm.setAlwaysOnVpnPackage(admin, context.packageName, false)
+                }
+            } else if (current == context.packageName) {
+                dpm.setAlwaysOnVpnPackage(admin, null, false)
+            }
         }
     }
 
     fun applyBaseProtections(enrolled: Boolean, settingsLocked: Boolean) {
         if (!isDeviceOwner()) return
         val window = PolicyCache(context).updateSetupWindow()
-        ReinforcedProtectionPlan.apply(this, enrolled, true, settingsLocked && window.remaining == 0L)
+        val desired = Config.featureNetworkFilter && SupervisionStore(context).filterDesired
+        ReinforcedProtectionPlan.apply(this, enrolled, true, settingsLocked && window.remaining == 0L, desired)
     }
 
     fun releaseBaseProtections() {
