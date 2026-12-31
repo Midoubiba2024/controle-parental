@@ -377,12 +377,19 @@ export default {
         await jusqua(() => base.compter("public.domain_events",
           `${appareil} and domain = '${sonde}' and action = 'blocked' and created_at >= '${depuis}'`),
           { delai: 60_000, pas: 3_000, quoi: "la preuve du blocage par le filtre après le changement de processus" });
-        const interruptions = await base.lignes(
+        // La preuve du blocage et l'historique partent par deux envois indépendants : le
+        // blocage peut arriver avant la reprise. Attendre la reprise reçue par le serveur,
+        // puis vérifier pendant 30 s qu'aucune autre interruption ne suit.
+        const interruptions = () => base.lignes(
           `select reason, recovery, received_end_at < received_at + interval '90 seconds' as bref
              from public.filter_state_events where ${appareil} and state = 'interrupted' and received_at >= '${depuis}'`);
-        exiger(interruptions.length === 1 && interruptions[0].reason === "restart" &&
-          interruptions[0].recovery === "automatic" && interruptions[0].bref && (await statut())?.vpn_active,
-          "Il faut une seule interruption brève pour redémarrage, rétablie automatiquement.");
+        await jusqua(async () => (await interruptions()).some((i) => i.bref !== null),
+          { delai: 60_000, pas: 1_000, quoi: "la fin de l'interruption, envoyée par le téléphone" });
+        await resteAbsent(async () => (await interruptions()).length > 1, { duree: 30_000, pas: 3_000 });
+        const lignes = await interruptions();
+        exiger(lignes.length === 1 && lignes[0].reason === "restart" &&
+          lignes[0].recovery === "automatic" && lignes[0].bref && (await statut())?.vpn_active,
+          `Il faut une seule interruption brève pour redémarrage, rétablie automatiquement. Reçu : ${JSON.stringify(lignes)}.`);
         exiger(!await base.compter("public.parent_alerts",
           `${appareil} and type = 'protection_off' and created_at >= '${depuis}'`), "Alerte après une reprise brève.");
         return `Reprise en ${ms} ms sans ouvrir l’application. Blocage confirmé, aucune alerte.`;
