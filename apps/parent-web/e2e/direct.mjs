@@ -533,7 +533,9 @@ try {
     await avancer(page, etat, 30 * S);
     await dit(pastille, DEMANDE);
     etat.battement = "panne";
-    await avancer(page, etat, 2 * MIN);
+    // Réponse valable 90 s, jugée à chaque battement (30 s) : sur une machine lente, celui des 90 s
+    // tombe juste avant la limite. Un battement de plus, et le résultat n'en dépend plus.
+    await avancer(page, etat, 2 * MIN + 30 * S);
     await dit(pastille, HABITUELLE);
     assert.equal(await page.locator(".msg.error").count(), 0);
     assert.deepEqual(erreurs, []);
