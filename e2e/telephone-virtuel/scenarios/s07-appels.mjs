@@ -1,6 +1,6 @@
 import { APPLI, JEU, perduParLeModem } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, normaliser, mots } from "../lib/outils.mjs";
-import { exiger, commander, ouvrirEtAttendrePause } from "./commun.mjs";
+import { exiger, commander, ouvrirEtAttendrePause, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 import { eprouverCourse112 } from "./s07-course-112.mjs";
 
@@ -133,7 +133,10 @@ export default {
       }));
 
       await verifier("S07.6", () => eprouverCourse112(ctx, "s07-6", {
-        preparer: () => tel.lancerAppli(),
+        preparer: async () => {
+          await tel.lancerAppli();
+          await ouvrirOnglet(tel, "nav_home");
+        },
         appui: () => tel.toucher(M("sos_call_emergency"), { paquet: APPLI, delai: 5_000 }),
         capture: "urgence-composeur-tue-depuis-accueil",
       }));
