@@ -196,7 +196,7 @@ class SupervisionService : Service() {
         reachedForeground = true
         if (!loopStarted) {
             FilterWatchdog.afterRestart(origin == FgsPolicy.Origin.UPDATE)
-            scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
+            scope.launch { awaitNotification(); runCatching { FilterWatchdog.tick(this@SupervisionService) } }
         }
         // S5 — accès EFFECTIF à la position app fermée, d'après le type RÉELLEMENT
         // obtenu (sous Android 11–13, `location` est accepté en arrière-plan mais
@@ -225,7 +225,7 @@ class SupervisionService : Service() {
             MetricsWorker.schedule(this)
             // Lot B1 — enregistrement du réveil instantané au démarrage du service.
             scope.launch(Dispatchers.IO) { runCatching { fr.controleparental.child.sync.DeviceWakeClient.register(applicationContext) } }
-            scope.launch { loop() }
+            scope.launch { awaitNotification(); loop() }
         } else if (origin == FgsPolicy.Origin.APP) {
             // L'enfant rouvre l'appli : relevé si le dernier a plus de 2 min (#40).
             requestReport(applicationContext, ReportTrigger.Reason.APP_OPENED)
@@ -360,6 +360,18 @@ class SupervisionService : Service() {
                 }.getOrDefault(false)
                 recovery.finished(read, ok, SystemClock.elapsedRealtime())
             }
+        }
+    }
+
+    /**
+     * Android affiche la notification un instant APRÈS startForeground (0,3 s sur un appareil lent).
+     * Un constat pris entre les deux dirait « supervision invisible », serait gardé [VISIBLE_TTL_MS]
+     * et ferait sauter le relevé de démarrage, avec une coupure qui n'a pas eu lieu (S15.7, 31/12/2026).
+     * Notifications refusées : rien à attendre, le constat « invisible » est le bon.
+     */
+    private suspend fun awaitNotification() {
+        waitUntil(NOTIFICATION_WAIT_MS, NOTIFICATION_STEP_MS) {
+            !notificationsAllowed(this) || supervisionVisible(this, fresh = true)
         }
     }
 
@@ -814,6 +826,19 @@ class SupervisionService : Service() {
         @Volatile private var visibleCheckedAt = 0L
         @Volatile private var visibleCached = false
         private const val VISIBLE_TTL_MS = 5_000L
+        private const val NOTIFICATION_WAIT_MS = 2_000L
+        private const val NOTIFICATION_STEP_MS = 100L
+
+        /** Attend que [ready] soit vrai, au plus [limitMs] ; rend le dernier constat. */
+        internal suspend fun waitUntil(limitMs: Long, stepMs: Long, ready: () -> Boolean): Boolean {
+            var waited = 0L
+            while (!ready()) {
+                if (waited >= limitMs) return false
+                delay(stepMs)
+                waited += stepMs
+            }
+            return true
+        }
 
         /**
          * La notification de supervision est-elle RÉELLEMENT visible ? Service au
