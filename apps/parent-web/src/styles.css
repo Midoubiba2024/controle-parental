@@ -1793,8 +1793,10 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
   .header-top :is(.icon-btn, .ghost) { border-radius: var(--r-md); }
   .header-actions .ghost { padding: 0 2px; font-size: 9px; letter-spacing: -0.02em; }
 }
-@media (min-width: 320px) and (max-width: 399px) {
-  .topbar { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+/* Garder le menu aligné sur la famille avec les libellés les plus larges. */
+@media (min-width: 360px) and (max-width: 399px) {
+  .header-actions .ghost { padding-inline: 1px; }
+  .header-date { font-size: 10px; letter-spacing: -0.025em; word-spacing: -1px; }
 }
 @media (min-width: 320px) and (max-width: 359px) {
   .topbar { padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right)); }
