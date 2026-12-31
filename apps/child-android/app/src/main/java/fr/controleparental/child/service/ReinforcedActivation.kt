@@ -37,6 +37,7 @@ object ReinforcedActivation {
         val cache = PolicyCache(app)
         onFirstActivation(cache.ownerActivationHandled) {
             FilterCache(app).revoked = false
+            runCatching { AdminReceiver.notifyChange(app, activated = true) }
             cache.ownerActivationHandled = true
         }
         enforcer.applySupportMessages(enrolled = true)

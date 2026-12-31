@@ -137,6 +137,7 @@ object Unenrollment {
         // 3. Géorepères de l'ancien enfant.
         runCatching { GeofenceManager(context).removeAll() }
         // 4. Caches de règles, de filtrage et de bien-être (jamais réutilisés pour un autre enfant).
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(NotificationIds.REINFORCED) }
         runCatching { PolicyCache(context).clear() }
         runCatching { FilterCache(context).clear() }
         // LOT 13b : plus aucune alerte de filtrage (« Réactiver », « site bloqué »).

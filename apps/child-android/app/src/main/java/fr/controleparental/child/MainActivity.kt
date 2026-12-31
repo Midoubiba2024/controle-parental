@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val ACTION_MESSAGES = "fr.controleparental.child.OUVRIR_MESSAGES"
+        const val ACTION_PROTECTIONS = "fr.controleparental.child.OUVRIR_PROTECTIONS"
 
         /** Ouvre l'application sur l'onglet « Messages », sans empiler un second écran. */
         fun openMessages(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -84,10 +85,12 @@ class MainActivity : ComponentActivity() {
 
     /** Notification d'un message touchée : instant de l'appui (0 : aucun) ; l'onglet « Messages » s'ouvre. */
     private var messagesAskedAt by mutableLongStateOf(0L)
+    private var protectionsAskedAt by mutableLongStateOf(0L)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
+        if (intent.action == ACTION_PROTECTIONS) protectionsAskedAt = SystemClock.elapsedRealtime()
     }
 
     override fun onResume() {
@@ -125,6 +128,7 @@ class MainActivity : ComponentActivity() {
 
         // Écran recréé (rotation) : l'onglet affiché est déjà gardé, la demande ne compte qu'une fois.
         if (savedInstanceState == null && intent?.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
+        if (savedInstanceState == null && intent?.action == ACTION_PROTECTIONS) protectionsAskedAt = SystemClock.elapsedRealtime()
 
         legacyAppInstalled = LegacyAppGuard.isLegacyInstalled(this)
         val store = SupervisionStore(this)
@@ -158,6 +162,7 @@ class MainActivity : ComponentActivity() {
                             enrollment = enrollment,
                             resumeTick = resumeTick,
                             messagesAskedAt = messagesAskedAt,
+                            protectionsAskedAt = protectionsAskedAt,
                             topBanner = {
                                 if (legacyAppInstalled) LegacyAppBanner { openLegacyUninstall() }
                                 // Transparence (LOT 12b) : sans notification, la supervision

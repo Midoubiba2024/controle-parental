@@ -676,15 +676,18 @@
     </plurals>
 
     <!-- Réglages -->
-    <string name="reinforced_card_title">Contrôle renforcé</string>
-    <string name="reinforced_status_active">Actif</string>
-    <string name="reinforced_status_pending">En attente d\'activation</string>
-    <string name="reinforced_protection_uninstall">Désinstallation protégée</string>
-    <string name="reinforced_protection_settings">Réglages système verrouillés (heure, comptes, ajout d\'utilisateur, VPN, DNS privé, développeur)</string>
-    <string name="reinforced_protection_vpn">Filtrage web relancé automatiquement au démarrage</string>
-    <string name="reinforced_protection_suspensions">Mise en pause des applis garantie par Android</string>
-    <string name="reinforced_transparency_note">Tout reste visible : les appels d\'urgence (%1$s) fonctionnent toujours, et le mode Renforcé s\'arrête quand tes parents retirent cet appareil depuis leur application parent.</string>
-    <string name="reinforced_pending_hint">Cet appareil est relié en mode Renforcé, mais n\'est pas encore configuré comme propriétaire de l\'appareil. En attendant, il fonctionne comme le mode Standard.</string>
+    <string name="reinforced_title">Le mode Renforcé est actif</string>
+    <string name="reinforced_notice">Android peut mettre des applis en pause et protéger Supervision familiale contre la désinstallation et l’arrêt forcé. Tu gardes les appels, le 112, les SMS et Internet. Tes parents peuvent arrêter ce mode en retirant ce téléphone de leur application.</string>
+    <string name="reinforced_setup">Pendant les 30 premières minutes, les réglages restent accessibles pour remettre les comptes et couper le débogage USB.</string>
+    <string name="reinforced_suspended">Applis suspendues par Android · %1$d</string>
+    <string name="reinforced_protection_uninstall">Blocage de la désinstallation</string>
+    <string name="reinforced_control">Blocage de l’arrêt forcé et de l’effacement des données</string>
+    <string name="reinforced_protection_settings">Verrouillage des réglages</string>
+    <string name="reinforced_protection_vpn">VPN permanent du filtre web</string>
+    <string name="reinforced_yes">%1$s · actif</string>
+    <string name="reinforced_no">%1$s · inactif</string>
+    <string name="reinforced_exit">Pour recevoir le retrait, garde ton téléphone allumé et connecté à Internet. Le mode sans échec et la remise à zéro restent accessibles.</string>
+
     <string name="settings_all_ok_title">Tout fonctionne</string>
     <plurals name="settings_all_ok_text">
         <item quantity="one">%1$d autorisation nécessaire est activée.</item>

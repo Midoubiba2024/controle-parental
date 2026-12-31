@@ -197,16 +197,28 @@ class ReinforcedEnforcer(private val context: Context) : ReinforcedProtectionPla
         val userControlProtected: Boolean = false,
         val settingsLocked: Boolean = false,
         val alwaysOnVpn: Boolean = false,
+        val suspended: Int? = null,
+        val setup: Boolean = false,
     )
 
-    fun status(settingsLocked: Boolean): Status {
+    fun status(cache: PolicyCache): Status {
         val owner = isDeviceOwner()
         return Status(
             isDeviceOwner = owner,
             isAdminActive = isAdminActive(),
             uninstallProtected = owner && isUninstallProtected(),
             userControlProtected = owner && isUserControlProtected(),
-            settingsLocked = owner && settingsLocked,
+            settingsLocked = owner && runCatching {
+                val restrictions = dpm.getUserRestrictions(admin)
+                ReinforcedPolicy.systemLockRestrictions(Build.VERSION.SDK_INT).all { restrictions.getBoolean(it) }
+            }.getOrDefault(false),
+            setup = owner && (cache.setupWindow()?.remaining ?: 0L) > 0L,
+            suspended = if (!owner) null else runCatching {
+                @Suppress("DEPRECATION", "QueryPermissionsNeeded")
+                context.packageManager.getInstalledApplications(0).count {
+                    it.flags and android.content.pm.ApplicationInfo.FLAG_SUSPENDED != 0
+                }
+            }.getOrNull(),
             alwaysOnVpn = owner && isAlwaysOnVpnActive(),
         )
     }
