@@ -2,6 +2,7 @@ package fr.controleparental.child.enforce
 
 import android.os.Build
 import android.os.UserManager
+import fr.controleparental.child.BuildConfig
 
 /**
  * Contrôle renforcé (Device Owner) — logique PURE testée sur JVM (ReinforcedPolicyTest).
@@ -16,8 +17,11 @@ object ReinforcedPolicy {
      * Restrictions appliquées quand le parent active le verrouillage des réglages système
      * (`lock_system_settings`) sur un appareil en mode Renforcé (propriétaire de l'appareil),
      * et levées intégralement à la désactivation ou au désenrôlement.
+     *
+     * Le verrou des options développeur coupe adb : seule la variante d'essai « e2e » (jamais
+     * livrée) s'en passe, sinon le banc ne pourrait plus observer ni le verrou ni sa levée.
      */
-    fun systemLockRestrictions(sdkInt: Int): List<String> = buildList {
+    fun systemLockRestrictions(sdkInt: Int, buildType: String = BuildConfig.BUILD_TYPE): List<String> = buildList {
         // Heure & comptes : empêche de contourner les horaires ou limites.
         add(UserManager.DISALLOW_CONFIG_DATE_TIME)
         add(UserManager.DISALLOW_MODIFY_ACCOUNTS)
@@ -26,7 +30,7 @@ object ReinforcedPolicy {
         add(UserManager.DISALLOW_ADD_USER)
         add(UserManager.DISALLOW_CONFIG_VPN)
         // Options développeur (ADB) : API 28+.
-        if (sdkInt >= Build.VERSION_CODES.P) add(UserManager.DISALLOW_DEBUGGING_FEATURES)
+        if (sdkInt >= Build.VERSION_CODES.P && buildType != "e2e") add(UserManager.DISALLOW_DEBUGGING_FEATURES)
         // DNS privé : empêche de contourner le filtrage web DNS local (API 29+).
         if (sdkInt >= Build.VERSION_CODES.Q) add(UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
     }

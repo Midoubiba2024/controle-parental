@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { motifAppli as M } from "../lib/textes.mjs";
 import { jusqua, lancer, resteAbsent } from "../lib/outils.mjs";
+import { restrictionsEnVigueur } from "../lib/restrictions.mjs";
 import { exiger, relireLesRegles, ouvrirSansPause, cibleActive, activerFiltrage, attendreEcranPrincipal,
   commander, ouvrirEtAttendrePause, saisirCode } from "./commun.mjs";
 
@@ -27,10 +28,15 @@ export default {
     const { tel, verifier, etat } = ctx;
     const nouvelAppairage = !etat.hugo && etat.retraitLe;
     const cible = { ...(nouvelAppairage ? etat.lea : cibleActive(etat)), paquet: JEU };
-    const restrictions = () => tel.shell("dumpsys user");
+    const restrictions = async () => restrictionsEnVigueur(await tel.shell("dumpsys user"));
+    // Le verrou livré ferme aussi les options développeur, donc adb : la variante d'essai s'en passe
+    // (ReinforcedPolicy, tenu par ReinforcedPolicyTest). Tout le reste du verrou est celui des familles.
+    const VERROU = ["no_config_date_time", "no_modify_accounts", "no_add_user", "no_config_vpn", "no_config_private_dns"];
     const vpn = async () => (await tel.shell("settings get secure always_on_vpn_app")).trim();
-    const secours = (r) => exiger(!/no_safe_boot|no_factory_reset|no_outgoing_calls|no_sms|no_config_wifi|no_config_mobile_networks|no_airplane_mode/.test(r),
-      "Une voie de secours, les appels ou la connexion sont restreints.");
+    const secours = (r) => {
+      const interdites = r.filter((x) => /^(no_safe_boot|no_factory_reset|no_outgoing_calls|no_sms|no_config_wifi|no_config_mobile_networks|no_airplane_mode)$/.test(x));
+      exiger(!interdites.length, `Une voie de secours, les appels ou la connexion sont restreints : ${interdites.join(", ")}.`);
+    };
     const parent = etat.parent;
     const suspendu = async () => /suspended=true/.test(await tel.shell(`dumpsys package ${JEU} | grep -m1 'suspended='`, { tolere: true }));
     let proprietaire = false;
@@ -68,7 +74,7 @@ export default {
       await jusqua(suspendu, { delai: 15_000, quoi: "la suspension immédiate, sans relance" });
       const r = await restrictions();
       secours(r);
-      exiger(!/no_modify_accounts|no_debugging_features/.test(r), "Comptes ou débogage verrouillés dès l’activation.");
+      exiger(![...VERROU, "no_debugging_features"].some((v) => r.includes(v)), `Réglages verrouillés dès l’activation : ${r.join(", ")}.`);
       await jusqua(async () => (await tel.notifications(APPLI)).some(n => n.numero === 2012),
         { delai: 15_000, quoi: "la notification du mode Renforcé" });
       return "Assistant réel, même appareil, suspension immédiate et réglages encore accessibles.";
@@ -128,7 +134,9 @@ export default {
         exiger(proprietaire && await vpn() === APPLI, "VPN permanent absent.");
         exiger((await tel.shell("settings get secure always_on_vpn_lockdown")).trim() !== "1", "Coupure réseau imposée.");
         const refus = await tel.shell(`pm uninstall ${APPLI} 2>&1`, { tolere: true });
-        exiger(/DELETE_FAILED_(OWNER_BLOCKED|DEVICE_POLICY_MANAGER|USER_RESTRICTED)/.test(refus), `Refus de désinstallation attendu : ${refus}`);
+        // Le motif change avec Android (14 répond « INTERNAL_ERROR ») : ce qui compte est le refus et l'appli toujours là.
+        exiger(/Failure \[DELETE_FAILED_\w+/.test(refus), `Refus de désinstallation attendu : ${refus}`);
+        exiger(/^package:/m.test(await tel.shell(`pm path ${APPLI}`, { tolere: true })), "L’application a été désinstallée.");
         const pid = async () => (await tel.shell(`pidof ${APPLI}`, { tolere: true })).trim();
         const avant = await pid();
         await tel.shell(`am force-stop ${APPLI}`, { tolere: true });
@@ -160,7 +168,7 @@ export default {
         await jusqua(suspendu, { delai: 60_000, quoi: "la nouvelle suspension avant retrait" });
         const r = await jusqua(async () => {
           const etat = await restrictions();
-          return /no_modify_accounts/.test(etat) && /no_debugging_features/.test(etat) && etat;
+          return VERROU.every((v) => etat.includes(v)) && etat;
         }, { delai: 210_000, pas: 3_000, quoi: "le verrou après la fenêtre accélérée du banc" });
         secours(r);
         return "Réglages verrouillés, voies de secours libres.";
@@ -177,7 +185,7 @@ export default {
         }, { delai: 180_000, pas: 3_000, quoi: "la restitution du statut, de l’administration, du VPN et du jeu" });
         const r = await restrictions();
         secours(r);
-        exiger(!/no_modify_accounts|no_debugging_features|no_config_date_time|no_config_vpn|no_config_private_dns/.test(r), "Réglages encore verrouillés.");
+        exiger(!VERROU.some((v) => r.includes(v)), `Réglages encore verrouillés : ${r.join(", ")}.`);
         exiger(/Success/.test(await tel.shell(`pm uninstall ${APPLI}`)), "Application non désinstallable après retrait.");
         return "Statut rendu et application désinstallée.";
       });

@@ -40,6 +40,17 @@ class ReinforcedPolicyTest {
     }
 
     @Test
+    fun `seule la variante d'essai garde adb, l'APK livré verrouille les options développeur`() {
+        for (sdk in listOf(28, 34, 35, 36)) {
+            val livre = ReinforcedPolicy.systemLockRestrictions(sdk, "release")
+            assertTrue(UserManager.DISALLOW_DEBUGGING_FEATURES in livre)
+            assertTrue(livre == ReinforcedPolicy.systemLockRestrictions(sdk, "debug"))
+            // Un seul écart, et rien d'autre : tout le reste est éprouvé tel quel par S18.
+            assertTrue(livre - UserManager.DISALLOW_DEBUGGING_FEATURES == ReinforcedPolicy.systemLockRestrictions(sdk, "e2e"))
+        }
+    }
+
+    @Test
     fun `aucune restriction n'entrave jamais le 112 ni le réseau`() {
         assertTrue(UserManager.DISALLOW_SAFE_BOOT in ReinforcedPolicy.FORBIDDEN_RESTRICTIONS)
         assertTrue(UserManager.DISALLOW_FACTORY_RESET in ReinforcedPolicy.FORBIDDEN_RESTRICTIONS)
