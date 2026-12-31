@@ -52,7 +52,11 @@ async function repondre(tel) {
   await tel.toucherPoint(lecture.x, lecture.y);
 }
 
-/** Un appel reçu, manqué ou bien décroché et tenu `duree` ms. Rend la ligne qu'Android en a gardée. */
+/**
+ * Un appel reçu, manqué ou bien décroché et tenu `duree` ms. Rend la ligne qu'Android en a gardée.
+ * Le modem de l'émulateur perd parfois l'appel à l'instant où on le décroche (« INCOMING_MISSED »,
+ * vu le 31/12/2026 sur Android 16) : la ligne rendue est alors celle d'un appel manqué, de durée nulle.
+ */
 async function recevoirAppel(tel, numero, duree = 0) {
   const avant = (await appelsDuTelephone(tel, 0)).at(-1)?.id ?? 0;
   await tel.appelEntrant(numero);
@@ -60,8 +64,9 @@ async function recevoirAppel(tel, numero, duree = 0) {
     await jusqua(async () => (await tel.etatAppel()) === 1, { delai: 15_000, pas: 500, quoi: "la sonnerie de l'appel simulé" });
     if (duree) {
       await repondre(tel);
-      await jusqua(async () => (await tel.etatAppel()) === 2, { delai: 12_000, pas: 500, quoi: "l'appel décroché" });
-      await dormir(duree);
+      const etat = await jusqua(async () => { const e = await tel.etatAppel(); return e === 1 ? null : { decroche: e === 2 }; },
+        { delai: 12_000, pas: 500, quoi: "l'appel décroché" });
+      if (etat.decroche) await dormir(duree);
     }
   } finally {
     await tel.raccrocher(numero);
@@ -276,13 +281,17 @@ export default {
         for (const numero of AIDE) await journalAndroid(tel, "insert", `--bind number:s:${numero} --bind type:i:2 --bind date:l:${(await tel.secondes()) * 1000} --bind duration:l:60 --bind new:i:0`);
         const ecrits = (await appelsDuTelephone(tel, premier)).filter((a) => AIDE.includes(a.numero)).length;
         exiger(ecrits === AIDE.length, `${ecrits} appel(s) d'aide sur ${AIDE.length} dans le journal d'Android : l'essai ne prouverait rien.`);
-        const passes = [await recevoirAppel(tel, NUMERO_A, 3_000), await recevoirAppel(tel, NUMERO_A), await recevoirAppel(tel, NUMERO_B)];
+        const passes = [await recevoirAppel(tel, NUMERO_A, 3_000)];
+        // Appel perdu par l'émulateur : il doit arriver chez le parent comme les autres, et on en décroche un second.
+        const perdu = SENS[passes[0].type] === "missed" ? 1 : 0;
+        if (perdu) { journal("      appel perdu par l'émulateur au décroché : il compte comme manqué, un autre est simulé"); passes.push(await recevoirAppel(tel, NUMERO_A, 3_000)); }
+        passes.push(await recevoirAppel(tel, NUMERO_A), await recevoirAppel(tel, NUMERO_B));
         await tel.accueil();
-        exiger(passes.map((a) => SENS[a.type]).join() === "incoming,missed,missed" && passes[0].duree > 0,
+        exiger(passes.slice(perdu).map((a) => SENS[a.type]).join() === "incoming,missed,missed" && passes[perdu].duree > 0,
           `Appels simulés autrement que prévu : ${passes.map((a) => `type ${a.type}, ${a.duree} s`).join(" ; ")}.`);
         exiger(passes.every((a) => a.numero.includes(TRACE)), "Android n'a pas gardé les numéros des appels simulés : l'essai ne prouverait rien.");
         await releve();
-        recus = await jusqua(async () => { const l = await appelsRecus(); return l.length >= passes.length ? l : null; }, { delai: 60_000, pas: 2_000, quoi: "les trois appels chez le parent" });
+        recus = await jusqua(async () => { const l = await appelsRecus(); return l.length >= passes.length ? l : null; }, { delai: 60_000, pas: 2_000, quoi: `les ${passes.length} appels chez le parent` });
         exiger(await aucunNouvelAppel(passes.length), `${(await appelsRecus()).length} appels chez le parent au lieu de ${passes.length} : un appel d'aide, ou d'avant l'accord, est parti.`);
         passes.forEach((a, i) => {
           const r = recus[i];
@@ -290,10 +299,11 @@ export default {
             `Appel ${i + 1} : ${JSON.stringify(r)} chez le parent, ${JSON.stringify(a)} sur le téléphone.`);
           exiger(r.fin === a.numero.slice(-4), `Appel ${i + 1} : fin « ${r.fin} » chez le parent, numéro finissant par « ${a.numero.slice(-4)} » sur le téléphone.`);
         });
-        const [a1, a2, b] = recus.map((r) => r.code);
-        exiger(a1 && b && a1 === a2 && a1 !== b, "Le code du correspondant ne regroupe pas les appels d'un même numéro, ou confond deux numéros.");
+        const codes = recus.map((r) => r.code);
+        const [a1, b] = [codes[0], codes.at(-1)];
+        exiger(a1 && b && codes.slice(0, -1).every((c) => c === a1) && a1 !== b, "Le code du correspondant ne regroupe pas les appels d'un même numéro, ou confond deux numéros.");
         exiger((await partage()).can_read, "Le serveur ne sait pas que le téléphone peut lire ses appels.");
-        return `${passes.length} appels reçus par le parent (décroché ${passes[0].duree} s, deux manqués), fins de numéro ${recus.map((r) => r.fin).join(", ")}, un code par numéro ; l'appel d'avant l'accord et les ${AIDE.length} appels d'aide n'y sont pas.`;
+        return `${passes.length} appels reçus par le parent (décroché ${passes[perdu].duree} s, ${passes.length - 1} manqués), fins de numéro ${recus.map((r) => r.fin).join(", ")}, un code par numéro ; l'appel d'avant l'accord et les ${AIDE.length} appels d'aide n'y sont pas.`;
       });
 
       await verifier("S33.5", async () => {
@@ -331,8 +341,8 @@ export default {
         await ligne(NUMERO_A).first().waitFor({ timeout: 20_000 });
         const [duA, duB] = [await ligne(NUMERO_A).count(), await ligne(NUMERO_B).count()];
         await ctx.console.capture("appels-partages", "Page Appels : numéro entier déchiffré (accord Lot B2 actif), type, durée, date et heure", "S33");
-        exiger(duA === 2 && duB === 1, `La console montre ${duA} appel(s) du premier correspondant et ${duB} du second (attendu : 2 et 1).`);
-        return `Aucun numéro en clair dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), ni le journal et ${lisibles} fichiers de l'appli ; ${chiffres} numéro(s) chiffré(s) déchiffrés pour le parent (2 et 1).`;
+        exiger(duA === recus.length - 1 && duB === 1, `La console montre ${duA} appel(s) du premier correspondant et ${duB} du second (attendu : ${recus.length - 1} et 1).`);
+        return `Aucun numéro en clair dans ${tables.examinees} tables, les journaux du serveur (${serveur.lus.join(", ")}), ni le journal et ${lisibles} fichiers de l'appli ; ${chiffres} numéro(s) chiffré(s) déchiffrés pour le parent (${duA} et ${duB}).`;
       });
 
       await verifier("S33.6", async () => {
@@ -345,6 +355,9 @@ export default {
         await tel.attendreTexte(T("calls_state_off"), { paquet: APPLI });
         await tel.capture("appels-coupe", "« Réglages » : partage coupé par l'enfant, d'un seul geste");
         await jusqua(async () => { const p = await partage(); return !p.active && p.decision === "withdrawn"; }, { delai: 90_000, pas: 2_000, quoi: "l'arrêt enregistré par le serveur" });
+        // Compté une fois l'arrêt enregistré, et pas d'après S33.4 : interrompue, elle laisserait « 0 »
+        // alors qu'un appel est légitimement parti pendant le partage.
+        const avantArret = (await appelsRecus()).length;
         const accord = await dernierAccord();
         exiger(accord?.granted === false, `Registre des accords : ${JSON.stringify(accord)} (attendu : arrêt).`);
         const restants = await base.compter("app.call_full_numbers", `child_id = '${hugo.enfantId}'`);
@@ -353,7 +366,7 @@ export default {
         await recevoirAppel(tel, NUMERO_B);
         await tel.accueil();
         await releve();
-        exiger(await aucunNouvelAppel(recus.length), "Un appel est arrivé chez le parent après l'arrêt du partage.");
+        exiger(await aucunNouvelAppel(avantArret), "Un appel est arrivé chez le parent après l'arrêt du partage.");
         exiger(await notificationSupervision(tel), "La supervision s'est arrêtée avec le partage : l'absence d'appel ne prouve rien.");
         const carte = await pageAppels();
         await carte.getByText(texteConsole("childCanEnable").replace("{name}", "Hugo")).waitFor({ timeout: 15_000 });
