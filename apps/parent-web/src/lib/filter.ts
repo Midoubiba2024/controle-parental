@@ -31,6 +31,7 @@ export interface JournalSearch { query: string; filter: JournalFilter }
 export interface FilterData extends Saving<FilterPolicy> {
   policy: FilterPolicy | null;   // réglages affichés : dernière lecture + choix du parent
   rules: FilterRule[];
+  allowedCount: number | null;
   events: DomainEvent[];         // journal de domaines (métadonnées), pages chargées
   status: FilterDeviceStatus[];  // état du VPN par appareil en service (anti-contournement C9)
   browseRequests: AccessRequest[]; // demandes Ask-to-Browse (C6) en attente
@@ -53,11 +54,24 @@ export interface FilterData extends Saving<FilterPolicy> {
   reloadSettings: () => Promise<unknown>;
 }
 
+// La liste blanche peut continuer au-delà du plafond de réponse de PostgREST.
+async function readRules(childId: string) {
+  const rules: FilterRule[] = [];
+  for (;;) {
+    const { data, error, count } = await supabase.from("filter_rules").select("*", { count: "exact" })
+      .eq("child_id", childId).order("created_at").order("id").range(rules.length, rules.length + 999);
+    if (error) return { error, data: null };
+    rules.push(...data);
+    if (!data.length || count === null || rules.length >= count) return { error: null, data: rules };
+  }
+}
+
 const NO_SEARCH: JournalSearch = { query: "", filter: "all" };
 
 export function useFilter(familyId: string | null, childId: string | null): FilterData {
   const [policy, setPolicy] = useState<FilterPolicy | null>(null);
   const [rules, setRules] = useState<FilterRule[]>([]);
+  const [rulesRead, setRulesRead] = useState(false);
   const [status, setStatus] = useState<FilterDeviceStatus[]>([]);
   const [browseRequests, setBrowseRequests] = useState<AccessRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,14 +110,15 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
     if (loadedFor.current !== childId) setLoading(true);
     return reads.run(() => Promise.all([
       supabase.from("filter_policy").select("*").eq("child_id", childId).maybeSingle(),
-      supabase.from("filter_rules").select("*").eq("child_id", childId).order("created_at"),
+      readRules(childId),
       // Jointure devices : seuls les appareils NON retirés, avec leur nom.
       supabase.from("filter_status").select("*, devices!inner(id, label, model, revoked_at)")
         .eq("child_id", childId).is("devices.revoked_at", null),
       supabase.from("requests").select("*").eq("child_id", childId)
         .eq("kind", "browse").eq("status", "pending").order("created_at", { ascending: false }),
     ]), ([pol, fr, st, br], n) => {
-      setError(pol.error ? errorMessage(pol.error) : null);
+      setError(pol.error || fr.error ? errorMessage(pol.error ?? fr.error) : null);
+      setRulesRead(!fr.error);
       if (!pol.error) { setPolicy((pol.data as FilterPolicy) ?? null); chosen.read(n); }
       if (!fr.error) setRules(fr.data as FilterRule[]);
       if (!st.error) setStatus(activeFilterDevices((st.data ?? []) as FilterStatusWithDevice[]));
@@ -117,8 +132,9 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   // Seulement les colonnes touchées : réécrire toute la ligne d'après la dernière lecture
   // annulait un réglage changé juste avant. Un `update` seul n'écrirait rien sans ligne existante.
   const write = useCallback(async (patch: Partial<FilterPolicy>) => {
-    const { error: e } = await supabase.from("filter_policy")
-      .upsert({ family_id: familyId, child_id: childId, ...patch }, { onConflict: "child_id" });
+    const { error: e } = patch.whitelist_only === false && Object.keys(patch).length === 1
+      ? await supabase.from("filter_policy").update(patch).eq("child_id", childId)
+      : await supabase.from("filter_policy").upsert({ family_id: familyId, child_id: childId, ...patch }, { onConflict: "child_id" });
     return { error: e ? errorMessage(e) : null };
   }, [familyId, childId]);
   const saving = useSaving(chosen, reads, write, loadSettings);
@@ -192,6 +208,7 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   return {
     policy: chosen.over(policy, DEFAULT_POLICY), rules, events, status, browseRequests, dropRequest,
     journalSearch, setJournalSearch, hasMoreEvents, eventsLoading, eventsError, loadMoreEvents,
+    allowedCount: rulesRead ? rules.filter((r) => r.action === "allow").length : null,
     loading, error, reload, reloadSettings: loadSettings, ...saving,
   };
 }

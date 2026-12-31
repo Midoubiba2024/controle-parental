@@ -32,7 +32,7 @@ import {
 import { EmptyState, ViewSkeleton, useShowMore } from "../Ui";
 import { ActionError } from "../ActionError";
 import { SettingCheck } from "../SettingCheck";
-import { ConfirmBox } from "../ConfirmBox";
+import { StrictConfirm, StrictWarning } from "../StrictWhitelist";
 import { SocialVideoHelp } from "../SocialVideoHelp";
 import { useReturnFocus } from "../../lib/focus";
 import { ageProfileLabel } from "../../lib/labels";
@@ -63,6 +63,17 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
   const childId = child.id;
   const f = useFilter(familyId, childId);
   const { erased, onErased, page, kept } = useErased(f.reload);
+
+  const [lastRemoval, setLastRemoval] = useState<(() => void) | null>(null);
+  const removalOpener = useReturnFocus<HTMLElement>(!!lastRemoval);
+
+  // La liste noire et le journal peuvent aussi retirer plusieurs autorisations à la fois.
+  const guardRemoval: GuardRemoval = (removed, apply) => {
+    if (f.policy?.whitelist_only && removed.length && (f.allowedCount === null || removed.length >= f.allowedCount)) {
+      if (document.activeElement instanceof HTMLElement) removalOpener.current = document.activeElement;
+      setLastRemoval(() => apply);
+    } else apply();
+  };
 
   if (f.loading) return <ViewSkeleton compact />;
 
@@ -99,6 +110,14 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
 
   return (
     <div className="stack filter-page" style={{ gap: 18 }} {...page}>
+      {f.policy?.whitelist_only && (
+        <StrictWarning name={child.display_name} count={f.allowedCount} busy={f.busy("whitelist_only")}
+          error={f.errorOf("whitelist_only")} reopen={() => f.save("whitelist_only", { whitelist_only: false })} />
+      )}
+      {lastRemoval && (
+        <StrictConfirm name={child.display_name} count={0} removing question={t("views.filtering.strict.last")}
+          onCancel={() => setLastRemoval(null)} onApply={() => { setLastRemoval(null); lastRemoval(); }} />
+      )}
       {f.error && <p className="msg error">{f.error}</p>}
 
       {/* Accès rapide aux sections : un geste mène directement au bloc voulu (PC et mobile). */}
@@ -133,13 +152,13 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
           <StatusCard f={f} child={child} />
         </div>
         <div id="filter-safesearch" className="scroll-anchor">
-          <SafeSearchCard f={f} />
+          <SafeSearchCard f={f} name={child.display_name} />
         </div>
       </div>
 
       {/* Bande 2 : bloquer ou autoriser un site précis, directement accessible. */}
       <div id="filter-lists" className="scroll-anchor">
-        <ListsCard f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
+        <ListsCard guardRemoval={guardRemoval} f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
       </div>
 
       {/* Bande 3 : catégories bloquées en grille lisible. */}
@@ -150,7 +169,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
       {/* Bande 4 : journal des sites consultés / bloqués. */}
       <div id="filter-journal" className="scroll-anchor">
         {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
-        <JournalCard key={childId} f={f} familyId={familyId} child={child} childId={childId} allowSite={allowSite}
+        <JournalCard guardRemoval={guardRemoval} key={childId} f={f} familyId={familyId} child={child} childId={childId} allowSite={allowSite}
           erased={erased} onErased={onErased} kept={kept} />
       </div>
 
@@ -163,6 +182,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
   );
 }
 
+type GuardRemoval = (removed: FilterRule[], apply: () => void) => void;
 type AllowSiteFn = (site: string, blockers: FilterRule[]) => Promise<{ error: string | null }>;
 type Actions = ReturnType<typeof useActions>;
 interface Base { f: ReturnType<typeof useFilter> }
@@ -178,11 +198,10 @@ function StatusCard({ f, child }: Base & { child: Child }) {
   /** Niveau « liste blanche seule » en attente d'une confirmation. */
   const [asking, setAsking] = useState<AgeProfile | null>(null);
   const opener = useReturnFocus<HTMLButtonElement>(asking !== null);
-  const allowedSites = f.rules.filter((r) => r.action === "allow").length;
 
   /** Presque tout Internet se coupe avec la liste blanche seule : jamais d'un seul geste. */
   function choose(profile: AgeProfile) {
-    if (FILTER_PRESETS[profile].whitelist_only && !policy?.whitelist_only) setAsking(profile);
+    if (FILTER_PRESETS[profile].whitelist_only && (!policy?.whitelist_only || !enabled)) setAsking(profile);
     else { setAsking(null); applyPreset(profile); }
   }
 
@@ -238,6 +257,7 @@ function StatusCard({ f, child }: Base & { child: Child }) {
       <div className="row presets" style={{ gap: 8 }}>
         {(Object.keys(FILTER_PRESETS) as AgeProfile[]).map((k) => (
           <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k}
+            disabled={FILTER_PRESETS[k].whitelist_only && f.allowedCount === null}
             ref={FILTER_PRESETS[k].whitelist_only ? opener : undefined} aria-expanded={FILTER_PRESETS[k].whitelist_only ? asking === k : undefined}
             aria-busy={inForce === k ? f.busy("preset") : undefined} onClick={() => choose(k)}>
             {FILTER_PRESETS[k].label}
@@ -251,17 +271,10 @@ function StatusCard({ f, child }: Base & { child: Child }) {
         )}
       </div>
       <ActionError text={f.errorOf("preset")} />
-      {asking && (
-        <ConfirmBox key={asking} question={t("views.filtering.status.presetConfirm.question", { level: FILTER_PRESETS[asking].label, name: child.display_name })}
-          style={{ marginTop: 10 }}
-          actions={<>
-            <button type="button" className="btn-danger solid" onClick={() => { applyPreset(asking); setAsking(null); }}>
-              {t("views.filtering.status.presetConfirm.apply")}
-            </button>
-            <button type="button" className="ghost" onClick={() => setAsking(null)}>{t("views.filtering.status.presetConfirm.cancel")}</button>
-          </>}>
-          <p style={{ margin: 0 }}>{t("views.filtering.status.presetConfirm.effect", { count: allowedSites })}</p>
-        </ConfirmBox>
+      {asking && f.allowedCount !== null && (
+        <StrictConfirm name={child.display_name} count={f.allowedCount}
+          question={t("views.filtering.status.presetConfirm.question", { level: FILTER_PRESETS[asking].label, name: child.display_name })}
+          onCancel={() => setAsking(null)} onApply={() => { applyPreset(asking); setAsking(null); }} />
       )}
       {policy && !inForce && (
         <p className="small" style={{ marginTop: 6 }} data-testid="preset-custom">{t("views.filtering.status.presetCustom")}</p>
@@ -382,7 +395,9 @@ function DeviceStatusRow({ f, device, enabled }: Base & { device: FilterDeviceSt
 }
 
 /* ------------------------- SafeSearch / YouTube / modes ------------------ */
-function SafeSearchCard({ f }: Base) {
+function SafeSearchCard({ f, name }: Base & { name: string }) {
+  const [asking, setAsking] = useState(false);
+  const opener = useReturnFocus<HTMLInputElement>(asking);
   const { t } = useI18n();
   // Avant le premier enregistrement : on affiche ce que le téléphone applique déjà.
   const p = effectivePolicy(f.policy);
@@ -421,9 +436,20 @@ function SafeSearchCard({ f }: Base) {
 
       <div className="filter-subbox">
         <h3 style={{ marginTop: 0 }}>{t("views.filtering.safeSearch.whitelistTitle")}</h3>
-        <SettingCheck saving={f} column="whitelist_only" checked={p.whitelist_only}>
-          <Trans k="views.filtering.safeSearch.whitelistOnly" tags={{ b: (c) => <b>{c}</b> }} />
-        </SettingCheck>
+        <label className="check">
+          <input type="checkbox" ref={opener} checked={p.whitelist_only} aria-busy={f.busy("whitelist_only")}
+            disabled={!p.whitelist_only && f.allowedCount === null} aria-expanded={asking}
+            onChange={(e) => {
+              if (e.target.checked) setAsking(true);
+              else f.save("whitelist_only", { whitelist_only: false });
+            }} />
+          <span><Trans k="views.filtering.safeSearch.whitelistOnly" tags={{ b: (c) => <b>{c}</b> }} /></span>
+        </label>
+        <ActionError text={f.errorOf("whitelist_only")} />
+        {asking && f.allowedCount !== null && (
+          <StrictConfirm name={name} count={f.allowedCount} onCancel={() => setAsking(false)}
+            onApply={() => { setAsking(false); f.save("whitelist_only", { whitelist_only: true }); }} />
+        )}
         <p className="muted small" style={{ margin: "2px 0 0" }}>
           {t("views.filtering.safeSearch.whitelistHint")}
         </p>
@@ -657,7 +683,8 @@ function ProtectedBlockConfirm({ id, domain, impact, allowConflicts = [], onConf
 /* ------------------------- Listes blanche / noire (C2, P15) --------------- */
 const LIST_SEARCH_THRESHOLD = 12;
 
-function ListsCard({ f, familyId, childId, allowSite }: Base & {
+function ListsCard({ f, familyId, childId, allowSite, guardRemoval }: Base & {
+  guardRemoval: GuardRemoval;
   familyId: string; childId: string; allowSite: AllowSiteFn;
 }) {
   const { t } = useI18n();
@@ -708,29 +735,30 @@ function ListsCard({ f, familyId, childId, allowSite }: Base & {
       </details>
 
       <div className="site-lists-grid">
-        <SiteListCard action="allow" rules={allow} allRules={f.rules} actions={actions}
+        <SiteListCard guardRemoval={guardRemoval} action="allow" rules={allow} allRules={f.rules} actions={actions}
           onSave={(d) => saveRule(d, "allow")}
           onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
-          onRemove={(id) => actions.run(id, () => removeRule(id, "allow"), f.reloadSettings)}
+          onRemove={(r) => guardRemoval([r], () => actions.run(r.id, () => removeRule(r.id, "allow"), f.reloadSettings))}
           reloadSettings={f.reloadSettings} />
-        <SiteListCard action="block" rules={block} allRules={f.rules} actions={actions}
+        <SiteListCard guardRemoval={guardRemoval} action="block" rules={block} allRules={f.rules} actions={actions}
           onSave={(d, allowConflicts) => saveRule(d, "block", allowConflicts)}
           onAllowWithConflict={(d, blockers) => allowSite(d, blockers)}
-          onRemove={(id) => actions.run(id, () => removeRule(id, "block"), f.reloadSettings)}
+          onRemove={(r) => actions.run(r.id, () => removeRule(r.id, "block"), f.reloadSettings)}
           reloadSettings={f.reloadSettings} />
       </div>
     </div>
   );
 }
 
-function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithConflict, onRemove, reloadSettings }: {
+function SiteListCard({ guardRemoval, action, rules, allRules, actions, onSave, onAllowWithConflict, onRemove, reloadSettings }: {
+  guardRemoval: GuardRemoval;
   action: FilterRuleAction;
   rules: FilterRule[];
   allRules: FilterRule[];
   actions: Actions;
   onSave: (domain: string, allowConflicts?: FilterRule[]) => Promise<{ error: string | null }>;
   onAllowWithConflict: AllowSiteFn;
-  onRemove: (id: string) => void;
+  onRemove: (rule: FilterRule) => void;
   reloadSettings: () => Promise<unknown>;
 }) {
   const { t, locale } = useI18n();
@@ -775,6 +803,10 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
       if (blockers.length) { setConflict({ domain: d, blockers }); return; }
     }
     send(d, () => onSave(d));
+  }
+
+  function block(d: string, allows: FilterRule[]) {
+    guardRemoval(allows, () => send(d, () => onSave(d, allows)));
   }
 
   function send(d: string, write: () => Promise<{ error: string | null }>) {
@@ -826,7 +858,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
 
       {pending && (
         <ProtectedBlockConfirm domain={pending.domain} impact={pending.impact} allowConflicts={pending.allowConflicts}
-          onConfirm={() => send(pending.domain, () => onSave(pending.domain, pending.allowConflicts))}
+          onConfirm={() => block(pending.domain, pending.allowConflicts)}
           onCancel={() => setPending(null)} />
       )}
       {conflict && (
@@ -856,7 +888,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
           </p>
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
             <button type="button" className="btn-danger solid" data-help="journal_block_always"
-              onClick={() => send(allowConflict.domain, () => onSave(allowConflict.domain, allowConflict.allows))}>
+              onClick={() => block(allowConflict.domain, allowConflict.allows)}>
               {t("views.filtering.conflict.blockAllowConfirm", { count: allowConflict.allows.length })}
             </button>
             <button type="button" className="ghost" onClick={() => setAllowConflict(null)}>
@@ -890,7 +922,7 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
                     <code title={r.domain}>{r.domain}</code>
                     {r.note === "ask_to_browse" && <span className="muted small">{t("views.filtering.lists.requested")}</span>}
                     <button type="button" className="icon-btn sm" data-help="delete" aria-busy={actions.busy(r.id)}
-                      onClick={() => onRemove(r.id)}
+                      onClick={() => onRemove(r)}
                       aria-label={t("views.filtering.lists.remove", { domain: r.domain })}
                       title={t("views.filtering.lists.remove", { domain: r.domain })}>
                       <X {...ic} size={16} />
@@ -915,7 +947,8 @@ function SiteListCard({ action, rules, allRules, actions, onSave, onAllowWithCon
 }
 
 /* ------------------------- Journal des sites (F4-F6) ---------------------- */
-function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased, kept }: Base & {
+function JournalCard({ guardRemoval, f, familyId, child, childId, allowSite, erased, onErased, kept }: Base & {
+  guardRemoval: GuardRemoval;
   familyId: string; child: Child; childId: string; allowSite: AllowSiteFn;
   erased: boolean; onErased: () => void; kept: RefObject<HTMLDivElement>;
 }) {
@@ -1095,8 +1128,10 @@ function JournalCard({ f, familyId, child, childId, allowSite, erased, onErased,
                 {days.map((d) => (
                   <JournalDay key={d.day} day={d.day} sites={d.sites} rules={f.rules} sel={webSel} selecting={selecting} actions={actions}
                     onAllow={(key, site, blockers) => actions.run(key, () => allowSite(site, blockers), f.reloadSettings)}
-                    onBlock={(key, site, allowConflicts) => actions.run(key, () => addBlock(site, allowConflicts), f.reloadSettings)}
-                    onRemoveAllow={(key, allowRules) => actions.run(key, () => removeRules(allowRules.map((r) => r.id)), f.reloadSettings)} />
+                    onBlock={(key, site, allowConflicts) => guardRemoval(allowConflicts,
+                      () => actions.run(key, () => addBlock(site, allowConflicts), f.reloadSettings))}
+                    onRemoveAllow={(key, allowRules) => guardRemoval(allowRules,
+                      () => actions.run(key, () => removeRules(allowRules.map((r) => r.id)), f.reloadSettings))} />
                 ))}
                 <aside className="journal-legend" data-testid="journal-legend" aria-label={t("views.filtering.journal.legendTitle")}>
                   <dl>

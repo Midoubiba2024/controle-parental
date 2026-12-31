@@ -3,10 +3,11 @@ import { Download, RotateCcw, Upload } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useReturnFocus } from "../../lib/focus";
 import {
-  parseSettingsFile, readSettings, restoreSettings, saveSettingsFile, SETTINGS_FILE_MAX, type Settings, type SettingsFile,
+  parseSettingsFile, readSettings, restoreSettings, saveSettingsFile, strictSiteCount, SETTINGS_FILE_MAX, type Settings, type SettingsFile,
 } from "../../lib/settingsFile";
 import type { Child } from "../../lib/types";
 import { ActionError } from "../ActionError";
+import { StrictConfirm } from "../StrictWhitelist";
 import { ConfirmBox } from "../ConfirmBox";
 import { ic } from "../icons";
 import { PartieRegles } from "./PartieRegles";
@@ -25,6 +26,14 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
   const [done, setDone] = useState<string | null>(null);
   const opener = useReturnFocus<HTMLButtonElement>(file !== null);
   const name = child.display_name;
+  const [strict, setStrict] = useState<number | null>(null);
+  const strictOpener = useReturnFocus<HTMLButtonElement>(strict !== null);
+
+  function confirmStrict(settings: Settings, apply: () => void) {
+    const count = strictSiteCount(settings);
+    if (count === null) apply();
+    else setStrict(count);
+  }
 
   async function run(action: Action, work: () => Promise<string | null>, message: string) {
     if (busy) return;
@@ -39,6 +48,7 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
     if (!chosen) return;
     setError(null); setDone(null);
     const read = chosen.size > SETTINGS_FILE_MAX ? null : parseSettingsFile(await chosen.text().catch(() => ""));
+    setStrict(null);
     setFile(read);
     if (!read) setError(t("settingsFile.unreadable"));
   }
@@ -78,8 +88,9 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
             ? t("settingsFile.question", { name, from: file.child || name, date: fmt.date(file.savedAt) })
             : t("settingsFile.questionNoDate", { name, from: file.child || name })}
           actions={<>
-            <button type="button" aria-busy={busy === "restore"} onClick={() => void restore(file)}>{t("settingsFile.restore")}</button>
-            <button type="button" className="ghost" onClick={() => { if (!busy) setFile(null); }}>{t("settingsFile.cancel")}</button>
+            <button type="button" ref={strictOpener} aria-expanded={strict !== null} aria-busy={busy === "restore"}
+              onClick={() => confirmStrict(file.settings, () => void restore(file))}>{t("settingsFile.restore")}</button>
+            <button type="button" className="ghost" onClick={() => { if (!busy) { setStrict(null); setFile(null); } }}>{t("settingsFile.cancel")}</button>
           </>}>
           <ul className="small" style={{ margin: 0, paddingInlineStart: 18 }}>
             <li>{t("settingsFile.apps", { count: file.counts.apps })}</li>
@@ -93,9 +104,17 @@ export function SettingsFileCard({ child, reload }: { child: Child; reload: () =
       <ActionError text={error} />
       {done && <p className="msg ok" role="status">{done}</p>}
       {before && !file && (
-        <button type="button" className="ghost" aria-busy={busy === "undo"} onClick={() => void undo(before)}>
+        <button type="button" className="ghost" ref={strictOpener} aria-expanded={strict !== null} aria-busy={busy === "undo"}
+          onClick={() => confirmStrict(before, () => void undo(before))}>
           <RotateCcw {...ic} size={18} />{t("settingsFile.undo")}
         </button>
+      )}
+      {strict !== null && (
+        <StrictConfirm name={name} count={strict} onCancel={() => setStrict(null)} onApply={() => {
+          setStrict(null);
+          if (file) void restore(file);
+          else if (before) void undo(before);
+        }} />
       )}
       <p className="muted small" style={{ margin: "10px 0 0" }}>{t("settingsFile.notIncluded")}</p>
     </PartieRegles>

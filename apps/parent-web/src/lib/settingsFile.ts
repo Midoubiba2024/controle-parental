@@ -21,6 +21,12 @@ export interface SettingsFile {
   counts: { apps: number; sites: number; schedules: number; places: number };
 }
 
+/** Nombre d’autorisations de la sauvegarde, null si elle ne rétablit pas le mode strict. */
+export function strictSiteCount({ filter, sites }: Settings): number | null {
+  if (!filter || typeof filter !== "object" || !("whitelist_only" in filter) || !filter.whitelist_only) return null;
+  return Array.isArray(sites) ? sites.filter((site) => site?.action === "allow").length : 0;
+}
+
 export function buildSettingsFile(child: string, settings: Settings, now = new Date()): string {
   return JSON.stringify({ format: FORMAT, child, saved_at: now.toISOString(), settings }, null, 2);
 }

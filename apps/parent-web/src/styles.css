@@ -2577,6 +2577,15 @@ input.row-check:disabled { cursor: not-allowed; opacity: .45; }
 
 /* Internet & sites : barre d'accès rapide, sous-blocs propres et grille de catégories. */
 .filter-page > .filter-jump { order: -2; }
+.strict-warning {
+  order: -2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 14px; border-radius: var(--r-md); background: var(--c-warning-soft);
+  border-inline-start: 5px solid var(--c-warning); overflow-wrap: anywhere;
+}
+.strict-warning.empty { background: var(--c-danger-soft); border-color: var(--c-danger); }
+.strict-warning > div { flex: 1 1 320px; min-width: 0; }
+.strict-warning strong { display: block; }
+.strict-warning button { max-width: 100%; }
 .filter-page > .is-priority { order: -1; }
 .filter-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .filter-jump-btn {
