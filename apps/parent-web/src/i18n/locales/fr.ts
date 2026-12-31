@@ -130,7 +130,7 @@ const fr = {
       supervision_stopped: "Rien n’a été relevé : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application). Seul l’état des autorisations a été envoyé.",
     },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
-    headerDate: "{date}",
+    headerDate: "{date} · {time}",
     childLabel: "Enfant",
     familyLabel: "Famille",
     navLabel: "Navigation principale",
@@ -1209,6 +1209,20 @@ const fr = {
       },
     },
     filtering: {
+      strict: {
+        question: "Limiter Internet à la liste blanche sur le téléphone de {name} ?",
+        empty: "Aucun site n'est autorisé : Internet sera presque entièrement coupé sur le téléphone de {name}.",
+        last: "Retirer le dernier site autorisé de la liste blanche ?",
+        remove: "Retirer quand même",
+        active: {
+          one: "Internet limité sur le téléphone de {name} · {count} site autorisé",
+          other: "Internet limité sur le téléphone de {name} · {count} sites autorisés",
+        },
+        closed: "Internet presque entièrement coupé sur le téléphone de {name} · Aucun site autorisé",
+        unknown: "Liste blanche stricte sur le téléphone de {name} · Nombre de sites indisponible",
+        reopen: "Rouvrir Internet",
+        kept: "Seule la liste blanche stricte sera désactivée. Les catégories, la recherche sécurisée et les listes seront conservées.",
+      },
       loading: "Chargement du filtrage…",
       jumpLabel: "Aller à une partie",
       jump: {
@@ -1273,7 +1287,7 @@ const fr = {
         presetConfirm: {
           question: "Appliquer « {level} » au téléphone de {name} ?",
           effect: {
-            one: "Seuls {count} site autorisé et les services essentiels s’ouvriront. Google et YouTube seront bloqués s’ils ne sont pas dans votre liste blanche.",
+            one: "Seulement {count} site autorisé et les services essentiels s’ouvriront. Google et YouTube seront bloqués s’ils ne sont pas dans votre liste blanche.",
             other: "Seuls {count} sites autorisés et les services essentiels s’ouvriront. Google et YouTube seront bloqués s’ils ne sont pas dans votre liste blanche.",
           },
           apply: "Appliquer",

@@ -23,6 +23,7 @@ import { errorMessage, Trans, useI18n } from "../../i18n";
 import { Bars, CategoryList, Donut, type Slice } from "../charts/ChartKit";
 import { CardHead, EmptyState, Meter, Tile } from "../Ui";
 import { WeekSummaryCard } from "../WeekSummaryCard";
+import { OverviewStrictWarning } from "../StrictWhitelist";
 import { Modal } from "../Modal";
 import { appCategoryIcon, ic, icSm } from "../icons";
 import type { Child, DomainEvent } from "../../lib/types";
@@ -93,6 +94,7 @@ export function OverviewView({ obs, child, viewerId, onNavigate }: {
 
   return (
     <div className="stack overview">
+      <OverviewStrictWarning child={child} refreshed={obs.fetchedAt} />
       <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
         <Tile label={today === dayKey() ? t("views.overview.tiles.screenTimeToday") : t("views.overview.tiles.screenTimeDate", { date: fmt.dayFull(today) })} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
           foot={<>

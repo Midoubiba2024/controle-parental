@@ -45,12 +45,13 @@ try {
     await fermer();
     console.log("✓ Retour du navigateur depuis la fenêtre de transparence");
   }
-  const { page, fermer } = await app.ouvrir(creerServeur(), "rules");
-  await page.clock.setFixedTime(new Date("2026-09-30T12:00:00+02:00"));
-  // Le clic sur la carte redessine le bandeau avec l'horloge simulée.
+  // L’horloge de l’en-tête est autonome : fixer la date avant son premier affichage.
+  const { page, fermer } = await app.ouvrir(creerServeur(), "rules", {
+    initialiser: (context) => context.clock.setFixedTime(new Date("2026-09-30T12:00:00+02:00")),
+  });
   const carte = page.getByTestId("regles-time");
   await carte.locator("summary").click();
-  assert.match(await page.locator(".date-longue").textContent(), /Mercredi 30\sseptembre/);
+  assert.match(await page.locator(".date-longue").textContent(), /Mercredi 30\sseptembre · 12:00/);
   for (const width of [320, 360, 390, 600, 667, 700, 768, 901, 1024, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     const problemes = await page.locator(".header-top").evaluate((barre) => {
