@@ -912,10 +912,11 @@ class LocalDnsVpnService : VpnService() {
     /** Wi-Fi ↔ données mobiles, nouveaux DNS : oublier le dernier bon serveur et les réponses gardées. */
     private fun onNetworkChange(change: UnderlyingNetworks.Change, why: String) {
         if (!change.reset) return
-        Log.i(TAG, "changement de réseau ($why) : ${networks.dnsServers.size} DNS du réseau, dernier bon serveur oublié")
+        Log.i(TAG, "changement de réseau ($why) : ${networks.dnsServers.size} DNS du réseau, dernier bon serveur oublié" +
+            if (change.restartsOutage) "" else ", mesure de panne poursuivie")
         upstreamOrder.forget()
         answerCache.clear()
-        upstreamHealth.restart()
+        if (change.restartsOutage) upstreamHealth.restart()
         if (phase == Phase.SUSPENDED_UPSTREAM) scheduleRetrySoon()
     }
 

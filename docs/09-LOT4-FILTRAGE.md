@@ -376,7 +376,9 @@ par le réservoir de fils partagé du reste de l'appli. Désormais :
   depuis 30 s) **alors que le réseau d'origine a un Internet validé par Android** →
   reconstruction, puis, si rien ne revient 20 s après, **SUSPENSION VISIBLE** du filtrage
   (ci-dessous) plutôt qu'un trou noir. Des échecs isolés déclenchent une sonde technique
-  (« NS de la racine », aucun nom de site). Hors ligne (Internet non validé), rien n'est
+  (« NS de la racine », aucun nom de site). Un réseau secondaire qui va et vient (données
+  mobiles alors que le Wi-Fi reste validé) ne remet pas la mesure de panne à zéro, sauf si
+  un DNS disparaît avec lui. Hors ligne (Internet non validé), rien n'est
   suspendu : le filtre n'y est pour rien. Avec « Bloquer les connexions sans VPN »,
   suspendre couperait tout : le tunnel est seulement reconstruit (au plus toutes les
   2 min). `FilterWatchdog` vérifie de son côté que cette veille passe encore et la relance

@@ -45,6 +45,62 @@ class UnderlyingNetworksTest {
     }
 
     @Test
+    fun aSecondaryNetworkComingAndGoingDoesNotRestartTheOutageMeasure() {
+        val n = UnderlyingNetworks()
+        n.onCapabilities(wifi, validated = true)
+        n.onLinkProperties(wifi, listOf(boxDns))
+        val up = n.onCapabilities(mobile, validated = false)
+        assertTrue("dernier bon serveur oublié", up.reset)
+        assertFalse(up.restartsOutage)
+        assertFalse("même DNS", n.onLinkProperties(mobile, listOf(boxDns)).restartsOutage)
+        assertFalse(n.onLost(mobile).restartsOutage)
+        n.onCapabilities(mobile, validated = true)
+        assertFalse("DNS ajouté", n.onLinkProperties(mobile, listOf(mobileDns)).restartsOutage)
+        assertTrue("DNS disparu", n.onLost(wifi).restartsOutage)
+    }
+
+    @Test
+    fun aNetworkComingBackAfterACutRestartsTheOutageMeasure() {
+        val n = UnderlyingNetworks()
+        n.onCapabilities(wifi, validated = true)
+        n.onLinkProperties(wifi, listOf(boxDns))
+        assertTrue(n.onLost(wifi).restartsOutage)
+        assertTrue(n.onCapabilities(mobile, validated = false).restartsOutage)
+        assertTrue("pas encore validé", n.onLinkProperties(mobile, listOf(mobileDns)).restartsOutage)
+        assertFalse("validation seule", n.onCapabilities(mobile, validated = true).restartsOutage)
+    }
+
+    /** Panne vue sur le téléphone virtuel : les données mobiles vont et viennent, le Wi-Fi reste. */
+    @Test
+    fun aMuteUpstreamIsSuspendedInTimeEvenIfTheSecondaryNetworkFlaps() {
+        var now = 0L
+        val n = UnderlyingNetworks()
+        val health = UpstreamHealth { now }
+        var rebuiltAt: Long? = null
+        n.onCapabilities(wifi, validated = true)
+        n.onLinkProperties(wifi, listOf(boxDns))
+        health.onAnswer()
+        while (now < 120_000) {
+            now += 5_000
+            health.onFailure()
+            if (now % 40_000 == 0L) {
+                val c = if (now % 80_000 == 0L) n.onLost(mobile) else n.onCapabilities(mobile, validated = true)
+                if (c.restartsOutage) health.restart()
+            }
+            if (now % TunnelHealthPolicy.CHECK_EVERY_MS != 0L) continue
+            rebuiltAt?.let { if (health.lastOkAt > it) rebuiltAt = null }
+            val action = TunnelHealthPolicy.decide(TunnelHealthPolicy.Facts(
+                nowMs = now, loopAlive = true, lastLoopBeatMs = now, upstreamOkMs = health.lastOkAt,
+                upstreamFailures = health.failuresSinceOk, underlyingValidated = n.anyValidated,
+                lockdown = false, upstreamRebuildAtMs = rebuiltAt, recentLoopRebuilds = 0,
+            ))
+            if (action == TunnelHealthPolicy.Action.REBUILD_UPSTREAM) rebuiltAt = now
+            if (action == TunnelHealthPolicy.Action.SUSPEND) break
+        }
+        assertEquals("suspendu après 30 s de panne puis 20 s de grâce", 60_000L, now)
+    }
+
+    @Test
     fun losingAnUnknownNetworkChangesNothing() {
         val n = UnderlyingNetworks()
         assertFalse(n.onLost(42L).reset)

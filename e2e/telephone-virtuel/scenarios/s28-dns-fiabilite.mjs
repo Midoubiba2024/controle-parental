@@ -147,8 +147,8 @@ export default {
     const resolu = async (domaine) => (await tel.resoudreCommeAppli(domaine)).resolu;
     const statut = async (depuis = "-infinity") => (await base.lignes(
       `select vpn_active, updated_at, updated_at > '${depuis}' as recent, to_jsonb(f)->>'bypass_reason' as raison from public.filter_status f where device_id = '${cible.appareilId}'`))[0];
-    // La perte d’un réseau secondaire remet les échecs à zéro. Un nom neuf toutes les
-    // 9 à 10 s entretient le trafic sans que l’attente du DNS retarde les contrôles.
+    // Un nom neuf toutes les 9 à 10 s entretient le trafic, sans que l’attente du DNS
+    // retarde les contrôles.
     const attendreSuspension = (lire, options) => {
       let prochaineSonde = 0;
       return jusqua(async () => {
