@@ -5,7 +5,7 @@ import { errorMessage, t } from "../i18n";
 import { fmtAgo } from "./format";
 import { minutesToHHMM } from "./rules";
 import type { View } from "../components/Dashboard";
-import { concerns, isRead, notificationTag, occurrence, withReads, type Subject } from "./alertRead";
+import { concerns, isRead, notificationTag, occurrence, withReads, projectPending, type Subject } from "./alertRead";
 import { useSubjectObserver } from "./alertSubjects";
 import type { Child } from "./types";
 export { isRead } from "./alertRead";
@@ -198,13 +198,13 @@ export function useAlerts(familyId: string | null, obscured: boolean) {
 
   // Une seule voie d'écriture. La projection locale n'affecte que l'occurrence
   // vue, même si une relecture arrive avant la réponse de la RPC.
-  const mark = useCallback(async (items: ParentAlert[], allUntil?: string) => {
+  const mark = useCallback(async (items: ParentAlert[], allUntil?: string, manual = false) => {
     if (!familyId || familyId !== familyRef.current || document.visibilityState !== "visible") return { error: null };
     const batch = items.filter(a => a.family_id === familyId && !isRead(a) && !locks.active.has(occurrence(a)));
     if (!batch.length && !allUntil) return { error: null };
     const keys = new Set(batch.map(occurrence));
     keys.forEach(key => { locks.active.add(key); locks.attempted.add(key); });
-    setPending(prev => new Set([...prev, ...keys]));
+    setPending(prev => new Set(projectPending(prev, keys, manual)));
     const before = Date.now();
     try {
       const { data, error: failure } = allUntil
@@ -279,10 +279,10 @@ export function useAlerts(familyId: string | null, obscured: boolean) {
     return () => { active = false; };
   }, [snapshot, familyId, locks, read]);
 
-  const markRead = (alert: ParentAlert) => mark([alert]);
+  const markRead = (alert: ParentAlert) => mark([alert], undefined, true);
   const markAllRead = async () => {
     const until = latestOccurrence(alerts);
-    return until ? mark(rows.filter(a => a.last_occurred_at <= until), until) : { error: null };
+    return until ? mark(rows.filter(a => a.last_occurred_at <= until), until, true) : { error: null };
   };
 
   return { alerts, unread, loading, error, live, reload, markRead, markAllRead, subjects, setTarget };

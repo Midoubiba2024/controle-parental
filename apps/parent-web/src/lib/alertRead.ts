@@ -68,3 +68,8 @@ export function withReads(rows: ParentAlert[], pending: ReadonlySet<string>) {
   });
   return { alerts, deducted };
 }
+
+/** Lecture manuelle : aucune projection avant la réponse du serveur. Lecture automatique : projection immédiate. */
+export function projectPending(prev: ReadonlySet<string>, keys: ReadonlySet<string>, manual: boolean): ReadonlySet<string> {
+  return manual ? prev : new Set([...prev, ...keys]);
+}

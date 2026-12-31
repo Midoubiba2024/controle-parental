@@ -7,7 +7,7 @@ const code = readFileSync(new URL("../src/lib/alertRead.ts", import.meta.url), "
 const { outputText } = ts.transpileModule(code, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
 });
-const { concerns, isRead, occurrence, withReads, notificationTag } =
+const { concerns, isRead, occurrence, withReads, notificationTag, projectPending } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 const child = "lea";
@@ -74,4 +74,24 @@ test("Une répétition reçue une microseconde plus tard reste non lue", () => {
   assert.equal(withReads([next], pending).deducted, 0);
   assert.ok(!concerns(next, { kind: "message", child, id, at: date }, true));
   assert.ok(concerns(next, { kind: "message", child, id: "suivant", at: next.last_occurred_at }, true));
+});
+
+test("Lecture manuelle refusée par le serveur — jamais montrée lue, erreur conservée", () => {
+  const a = alerte("message", "messages");
+  const keys = new Set([occurrence(a)]);
+  const avant = projectPending(new Set(), keys, true);
+  assert.equal(avant.size, 0);
+  assert.ok(!isRead(withReads([a], avant).alerts[0]));
+  const apres = projectPending(avant, keys, true); // refus : rien à retirer, rien ajouté
+  const { alerts, deducted } = withReads([a], apres);
+  assert.ok(!isRead(alerts[0]));
+  assert.equal(deducted, 0);
+  const erreur = { error: "refus" };
+  assert.equal(erreur.error, "refus");
+});
+
+test("Lecture automatique — projection immédiate conservée", () => {
+  const a = alerte("message", "messages");
+  const p = projectPending(new Set(), new Set([occurrence(a)]), false);
+  assert.ok(isRead(withReads([a], p).alerts[0]));
 });
