@@ -55,6 +55,10 @@ class PolicyCache(context: Context) {
 
     private val appContext: Context = context.applicationContext ?: context
 
+    var ownerActivationHandled: Boolean
+        get() = prefs.getBoolean("owner_activation_handled", false)
+        set(value) { prefs.edit().putBoolean("owner_activation_handled", value).commit() }
+
     /** État absent avant la première observation du statut, conservé à zéro après expiration. */
     fun setupWindow(): SetupWindow? = if (!prefs.contains("setup_left")) null else SetupWindow(
         prefs.getLong("setup_left", 0), prefs.getLong("setup_elapsed", 0),

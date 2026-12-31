@@ -7,6 +7,7 @@ import fr.controleparental.child.enforce.EnforcementManager
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
+import fr.controleparental.child.filter.FilterCache
 import org.json.JSONObject
 
 /** Application immédiate des règles déjà connues quand dpm rend l'app propriétaire. */
@@ -24,10 +25,20 @@ object ReinforcedActivation {
     internal suspend fun whileEnrolled(device: String, apply: () -> Unit) =
         Unenrollment.ifStillEnrolled(device, apply)
 
+    // Une révocation postérieure à la mise en service doit rester respectée,
+    // notamment lors de la reprise du service après un redémarrage.
+    internal fun onFirstActivation(handled: Boolean, forgetRevocation: () -> Unit) {
+        if (!handled) forgetRevocation()
+    }
+
     private fun applyLocked(app: Context) {
         val enforcer = runCatching { ReinforcedEnforcer(app) }.getOrNull() ?: return
         if (!enforcer.isDeviceOwner()) return
         val cache = PolicyCache(app)
+        onFirstActivation(cache.ownerActivationHandled) {
+            FilterCache(app).revoked = false
+            cache.ownerActivationHandled = true
+        }
         enforcer.applySupportMessages(enrolled = true)
         enforcer.applyBaseProtections(enrolled = true, settingsLocked = cachedSettingsLock(cache))
         val manager = EnforcementManager(app)
