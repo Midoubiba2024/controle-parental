@@ -36,6 +36,7 @@ import { ChildrenLoad } from "./ChildrenLoad";
 import { pendingInvite } from "../lib/inviteLink";
 import { JoinByCode } from "./family/Members";
 import { ViewSkeleton } from "./Ui";
+import { HeaderDate } from "./HeaderDate";
 import { ConsoleVersionShort, useConsoleVersionLabel } from "./ConsoleVersion";
 import { HelpTooltipLayer } from "./HelpTooltipLayer";
 import { ic, Logo } from "./icons";
@@ -135,7 +136,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   /** Message à afficher en haut de la console à l'arrivée (LOT 15). */
   notice?: Flash | null; onNoticeShown?: () => void;
 }) {
-  const { t, fmt, locale } = useI18n();
+  const { t, fmt } = useI18n();
   // LOT 24 — numéro et date d'édition de la console (pied du menu). Lu ici, avec les autres
   // crochets : jamais après un retour anticipé (« Chargement… », erreur, première famille).
   const consoleVersion = useConsoleVersionLabel();
@@ -532,11 +533,6 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const youngChild = currentChild?.age_profile === "young_child";
   const refreshNote = refreshMessage(refresh.state, { t, fmt });
 
-  const today = fmt.date(new Date(), { weekday: "long", day: "numeric", month: "long" });
-  // Téléphone : la date courte, pour que tout le bandeau tienne sur une ligne.
-  const todayShort = fmt.date(new Date(), { weekday: "short", day: "numeric", month: "short" });
-  const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
-
   // Famille et enfant : dans la barre fixe sur ordinateur, sinon en haut de la page (qui défile).
   const identity = (
     <>
@@ -700,12 +696,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 </button>
               )}
               <h1><span key={view} className="page-name-pill" data-group={VIEW_SECTION[view]}><PageIcon {...ic} /><span>{t(`dashboard.viewTitle.${view}`)}</span></span></h1>
-              <p className="header-date">
-                {/* Téléphone et tablette ; sur ordinateur, le numéro est dans le menu. */}
-                <ConsoleVersionShort className="header-version" />{" "}
-                <span className="nowrap-date date-courte">{t("dashboard.headerDate", { date: capitalize(todayShort) })}</span>{" "}
-                <span className="nowrap-date date-longue">{t("dashboard.headerDate", { date: capitalize(today) })}</span>
-              </p>
+              <HeaderDate />
             </div>
             {/* Ordre du DOM = ordre visuel sur mobile (thème / déconnexion sur la 1re ligne). */}
             <div className="header-actions">

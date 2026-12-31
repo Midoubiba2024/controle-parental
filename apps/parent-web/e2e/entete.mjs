@@ -406,7 +406,7 @@ async function controlerTaille(taille) {
   const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "aide", "notifications", "déconnexion"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
   const jour = await page.locator(".header-date .date-longue").textContent();
-  verifier(jour.replace(/\s/g, " ") === "Mercredi 30 septembre", `${nom} : la date française la plus longue`, jour);
+  verifier(jour.replace(/\s/g, " ") === "Mercredi 30 septembre · 12:00", `${nom} : la date française la plus longue`, jour);
   const defauts = { fixe: [], haut: [], titre: [], place: [], actualiser: [], version: [], cotes: [] };
   let titreRef = null; let hauteurRef = null; let familleRef = null; let enfantRef = null; let boutonsRef = null; let defilees = 0;
 
@@ -598,7 +598,7 @@ async function numeroACinqChiffres(page, etat, nom) {
   const avant = await page.evaluate(lireEntete);
   await page.evaluate(() => {
     document.querySelectorAll('[data-testid="console-version-court"]').forEach((e) => { e.firstElementChild.textContent = e.firstElementChild.textContent.replace("312", "99999"); });
-    document.querySelector(".nowrap-date").textContent = "Mercredi 30 septembre";
+    document.querySelector(".date-longue").textContent = "Mercredi 30 septembre · 12:00";
   });
   const m = await page.evaluate(lireEntete);
   const defauts = chevauchements(m);
