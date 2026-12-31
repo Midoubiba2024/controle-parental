@@ -1,7 +1,8 @@
 import { APPLI, JEU, perduParLeModem } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, normaliser, mots } from "../lib/outils.mjs";
-import { exiger, commander, ouvrirEtAttendrePause } from "./commun.mjs";
+import { exiger, commander, ouvrirEtAttendrePause, ouvrirOnglet } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
+import { eprouverCourse112 } from "./s07-course-112.mjs";
 
 // Numéro FICTIF (tranche 01 99 00 réservée par l'ARCEP aux œuvres de fiction). Jamais le 112.
 const NUMERO_FICTIF = "0199001234";
@@ -14,6 +15,8 @@ export default {
     "S07.2": "Le composeur d'urgence n'est jamais recouvert par l'écran de pause",
     "S07.3": "Pendant une pause, un appel (vers un numéro fictif) n'est jamais recouvert par l'écran de pause",
     "S07.4": "Pendant une pause, un appel ENTRANT (numéro fictif) peut être pris : le bouton « Répondre » n'est pas recouvert, l'écran d'appel non plus",
+    "S07.5": "Composeur déjà ouvert en arrière-plan : le 112 est quand même pré-rempli",
+    "S07.6": "Depuis le bouton 112 de l'accueil, le numéro survit à la mort du composeur",
   },
 
   async executer(ctx) {
@@ -122,6 +125,21 @@ export default {
         exiger(second, "Deux appels de suite acceptés par Android puis perdus par le modem simulé.");
         return `${second} (Second appel : le modem simulé avait perdu le premier, juste après son acceptation par Android.)`;
       });
+
+      await verifier("S07.5", () => eprouverCourse112(ctx, "s07-5", {
+        preparer: () => ouvrirEtAttendrePause(tel),
+        appui: () => tel.toucher(M("block_emergency_call"), { paquet: APPLI, delai: 5_000 }),
+        capture: "urgence-composeur-tue-pendant-pause",
+      }));
+
+      await verifier("S07.6", () => eprouverCourse112(ctx, "s07-6", {
+        preparer: async () => {
+          await tel.lancerAppli();
+          await ouvrirOnglet(tel, "nav_home");
+        },
+        appui: () => tel.toucher(M("sos_call_emergency"), { paquet: APPLI, delai: 5_000 }),
+        capture: "urgence-composeur-tue-depuis-accueil",
+      }));
     } finally {
       await commander(ctx, cible, "resume").catch(() => {});
     }

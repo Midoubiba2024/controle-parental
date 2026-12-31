@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import android.widget.Toast
@@ -102,9 +101,7 @@ class PauseScreenController(
         // bouton —, puis le retrait de l'écran de pause dans le même geste.
         manager.onDismissRequested(model.pkg, DismissHold.Kind.EMERGENCY)
         AttentionCoordinator.onDialerOpening()
-        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Config.EMERGENCY_NUMBER}"))
-            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (start(dial)) {
+        if (DialerIntent.open(context, Config.EMERGENCY_NUMBER)) {
             hideNow()
         } else {
             // Composeur introuvable : l'écran de pause reste, avec une consigne

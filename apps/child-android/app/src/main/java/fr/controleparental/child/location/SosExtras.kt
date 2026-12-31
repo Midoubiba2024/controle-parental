@@ -136,14 +136,11 @@ object SosExtras {
  * le téléphone pour marcher SANS Internet.
  *
  * L'appel passe UNIQUEMENT par le composeur du système, numéro pré-rempli
- * ([ACTION] = ACTION_DIAL) : l'enfant appuie lui-même sur « Appeler ». Jamais
- * d'appel passé à sa place (pas de CALL_PHONE, pas d'ACTION_CALL) — vérifié par
+ * (ACTION_DIAL) : l'enfant appuie lui-même sur « Appeler ». Jamais d'appel
+ * passé à sa place (pas de CALL_PHONE, pas d'ACTION_CALL) — vérifié par
  * SosExtrasTest.
  */
 object SosCall {
-
-    /** android.content.Intent.ACTION_DIAL (constante, aucune autorisation). */
-    const val ACTION = "android.intent.action.DIAL"
 
     data class Contact(val label: String, val phone: String)
 

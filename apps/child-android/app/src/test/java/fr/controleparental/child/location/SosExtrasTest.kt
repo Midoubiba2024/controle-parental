@@ -87,7 +87,6 @@ class SosExtrasTest {
 
     @Test
     fun `bouton Appeler - composeur pré-rempli, jamais d'appel automatique`() {
-        assertEquals("android.intent.action.DIAL", SosCall.ACTION)
         assertEquals("tel:+33639980001", SosCall.dialUri("+33639980001"))
         assertNull("numéro invalide : rien n'est composé", SosCall.dialUri("06 39 98 00 01"))
         assertNull(SosCall.dialUri("+33639980001;appel"))
