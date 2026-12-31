@@ -66,7 +66,9 @@ class ReinforcedEnforcer(private val context: Context) : ReinforcedProtectionPla
     }
 
     fun applyBaseProtections(enrolled: Boolean, settingsLocked: Boolean) {
-        ReinforcedProtectionPlan.apply(this, enrolled, isDeviceOwner(), settingsLocked)
+        if (!isDeviceOwner()) return
+        val window = PolicyCache(context).updateSetupWindow()
+        ReinforcedProtectionPlan.apply(this, enrolled, true, settingsLocked && window.remaining == 0L)
     }
 
     fun releaseBaseProtections() {

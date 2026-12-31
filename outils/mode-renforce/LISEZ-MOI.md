@@ -14,7 +14,7 @@ L’assistant vérifie le paquet `fr.coconfamilial.enfant`, son certificat, l’
 
 Android fournit les totaux par type via `dumpsys account --checkin`, y compris pour les comptes masqués, les applications et la carte SIM. Aucun nom de compte n’est demandé ou enregistré. Si des comptes sont présents, seuls leur type et leur nombre sont affichés. Vérifiez leur synchronisation, retirez-les vous-même dans l’écran Android ouvert par l’assistant, puis laissez-le tout revérifier. Il ne supprime, n’efface et ne désinstalle rien.
 
-L’activation exige de taper exactement `ACTIVER`. En cas de refus, réactivez l’administrateur de l’application si le message le demande. Après une réussite, remettez les comptes nécessaires, coupez le débogage USB et réactivez le Bloqueur automatique sur Samsung.
+L’activation exige de taper exactement `ACTIVER`. En cas de refus, réactivez l’administrateur de l’application si le message le demande. Dans les 30 minutes suivant l’activation, avant le verrouillage éventuel des réglages, remettez les comptes nécessaires, coupez le débogage USB et réactivez le Bloqueur automatique sur Samsung.
 
 ## Tests avec un faux adb
 

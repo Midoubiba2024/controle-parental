@@ -464,6 +464,21 @@ class SupervisionService : Service() {
         // supervision n'est plus visible. Lectures locales, sans réseau.
         val protections = runCatching { statusCollector.collectProtections() }.getOrNull()
         if (protections != null) {
+            if (protections.isDeviceOwner == true) {
+                // Android peut déjà connaître l'administrateur avant dpm. La boucle
+                // locale couvre une diffusion absente ou reçue avant le changement.
+                if (lastProtections?.isDeviceOwner != true) {
+                    runCatching { ReinforcedActivation.applyNow(this) }
+                }
+                val id = SupervisionStore.current.value?.deviceId
+                if (id != null && policyCache.setupWindow()?.remaining != 0L) {
+                    Unenrollment.ifStillEnrolled(id) {
+                        if (policyCache.updateSetupWindow().remaining == 0L) {
+                            reinforced.setSystemSettingsLock(ReinforcedActivation.cachedSettingsLock(policyCache))
+                        }
+                    }
+                }
+            }
             ReportTrigger.permissionChange(lastProtections, protections)?.let { requestReport(applicationContext, it) }
             lastProtections = protections
         }

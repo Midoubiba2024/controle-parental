@@ -311,6 +311,7 @@ try {
     Ecrire 'Résumé : un seul téléphone, application publiée (vérifiez que l''appairage est terminé), un seul utilisateur, aucun autre propriétaire, aucun compte.'
     Ecrire 'Android va nommer Supervision familiale propriétaire de l''appareil. Les appels, le 112, les SMS et Internet restent disponibles.'
     Ecrire 'Le mode sans échec et la réinitialisation ne sont jamais verrouillés par l''application.'
+    Ecrire 'Après activation, vous avez 30 minutes pour remettre les comptes et couper le débogage USB avant le verrouillage éventuel des réglages.'
     $confirmation = Read-Host 'Pour continuer, écrivez ACTIVER ; tout autre texte annule'
     if ($confirmation -cne 'ACTIVER') {
         Ecrire 'Activation annulée. Le téléphone n''a pas été modifié.'
@@ -338,7 +339,7 @@ try {
     Ecrire ''
     Ecrire 'Mode Renforcé confirmé par Android.'
     Ecrire 'Sur le téléphone, lisez l''écran d''information de l''application.'
-    Ecrire 'Vous pouvez maintenant remettre les comptes nécessaires dans les Réglages.'
+    Ecrire 'Remettez les comptes nécessaires dans les Réglages dans les 30 minutes suivant l''activation.'
     Ecrire 'Coupez le débogage USB dans les options pour développeurs, débranchez le câble et, sur Samsung, réactivez le Bloqueur automatique.'
     exit 0
 } catch {
