@@ -50,21 +50,22 @@ async function boutonPause(tel) {
 }
 
 /**
- * Appuie sur « Mettre en pause » et vérifie que l'appli a réagi. La page peut bouger entre la lecture
+ * Appuie sur le bouton de pause (« Mettre en pause » ou « Reprendre l'analyse », selon `appui`) et
+ * vérifie que l'appli a réagi. La page peut bouger entre la lecture
  * de l'écran et l'appui (une ligne au-dessus du bouton change, par exemple le rythme des envois quand
  * la console se ferme) : le doigt tombe alors à côté. SEUL ce cas, constaté par la nouvelle position
  * du bouton, autorise un second appui. Un bouton qui n'a pas bougé et n'a pas réagi est un défaut.
  */
-async function mettreEnPause(tel, journal) {
+async function appuyerSurPause(tel, journal, appui) {
   for (let essai = 1; ; essai++) {
     const avant = await boutonPause(tel);
-    exiger(egal(avant.libelle, "safety_pause"), `Le bouton dit « ${avant.libelle} » (attendu : « ${T("safety_pause")} »).`);
+    exiger(egal(avant.libelle, appui), `Le bouton dit « ${avant.libelle} » (attendu : « ${T(appui)} »).`);
     await tel.toucherPoint(avant.x, avant.y);
     const apres = await boutonPause(tel);
-    if (!egal(apres.libelle, "safety_pause")) return;
+    if (!egal(apres.libelle, appui)) return;
     const aCote = avant.y <= apres.haut || avant.y >= apres.bas;
     const constat = `appui à ${avant.y} px, bouton lu en [${avant.haut}–${avant.bas}] avant et en [${apres.haut}–${apres.bas}] après ; textes : ${tel.textesComplets()}`;
-    exiger(aCote && essai < 3, `« ${T("safety_pause")} » n'a pas réagi : ${constat}`);
+    exiger(aCote && essai < 3, `« ${T(appui)} » n'a pas réagi : ${constat}`);
     journal(`      la page a bougé pendant l'appui, qui est tombé à côté du bouton : ${constat}`);
   }
 }
@@ -227,11 +228,12 @@ export default {
     });
 
     await verifier("S11.5", async () => {
+      const pausesOuvertes = () => base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`);
       exiger(await ecouteurRelie(tel), "L'écouteur de notifications n'est pas relié : l'absence de signal ne prouverait rien.");
       await tel.defilerJusqua(T("safety_pause"), { paquet: APPLI });
       try {
-        await mettreEnPause(tel, journal);
-        await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 1, { delai: 20_000, quoi: "la pause de confidentialité dans la base" });
+        await appuyerSurPause(tel, journal, "safety_pause");
+        await jusqua(async () => (await pausesOuvertes()) === 1, { delai: 20_000, quoi: "la pause de confidentialité dans la base" });
         await tel.accueil();
         t0 = await base.maintenant();
         await tel.notifierDepuisJeu("Camille", `Je me deteste ${TEMOIN}`, 22);
@@ -240,15 +242,21 @@ export default {
         exiger(rien, "Un signal a été émis pendant la pause de confidentialité.");
         const [etatAnalyse] = await base.lignes(`select analysis_active from public.safety_status where device_id = '${hugo.appareilId}'`);
         exiger(etatAnalyse?.analysis_active === false, `Pendant la pause, le parent devrait voir l'analyse inactive (état : ${etatAnalyse?.analysis_active}).`);
-        return "Pause posée par l'ado : aucune analyse pendant 30 s malgré une notification inquiétante ; le parent voit « analyse inactive » et la pause, pas son contenu.";
-      } finally {
-        // L'ado reprend l'analyse : aucune pause laissée aux scénarios suivants.
+        // L'ado reprend l'analyse. L'appui est vérifié comme celui de la pause : perdu en silence, il
+        // laissait la pause à S11.7, qui échouait à sa place (Android 15, parcours du 31/12/2026).
         await tel.lancerAppli();
-        await ouvrirOnglet(tel, "mydata_title").catch(() => null);
-        const reprendre = await tel.defilerJusqua(T("safety_resume"), { paquet: APPLI }).catch(() => null);
-        if (reprendre) await tel.toucherPoint(reprendre.x, reprendre.y);
-        await jusqua(async () => (await base.compter("public.privacy_pauses", `device_id = '${hugo.appareilId}' and ended_at is null`)) === 0, { delai: 20_000 })
-          .catch(() => journal("      !! la pause de confidentialité n'a pas pu être levée"));
+        await ouvrirOnglet(tel, "mydata_title");
+        await tel.defilerJusqua(T("safety_resume"), { paquet: APPLI });
+        await appuyerSurPause(tel, journal, "safety_resume");
+        await jusqua(async () => (await pausesOuvertes()) === 0, { delai: 20_000, quoi: "la fin de la pause de confidentialité dans la base" });
+        return "Pause posée par l'ado : aucune analyse pendant 30 s malgré une notification inquiétante ; le parent voit « analyse inactive » et la pause, pas son contenu. L'ado reprend ensuite l'analyse avec le même bouton.";
+      } finally {
+        // Après un échec, aucune pause laissée aux scénarios suivants.
+        if (await pausesOuvertes()) {
+          journal("      !! pause de confidentialité encore ouverte : levée dans la base pour la suite");
+          await base.executer(`update public.privacy_pauses set ended_at = now() where device_id = '${hugo.appareilId}' and ended_at is null`);
+          await tel.relancerAppli();   // le téléphone relit l'état au serveur
+        }
         await tel.shell(`am start -n fr.controleparental.essais.jeufictif/fr.controleparental.essais.jeufictif.JeuFictifActivity --ez annuler true --ei numero 22`, { tolere: true });
         await tel.accueil();
       }

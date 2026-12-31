@@ -1,3 +1,4 @@
+import { useAlertSubjects } from "../../lib/alertSubjects";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { errorMessage, useI18n } from "../../i18n";
@@ -148,6 +149,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   const [selecting, setSelecting] = useState(false);
 
   // P21 — Période « Aujourd'hui » par défaut (modèle partagé), recherche (retour d'étape), thème et son discret.
+  const { watch } = useAlertSubjects();
   const [historyPeriod, setHistoryPeriod] = useStepValue<PeriodChoice>("messages.period", "today", "filter");
   const [searchOpen, setSearchOpen] = useStepValue<boolean>("messages.search", false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -296,6 +298,11 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   // D04 — Ne marquer lus que les messages de l'enfant réellement affichés (chargement, direct, filtre levé).
   useEffect(() => {
     if (!loaded) return;
+    if (document.visibilityState !== "visible") {
+      const wake = () => { if (document.visibilityState === "visible") void load(); };
+      document.addEventListener("visibilitychange", wake);
+      return () => document.removeEventListener("visibilitychange", wake);
+    }
     const toMark = visibleMessages
       .filter((m) => m.sender === "child" && !m.read_at && !markingReadRef.current.has(m.id))
       .map((m) => m.id);
@@ -312,7 +319,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       const marked = new Set(toMark);
       setMessages((cur) => cur.map((m) => (marked.has(m.id) && !m.read_at ? { ...m, read_at: readAt } : m)));
     });
-  }, [loaded, childId, visibleMessages]);
+  }, [loaded, childId, visibleMessages, load]);
 
   // Défilement automatique vers le dernier message + pastille « nouveaux messages » si le parent est remonté.
   const atBottomRef = useRef(true);
@@ -604,7 +611,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                   const nextMsg = group.items[idx + 1]?.msg;
                   const receiptDiffers = mine && groupedWithNext && Boolean(m.read_at) !== Boolean(nextMsg?.read_at);
                   return (
-                    <div key={m.id} data-msg-id={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
+                    <div key={m.id} ref={loaded && !mine && childId === m.child_id ? watch({ kind: "message", child: m.child_id, id: m.id, at: m.created_at }) : undefined} data-msg-id={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
                       <div className={`bubble${bigEmoji ? " is-emoji-only" : ""}`}>
                         {m.body}
                         {atts.length > 0 && <MessageAttachmentsList items={atts} />}

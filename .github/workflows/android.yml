@@ -289,6 +289,8 @@ jobs:
       - run: npm run build
       # LOT 11 : polices Clarté/Jardin hors du chargement initial (chargées à la demande).
       - run: npm run check:fonts
+      - name: Assistant Windows du mode Renforcé (faux adb, aucun téléphone)
+        run: pwsh -NoLogo -NoProfile -File ../../outils/mode-renforce/tests/Tester-Assistant.ps1
       # LOT 18 (#42) : console déjà ouverte → passage automatique à la nouvelle version
       # (version.json changé → rechargement ≤ 70 s ; jamais pendant une saisie en cours).
       # Chromium réel (Chrome du runner), Supabase simulé : rien ne sort.

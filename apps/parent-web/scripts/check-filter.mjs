@@ -230,6 +230,8 @@ test("état : actif, contourné, silencieux, coupé", () => {
   assert.equal(m.deviceFilterState(status({ bypass_reason: "private_dns" }), now), "bypassed");
   assert.equal(m.deviceFilterState(status({ updated_at: "2026-12-01T11:00:00Z" }), now), "stale");
   assert.equal(m.deviceFilterState(status({ bypass_reason: "private_dns", updated_at: "2026-12-01T11:00:00Z" }), now), "stale");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false, updated_at: "2026-12-01T10:00:00Z" }), now), "stale");
+  assert.equal(m.deviceFilterState(status({ vpn_active: false, bypass_reason: "unstable_loop" }), now), "unstableLoop");
   assert.equal(m.deviceFilterState(status({ vpn_active: false }), now), "off");
   assert.equal(m.deviceFilterState({ vpn_active: true, updated_at: "2026-12-01T11:59:00Z" }, now), "active", "serveur pas encore migré");
 });

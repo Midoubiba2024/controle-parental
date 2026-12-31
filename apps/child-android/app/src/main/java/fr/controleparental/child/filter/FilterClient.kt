@@ -69,34 +69,42 @@ class FilterClient(
         return runCatching { parseConfig(JSONObject(json)) }.getOrNull()
     }
 
-    /**
-     * Reporte l'ÉTAT du filtrage (battement / anti-contournement transparent C9) :
-     * actif, en pause, contourné, suspendu (DNS privé), autre VPN ou coupé
-     * ([FilterState]). [notificationsBlocked] : les alertes du filtrage ne peuvent
-     * pas s'afficher (notifications coupées par l'enfant) — dit au parent pour qu'il
-     * ne croie pas qu'une demande de réactivation a été vue. [revokedNow] horodate
-     * une coupure (onRevoke) ; un simple battement « coupé » ne la réécrit pas.
-     */
-    suspend fun reportStatus(state: FilterState, notificationsBlocked: Boolean? = null, revokedNow: Boolean = false): Boolean {
-        val e = store.load() ?: return false
+    internal suspend fun sendStatus(event: JSONObject, allowed: () -> Boolean): Boolean {
+        if (!allowed()) return false
+        return FilterQueue.deliver(
+            rpc = { (client.rpc("report_filter_state", event) as? SupabaseClient.GetResult.Error)?.code },
+            legacy = { allowed() && sendLegacy(event) },
+        )
+    }
+
+    private suspend fun sendLegacy(event: JSONObject): Boolean {
+        val e = store.load()?.takeIf { it.deviceId == event.getString("p_device") } ?: return false
+        val reason = event.getString("p_reason")
+        val vpn = event.getBoolean("p_vpn")
+        val bypass = when (reason) {
+            "private_dns", "other_vpn", "upstream_unreachable", "unstable_loop" -> reason
+            else -> null
+        }
         val row = JSONObject()
             .put("family_id", e.familyId)
             .put("child_id", e.childId)
             .put("device_id", e.deviceId)
-            .put("vpn_active", state.tunnelUp)
-        if (state.tunnelUp) row.put("last_active_at", nowIso())
-        if (revokedNow) row.put("last_revoked_at", nowIso())
+            .put("vpn_active", vpn)
+        if (vpn) row.put("last_active_at", nowIso())
+        if (reason == "revoked") row.put("last_revoked_at", nowIso())
         val full = JSONObject(row.toString())
-            .put("bypass_reason", state.serverBypassReason ?: JSONObject.NULL)
-            .put("notifications_blocked", notificationsBlocked ?: JSONObject.NULL)
+            .put("bypass_reason", bypass ?: JSONObject.NULL)
+            .put("notifications_blocked", event.getBoolean("p_blocked"))
         val res = client.upsert("filter_status", JSONArray().put(full), onConflict = "device_id")
         if (res is SupabaseClient.Result.Ok) return true
         // Serveur pas encore migré (colonnes 0037 inconnues → 400) : l'état
         // actif/coupé doit quand même remonter.
         if ((res as? SupabaseClient.Result.Error)?.code == "http_400") {
-            return client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id") is SupabaseClient.Result.Ok
+            val fallback = client.upsert("filter_status", JSONArray().put(row), onConflict = "device_id")
+            return fallback is SupabaseClient.Result.Ok ||
+                (fallback is SupabaseClient.Result.Error && FilterQueue.rejected(fallback.code))
         }
-        return false
+        return res is SupabaseClient.Result.Error && FilterQueue.rejected(res.code)
     }
 
     /**

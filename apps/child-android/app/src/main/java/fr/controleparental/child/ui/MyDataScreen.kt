@@ -12,7 +12,6 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.net.VpnService
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -147,6 +146,7 @@ fun MyDataScreen(
     enrollment: SupervisionStore.Enrollment,
     resumeTick: Int = 0,
     messagesAskedAt: Long = 0L,
+    protectionsAskedAt: Long = 0L,
     topBanner: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -293,6 +293,9 @@ fun MyDataScreen(
     var chat by remember { mutableStateOf(ChatUi()) }
     var unsent by remember { mutableStateOf<Pair<String, String>?>(null) }   // identifiant et texte pas encore partis
     var messagesOpenedAt by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(protectionsAskedAt) {
+        if (protectionsAskedAt > 0) tab = ChildTab.SETTINGS
+    }
     LaunchedEffect(messagesAskedAt) {
         if (messagesAskedAt > 0 && messagesAskedAt != messagesOpenedAt) {
             messagesOpenedAt = messagesAskedAt
@@ -330,6 +333,14 @@ fun MyDataScreen(
     val filterConfig = remember { FilterClient(store).fromCache(filterCache) }
     // État initial = état réel du tunnel (plus de « false » figé à chaque ouverture).
     // LOT 23 : filtrage ACTIVÉ (tunnel en service, ou suspendu un moment faute d'amont et qui repartira seul).
+    var protections by remember { mutableStateOf(ReinforcedEnforcer.Status(isDeviceOwner = enforcer.isDeviceOwner())) }
+    LaunchedEffect(resumeTick) {
+        val cache = withContext(Dispatchers.IO) { PolicyCache(context) }
+        while (true) {
+            protections = withContext(Dispatchers.IO) { enforcer.status(cache) }
+            delay(5_000)
+        }
+    }
     var filterOn by remember { mutableStateOf(LocalDnsVpnService.isActive) }
     // LOT 23 : l'état suit la RÉALITÉ tant que l'écran est ouvert (relu toutes les 2 s) : une
     // coupure par l'enfant, une suspension ou une reprise s'y voient sans rouvrir l'appli
@@ -347,13 +358,7 @@ fun MyDataScreen(
             LocalDnsVpnService.start(context); filterOn = true
         }
     }
-    fun enableFilter() {
-        // VpnService.prepare : demande le consentement (toujours visible) ou null
-        // si déjà accordé. Gère proprement l'absence de permission (pas de crash).
-        val intent = runCatching { VpnService.prepare(context) }.getOrNull()
-        if (intent != null) vpnConsent.launch(intent)
-        else { LocalDnsVpnService.start(context); filterOn = true }
-    }
+    fun enableFilter() = FilterActivity.enable(context) { vpnConsent.launch(it) }
 
     // --- LOT 6 — Analyse de bien-être/sécurité ON-DEVICE (profil ado) --------
     // Transparence (K2) : l'ado voit que le texte de ses notifications est analysé
@@ -800,7 +805,7 @@ fun MyDataScreen(
     val state = ChildUiState(
         profile = AgeProfile.fromWire(profile.ageProfile),
         childName = profile.displayName,
-        reinforced = enrollment.mode == "reinforced",
+        reinforced = protections.isDeviceOwner,
         sos = sosUi,
         today = today,
         messages = parentMessageUi,
@@ -857,7 +862,7 @@ fun MyDataScreen(
             } ?: BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
             buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
-            reinforcedStatus = enforcer.status(rules?.policy?.lockSystemSettings == true),
+            reinforcedStatus = protections,
             wakeStatus = DeviceWakeClient.status(context),
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile), calls),

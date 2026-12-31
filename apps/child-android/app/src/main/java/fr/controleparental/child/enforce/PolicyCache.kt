@@ -55,6 +55,33 @@ class PolicyCache(context: Context) {
 
     private val appContext: Context = context.applicationContext ?: context
 
+    var ownerActivationHandled: Boolean
+        get() = prefs.getBoolean("owner_activation_handled", false)
+        set(value) { prefs.edit().putBoolean("owner_activation_handled", value).commit() }
+
+    /** État absent avant la première observation du statut, conservé à zéro après expiration. */
+    fun setupWindow(): SetupWindow? = if (!prefs.contains("setup_left")) null else SetupWindow(
+        prefs.getLong("setup_left", 0), prefs.getLong("setup_elapsed", 0),
+        prefs.getLong("setup_wall", 0), prefs.getInt("setup_boot", -1),
+    )
+
+    fun updateSetupWindow(): SetupWindow = synchronized(windowLock) {
+        val elapsed = BootClock.elapsedMs()
+        val wall = System.currentTimeMillis()
+        val boot = BootClock.bootCount(appContext)
+        val old = setupWindow()
+        val next = old?.at(elapsed, wall, boot) ?: SetupWindow(SetupWindow.DURATION, elapsed, wall, boot)
+        // Conserver un plafond durable, y compris si l'heure change avant un redémarrage.
+        if (old == null || old.boot != boot || old.remaining > 0 && (
+                next.remaining == 0L || elapsed - old.elapsed >= 30_000L ||
+                    kotlin.math.abs((wall - old.wall) - (elapsed - old.elapsed)) > 1_000L
+                )) {
+            prefs.edit().putLong("setup_left", next.remaining).putLong("setup_elapsed", next.elapsed)
+                .putLong("setup_wall", next.wall).putInt("setup_boot", next.boot).commit()
+        }
+        next
+    }
+
     private fun pauseState() = PauseTimer.State(
         active = prefs.getBoolean(KEY_PAUSE, false),
         startedWallMs = prefs.getLong(KEY_PAUSE_STARTED, 0L),
@@ -181,6 +208,7 @@ class PolicyCache(context: Context) {
     fun clear() { prefs.edit().clear().commit() }
 
     private companion object {
+        private val windowLock = Any()
         const val KEY_RULES = "rules_json"
         const val KEY_SHARED_USAGE = "shared_usage"
         const val KEY_APPROVED = "approved_packages"

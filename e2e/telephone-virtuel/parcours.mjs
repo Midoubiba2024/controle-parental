@@ -81,9 +81,8 @@ export const PARCOURS = [
   [s11, "préado"],                     // bien-être : profil préado
   s20,                                 // LOT 16 : SOS et 112 à un appui depuis chaque onglet (profil préado)
   s12, s13, s14,                       // transparence, redémarrage, limite Android 15
-  s18,                                 // mode Renforcé (modifie l'administration de l'appareil)
   s19,                                 // changement d'heure (rétablit la correction d'historique d'Android)
-  s22,                                 // LOT 18 : mise à jour N → N+1 sans aucun appui — EN DERNIER : la
-                                       // version N+1 n'est plus « testOnly » (S06 / S18 en ont besoin)
-  [s25, "majorite"],                   // LOT 21 : fin de la supervision à 18 ans (EN DERNIER : l'appareil est retiré)
+  s22,                                 // mise à jour Standard vers N+1 sans testOnly ni debug
+  [s25, "majorite"],                   // fin de la supervision de Hugo à 18 ans
+  s18,                                 // dernier : retrait depuis la console puis désinstallation réelle
 ];

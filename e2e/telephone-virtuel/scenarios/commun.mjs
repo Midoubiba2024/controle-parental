@@ -1,6 +1,6 @@
 // Gestes communs à plusieurs scénarios.
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua, resteAbsent, normaliser } from "../lib/outils.mjs";
+import { dormir, jusqua, resteAbsent, normaliser, contient } from "../lib/outils.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 export const exiger = (condition, message) => { if (!condition) throw new Error(message); };
@@ -241,3 +241,29 @@ export async function carteAutorisation(tel, titre) {
   return tel.defilerJusqua(T(titre), { paquet: APPLI });
 }
 
+/** Déconnexion réelle dans les réglages Android, sans simuler le rappel du VPN. */
+export async function deconnecterVpn(tel, journal) {
+  const REGLAGES = "com.android.settings";
+  await tel.shell("am start -a android.settings.VPN_SETTINGS");
+  await tel.attendreTexte(T("app_name"), { paquet: REGLAGES, delai: 15_000 });
+  // La liste des VPN se rafraîchit chaque seconde : l'écran est relu à chaque tour (jamais de
+  // coordonnées périmées). Toucher l'appli connectée ouvre « Déconnecter ce VPN ? » (bouton
+  // principal : « Déconnecter ») ; à défaut, roue dentée → « Supprimer le VPN » → confirmer.
+  const COUPER = ["disconnect", "déconnecter", "forget vpn", "supprimer le vpn", "forget", "supprimer"];
+  await dormir(1_500);
+  for (let tour = 0; tour < 6 && (await tel.tunnelVpn()); tour++) {
+    const ecran = await tel.lireEcran();
+    journal(`      réglages VPN (tour ${tour}) : ${tel.resumeEcran()}`);
+    const bouton = ecran.find((e) => e.paquet === REGLAGES && e.identifiant.endsWith("android:id/button1")) ??
+      ecran.find((e) => e.paquet === REGLAGES && e.cliquable && COUPER.includes(normaliser(e.texte).toLowerCase()));
+    const ligne = ecran.find((e) => e.paquet === REGLAGES && contient(e.texte, T("app_name")));
+    const roue = ecran.find((e) => e.paquet === REGLAGES &&
+      (e.identifiant.endsWith("settings_button") || /^(settings|paramètres|réglages)$/i.test(e.description)));
+    const cible = bouton ?? (tour < 3 ? ligne : roue) ?? ligne;
+    if (!cible) break;
+    await tel.toucherPoint(cible.x, cible.y);
+    await dormir(1_500);
+  }
+  await jusqua(async () => !(await tel.tunnelVpn()), { delai: 20_000, quoi: "la coupure du filtre depuis les réglages VPN d'Android" });
+  await tel.accueil();
+}

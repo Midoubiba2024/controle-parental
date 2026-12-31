@@ -749,6 +749,7 @@ export type DeviceFilterState =
   | "paused"     // le parent a désactivé le filtrage
   | "off"        // tunnel coupé
   | "suspended"  // suspendu par le téléphone : DNS privé strict réglé
+  | "unstableLoop"
   | "suspendedUpstream" // LOT 23 : suspendu par le téléphone, plus aucun service DNS ne répond (reprise automatique)
   | "otherVpn"   // un autre VPN occupe la place
   | "bypassed"   // tunnel actif mais contourné (DNS privé avec « Bloquer les connexions sans VPN »)
@@ -761,15 +762,15 @@ export function deviceFilterState(
 ): DeviceFilterState {
   // Filtrage désactivé par le parent : le téléphone laisse tout passer, même tunnel actif.
   if (!policyEnabled) return "paused";
+  const silent = nowMs - Date.parse(s.updated_at);
+  if (!Number.isFinite(silent) || silent > STALE_MS) return "stale";
   if (!s.vpn_active) {
+    if (s.bypass_reason === "unstable_loop") return "unstableLoop";
     if (s.bypass_reason === "private_dns") return "suspended";
     if (s.bypass_reason === "other_vpn") return "otherVpn";
     if (s.bypass_reason === "upstream_unreachable") return "suspendedUpstream";
     return "off";
   }
-  const silent = nowMs - new Date(s.updated_at).getTime();
-  // Un battement périmé ne doit PAS afficher « actif » ni « contourné » : on ne sait plus.
-  if (silent > STALE_MS) return "stale";
   if (s.bypass_reason) return "bypassed";
   return silent > QUIET_MS ? "quiet" : "active";
 }

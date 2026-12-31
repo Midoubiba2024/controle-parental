@@ -1,3 +1,5 @@
+import { FilterHistory } from "../FilterHistory";
+import { useFilterHistory } from "../../lib/filterHistory";
 import { useStepValue, type AlertSource } from "../../lib/navigationSteps";
 import { useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -42,6 +44,7 @@ const ICONS: Record<AlertType, LucideIcon> = {
 
 /** Couleur sémantique de la pastille d'icône selon la gravité et le type d'alerte. */
 function toneOf(a: ParentAlert): string {
+  if (a.source_table === "filter_state_events" && a.detail.restored) return "tone-sage";
   if (a.severity === "critical" || a.type === "sos") return "tone-danger";
   if (a.severity === "warning") return "tone-sand";
   switch (a.type) {
@@ -82,6 +85,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   const [status, setStatus] = useStepValue<"all" | "unread">("alerts.status", "all", "filter");
   const [type, setType] = useStepValue<AlertType | "">("alerts.type", "", "filter");
   const [child, setChild] = useStepValue("alerts.child", "", "filter");
+  const history = useFilterHistory(familyId, child, data.alerts);
   const [selecting, setSelecting] = useState(false);
 
   const endedSources = useMemo(() => new Set(
@@ -150,15 +154,16 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   const isFiltered = status !== "all" || type !== "" || child !== "";
 
   const renderAlert = (a: ParentAlert, pinned = false) => {
-    const Icon = (ICONS as Record<string, LucideIcon | undefined>)[a.type] ?? BellRing;
-    const typeLabel = isAlertType(a.type) ? t(`enums.alertType.${a.type}`) : t("views.alerts.title");
+    const filter = a.source_table === "filter_state_events";
+    const Icon = filter && a.detail.restored ? CircleCheck : (ICONS as Record<string, LucideIcon | undefined>)[a.type] ?? BellRing;
+    const typeLabel = filter ? t(a.detail.paused ? "views.filtering.history.paused" : a.detail.restored ? "views.filtering.history.restored" : "views.filtering.history.interrupted") : isAlertType(a.type) ? t(`enums.alertType.${a.type}`) : t("views.alerts.title");
     const read = isRead(a);
     const push = alertPushLabel(a);
     const childName = children.length > 1 && a.child_id ? childNames.get(a.child_id) : null;
     const isCritical = a.severity === "critical" || pinned;
     const open = () => {
       if (!read) void data.markRead(a);
-      onNavigate(alertView(a.type), a.child_id, { table: a.source_table, id: a.source_id });
+      onNavigate(filter ? "filter" : alertView(a.type), a.child_id, { table: a.source_table, id: a.source_id });
     };
     const openClass = pinned
       ? "btn-danger solid alert-open-btn"
@@ -303,6 +308,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
           </>
         )}
 
+        <FilterHistory rows={history} children={children} />
         {/* Lot A4 : les explications passent dans « En savoir plus », tout en bas. */}
         <Repli style={{ marginTop: 18 }} data-testid="alerts-more-info"
           titre={<span className="row" style={{ gap: 8 }}><Info {...ic} size={18} />{t("views.alerts.moreInfoTitle")}</span>}>

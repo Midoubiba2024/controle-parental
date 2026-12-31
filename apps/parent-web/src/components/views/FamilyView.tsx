@@ -8,7 +8,7 @@ import { appVersionSummary, deviceUpdateView, type AppUpdateStatus } from "../..
 import { deviceRows, revokeWarning, type DeviceRow } from "../../lib/deviceList";
 import { sendCommand } from "../../lib/rules";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
-import type { Child, ChildNotice, Device, DeviceMode, FamilyMember } from "../../lib/types";
+import type { Child, ChildNotice, Device, FamilyMember } from "../../lib/types";
 import { ageProfileLabel } from "../../lib/labels";
 import { attestedChildIds, listNotices, type AttestationStatus } from "../../lib/family";
 import { ChildrenLoad } from "../ChildrenLoad";
@@ -24,15 +24,9 @@ import { useReturnFocus } from "../../lib/focus";
 import { useReloadHold } from "../../lib/reloadHold";
 import { ReportCadenceCard } from "../ReportCadenceCard";
 
-/**
- * Libellé du mode d'appareil (valeur inconnue → affichée brute). S2h : « Renforcé »
- * choisi à l'appairage mais l'app n'est pas propriétaire de l'appareil
- * (device_status.is_device_owner = false) → « Renforcé demandé — non actif sur le
- * téléphone ». Inconnu (null : ancien client, migration absente) → inchangé.
- */
 function deviceModeLabel(mode: string, isDeviceOwner: boolean | null): string {
   const state = deviceModeState(mode, isDeviceOwner);
-  return state === "other" ? mode : tr(`views.family.deviceMode.${state}`);
+  return tr(`views.family.deviceMode.${state}`);
 }
 
 /** Âge révolu à partir de la date de naissance (null si absente/invalide). */
@@ -69,7 +63,7 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   // null : inconnu (lecture en échec) → on ne demande pas l'attestation à tort.
   const [attested, setAttested] = useState<AttestationStatus | null>(null);
   const [members, setMembers] = useState<FamilyMember[]>([]);
-  // Dernière valeur CONNUE de device_status.is_device_owner par appareil (LOT 13d).
+  // Dernier relevé de device_status.is_device_owner par appareil (LOT 13d).
   const [owners, setOwners] = useState<ReadonlyMap<string, boolean>>(new Map());
   // LOT 18 — état des mises à jour automatiques, une ligne par appareil.
   const [updates, setUpdates] = useState<ReadonlyMap<string, AppUpdateStatus>>(new Map());
@@ -77,16 +71,11 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [c, d, n, a, o, u] = await Promise.all([
+    const [c, d, n, a, u] = await Promise.all([
       supabase.from("children").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("devices").select("*").eq("family_id", familyId).order("created_at"),
       listNotices(familyId),
       attestedChildIds(familyId),
-      // Colonne de la migration 0034 (LOT 13d) : absente (ancien serveur) → erreur
-      // ignorée, libellés de mode inchangés.
-      supabase.from("device_status").select("device_id,is_device_owner,captured_at")
-        .eq("family_id", familyId).not("is_device_owner", "is", null)
-        .order("captured_at", { ascending: false }).limit(200),
       // Table de la migration 0062 : absente (serveur pas encore à jour) → ignorée.
       supabase.from("app_update_status").select("*").eq("family_id", familyId),
     ]);
@@ -96,14 +85,16 @@ export function FamilyView({ familyId, onChildrenChanged, onFamiliesChanged, onJ
     setNotices(n);
     onNoticesChanged?.();
     setAttested(a);
-    if (!o.error) {
-      const m = new Map<string, boolean>();
-      for (const r of o.data as { device_id: string; is_device_owner: boolean | null }[]) {
-        // Lignes les plus récentes d'abord : la première valeur connue l'emporte.
-        if (!m.has(r.device_id) && typeof r.is_device_owner === "boolean") m.set(r.device_id, r.is_device_owner);
-      }
-      setOwners(m);
-    }
+    // Une limite par appareil, même si les autres ont envoyé des centaines de relevés.
+    const modes = new Map<string, boolean>();
+    await Promise.all(((d.data ?? []) as Device[]).map(async (device) => {
+      const { data } = await supabase.from("device_status").select("device_id,is_device_owner")
+        .eq("device_id", device.id).order("created_at", { ascending: false }).limit(1);
+      const row = data?.[0];
+      if (row?.device_id === device.id && typeof row.is_device_owner === "boolean")
+        modes.set(device.id, row.is_device_owner);
+    }));
+    setOwners(modes);
     setVersion((v) => v + 1);
   }, [familyId, onChildrenChanged, onNoticesChanged]);
 
@@ -149,10 +140,7 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
   child: Child; devices: Device[]; needsAttestation: boolean; textsUpdated: boolean; owners: ReadonlyMap<string, boolean>;
   updates: ReadonlyMap<string, AppUpdateStatus>; onChanged: () => void;
 }) {
-  // « Standard » par défaut : le mode Renforcé exige que l'app soit propriétaire de
-  // l'appareil (device owner, via adb après réinitialisation) — docs/10-INSTALLATION.md §6.
   const { t } = useI18n();
-  const [mode, setMode] = useState<DeviceMode>("standard");
   const [code, setCode] = useState<PairingStartResult | null>(null);
   const [busy, setBusy] = useState(false);
   // LOT 35 : code affiché une seule fois → aucune mise à jour de la console entre sa
@@ -175,7 +163,7 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
     // pairing-start, qui échouait faute de clé service_role fiable côté Edge Functions.
     // LOT 12 : code de 10 caractères base32 Crockford, `code_display` = « 7KQ2M-X9D4F ».
     const { data, error } = await supabase.rpc("pairing_start", {
-      p_family_id: child.family_id, p_child_id: child.id, p_mode: mode,
+      p_family_id: child.family_id, p_child_id: child.id, p_mode: "standard",
     });
     setBusy(false);
     if (error) { setErr(errorMessage(error)); return; }
@@ -196,8 +184,6 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
             </div>
           </div>
         </div>
-        {/* Le mode RÉEL du téléphone relié. Le choix, plus bas, ne vaut que pour le prochain appairage : placé
-            ici, il se lisait comme un réglage, et revenait à « Standard » (parent, 25/12/2026). */}
         {!ended && currentModes.length === 1 && (
           <p className="small" style={{ margin: 0 }} data-testid="current-mode">
             <Trans k="views.family.pairing.currentMode" params={{ mode: currentModes[0] }} tags={{ b: (c) => <b>{c}</b> }} />
@@ -228,20 +214,9 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
             <p className="card-sub" style={{ marginTop: 2 }}>{t("views.family.pairing.hint")}</p>
           </div>
           <div className="inline">
-            <label className="fld" htmlFor={`mode-${child.id}`}>
-              {t("views.family.pairing.modeLabel")}
-              <select id={`mode-${child.id}`} value={mode} aria-describedby={`mode-hint-${child.id}`} onChange={(e) => setMode(e.target.value as DeviceMode)}>
-                <option value="standard">{t("views.family.pairing.modeStandard")}</option>
-                <option value="reinforced">{t("views.family.pairing.modeReinforced")}</option>
-              </select>
-            </label>
             <button type="button" className="ghost" disabled={busy} onClick={genCode}>
               <KeyRound {...ic} size={18} />{busy ? t("common.busy") : t("views.family.pairing.generate")}
             </button>
-          </div>
-          <div id={`mode-hint-${child.id}`} className="stack" style={{ gap: 6 }}>
-            {active.length > 0 && <p className="card-sub" style={{ margin: 0 }}>{t("views.family.pairing.modeOnlyNew")}</p>}
-            {mode === "reinforced" && <p className="note" style={{ margin: 0 }} role="status">{t("views.family.pairing.modeReinforcedNote")}</p>}
           </div>
         </div>
       )}
@@ -286,6 +261,47 @@ function ChildCard({ child, devices, needsAttestation, textsUpdated, owners, upd
  * ré-appairé laissait un appareil fantôme actif, impossible à purger.
  */
 /** Nom affiché d'un appareil (libellé, modèle, sinon plateforme). */
+function UsbGuide({ deviceId, onConfirmed }: { deviceId: string; onConfirmed: () => void }) {
+  const { t } = useI18n();
+  const [step, setStep] = useState(0);
+  const open = step > 0;
+  const opener = useReturnFocus<HTMLButtonElement>(open);
+  useEffect(() => {
+    if (!open) return;
+    let stopped = false;
+    let timer: number;
+    async function check() {
+      const { data } = await supabase.from("device_status").select("device_id,is_device_owner")
+        .eq("device_id", deviceId).order("created_at", { ascending: false }).limit(1);
+      if (stopped) return;
+      if (data?.[0]?.device_id === deviceId && data[0].is_device_owner === true) onConfirmed();
+      timer = window.setTimeout(check, 5000);
+    }
+    void check();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [open, deviceId, onConfirmed]);
+
+  return <div className="stack" style={{ gap: 8 }}>
+    <button className="ghost" type="button" ref={opener} aria-expanded={open}
+      onClick={() => setStep(open ? 0 : 1)}>{t(open ? "views.family.usb.close" : "views.family.usb.start")}</button>
+    {open && <div className="note stack" style={{ gap: 10 }}>
+      <div aria-live="polite">
+        <strong>{t("views.family.usb.progress", { step })}</strong>
+        <p>{t(step === 1 ? "views.family.usb.effects" : step === 2 ? "views.family.usb.prepare"
+          : step === 3 ? "views.family.usb.cable" : "views.family.usb.run")}</p>
+        {step === 4 && <>
+          <a href="./mode-renforce.zip" download>{t("views.family.usb.download")}</a>
+          <p>{t("views.family.usb.wait")}</p>
+        </>}
+      </div>
+      <div className="inline">
+        {step > 1 && <button className="ghost" type="button" onClick={() => setStep(step - 1)}>{t("views.family.usb.previous")}</button>}
+        {step < 4 && <button className="primary" type="button" onClick={() => setStep(step + 1)}>{t("views.family.usb.next")}</button>}
+      </div>
+    </div>}
+  </div>;
+}
+
 function deviceName(d: Device): string { return d.label ?? d.model ?? d.platform; }
 
 function DeviceItem({ row, rows, now, childName, isDeviceOwner, update, confirming, onConfirm, onRevoked }: {
@@ -309,9 +325,7 @@ function DeviceItem({ row, rows, now, childName, isDeviceOwner, update, confirmi
     ? t("views.family.device.seenActive", { ago: seen }) : t("views.family.device.seenSilent", { ago: seen });
   const other = confirming ? revokeWarning(row, rows, now) : null;
   const opener = useReturnFocus<HTMLButtonElement>(confirming);
-  // S2g (LOT 13d) : un appareil en mode Renforcé (sauf s'il est connu NON
-  // propriétaire) quitte définitivement ce mode au retrait — la confirmation le dit.
-  const leavesReinforced = d.mode === "reinforced" && isDeviceOwner !== false;
+  const leavesReinforced = isDeviceOwner === true;
 
   async function revoke() {
     setBusy(true); setErr(null);
@@ -352,6 +366,11 @@ function DeviceItem({ row, rows, now, childName, isDeviceOwner, update, confirmi
           </span></>
         )}
       </p>
+      {!d.revoked_at && !confirming && d.platform === "android" && (
+        isDeviceOwner === true
+          ? <p className="note" role="status">{t("views.family.usb.active")}</p>
+          : <UsbGuide deviceId={d.id} onConfirmed={onRevoked} />
+      )}
       {row.suggestRemoval && !confirming && (
         <p className="note" data-testid="device-silent-suggest" style={{ margin: 0 }}>
           {t("views.family.device.silentSuggest", { ago: seen })}{" "}

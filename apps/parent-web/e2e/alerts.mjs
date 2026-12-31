@@ -303,13 +303,18 @@ const alert = (id, type, over = {}) => ({
   push_state: "sent", push_skip_reason: null, push_targets: 2, push_sent: 2, first_notified_at: iso(5 * 60_000), ...over,
 });
 
+const attendreLecture = (page) => page.waitForResponse(
+  r => r.request().method() === "POST" && new URL(r.url()).pathname === "/rest/v1/rpc/alerts_mark_read",
+  { timeout: 8000 },
+);
+
 try {
   // ===========================================================================
   // 1 — Service worker RÉEL : push réel → notification réelle → clic
   // ===========================================================================
   console.log("1. Service worker réel");
   {
-    const state = serverState({ alerts: [alert("a-sos", "sos")] });
+    const state = serverState({ alerts: [alert("a-sos", "sos"), alert("a-wb", "wellbeing")] });
     const { context, page, errors } = await openConsole(state, { view: "overview", fakePush: false });
     const reg = await page.evaluate(async () => {
       const r = await navigator.serviceWorker.ready;
@@ -384,6 +389,7 @@ try {
 
     // Clic sur la notification SOS : la console ouverte va sur « Sécurité & SOS ».
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 5000 });
+    const lectureSos = attendreLecture(page);
     await worker.evaluate(async () => {
       const n = (await self.registration.getNotifications()).find((x) => x.tag === "cp-alert-a-sos");
       self.dispatchEvent(new NotificationEvent("notificationclick", { notification: n }));
@@ -391,21 +397,37 @@ try {
     await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Urgence SOS", null, { timeout: 5000 });
     assert.equal((await notifications()).some((n) => n.tag === "cp-alert-a-sos"), false);
     ok("clic sur la notification → la console affiche « Sécurité & SOS » et la notification se ferme");
+    await page.waitForFunction(() => document.querySelector(".bell-btn .menu-count")?.textContent === "1");
+    assert.ok((await lectureSos).ok());
+    assert.deepEqual([...state.reads], ["a-sos"]);
+    assert.ok((await notifications()).some(n => n.tag === "cp-alert-a-wb"));
+    await page.locator(".bell-btn").click();
+    await page.locator(".alert-item.unread").getByRole("button", { name: "Marquer comme lue" }).click();
+    await page.waitForFunction(async () => !(await (await navigator.serviceWorker.ready).getNotifications())
+      .some(n => n.tag === "cp-alert-a-wb"), null, { timeout: 5000 });
+    assert.ok((await notifications()).some(n => n.tag === "cp-test"));
+    ok("lecture en console → seule la notification du même identifiant disparaît");
     assert.deepEqual(errors, []);
     await context.close();
   }
 
   // Console fermée puis ouverte PAR la notification : cible lue dans l'adresse.
   {
-    const state = serverState();
+    const state = serverState({ alerts: [alert("a1", "request")] });
     const context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1280, height: 900 } });
     await mockNetwork(context, state);
     await context.addInitScript(([k, s]) => { localStorage.setItem(k, s); localStorage.setItem("cp.view", "overview"); }, [STORAGE_KEY, JSON.stringify(session())]);
     const page = await context.newPage();
+    // Au démarrage, la cloche est aussi vide avant le chargement. Vérifier
+    // séparément la réponse du serveur et l'affichage du compteur.
+    const lecture = attendreLecture(page);
     await page.goto(`${base}?alert=request&alert_id=a1&family=${FAM}&child=${CHILD}`);
     await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Demandes", null, { timeout: 5000 });
     assert.equal(new URL(page.url()).search, "");
-    ok("console ouverte par une notification → bonne page, adresse nettoyée");
+    assert.ok((await lecture).ok());
+    await page.waitForFunction(() => document.querySelector(".bell-btn") && !document.querySelector(".bell-btn .menu-count"));
+    assert.deepEqual([...state.reads], ["a1"]);
+    ok("console ouverte par une notification → bonne page, adresse nettoyée, alerte lue");
     await context.close();
   }
 

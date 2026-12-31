@@ -127,7 +127,7 @@ async function preparerEcran() {
 function enregistrerJournalSysteme() {
   try {
     const sortie = openSync(join(dossier, "journaux", "logcat.txt"), "a");
-    const processus = spawn("adb", ["logcat", "-v", "time", "*:I"], { stdio: ["ignore", sortie, sortie] });
+    const processus = spawn("adb", ["logcat", "-v", "time", "*:I"], { windowsHide: true, stdio: ["ignore", sortie, sortie] });
     processus.on("error", () => {});
     return () => processus.kill();
   } catch { return () => {}; }

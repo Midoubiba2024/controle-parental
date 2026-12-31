@@ -175,6 +175,13 @@ jobs:
           } >> "$GITHUB_ENV"
           command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q postgresql-client; }
           psql "${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}" -c "select count(*) as migrations_appliquees from supabase_migrations.schema_migrations"
+          # Sur cette base jetable, S28 attend le vrai passage de la tâche du filtre.
+          # Rejouer la migration si l'image locale n'activait pas pg_cron au démarrage.
+          db_locale="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          if ! psql "$db_locale" -Atc "select 1 from pg_extension where extname='pg_cron'" | grep -qx 1; then
+            psql "$db_locale" -v ON_ERROR_STOP=1 -c 'create extension if not exists pg_cron' -f supabase/migrations/0118_filter_state_events.sql
+          fi
+          psql "$db_locale" -Atc "select 1 from cron.job where jobname='alerts-filter' and active" | grep -qx 1
 
       # Le filtre web de l'appli interroge un résolveur public (Quad9, 9.9.9.9). S'il n'est
       # pas joignable depuis cette machine, la variante d'essai utilise le résolveur de

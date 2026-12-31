@@ -72,6 +72,7 @@ android {
         versionCode = appVersionCode
         versionName = if (appBuildTime.isNotEmpty()) "$appVersionName (build $appVersionCode, ${appBuildTime.take(10)})"
             else "$appVersionName (build $appVersionCode)"
+        buildConfigField("long", "SETUP_WINDOW_MS", "1800000L")
         buildConfigField("String", "BUILD_TIME", "\"$appBuildTime\"")
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
@@ -163,13 +164,25 @@ android {
             initWith(getByName("debug"))
             matchingFallbacks += "debug"
             // LOT 18 : « testOnly » de la variante d'essai (vrai par défaut, voir src/e2e/AndroidManifest.xml).
-            manifestPlaceholders["e2eTestOnly"] =
-                ((project.findProperty("e2eTestOnly") as String?)?.toBoolean() ?: true).toString()
+            val testOnly = (project.findProperty("e2eTestOnly") as String?)?.toBoolean() ?: true
+            manifestPlaceholders["e2eTestOnly"] = testOnly.toString()
+            // S18 passe par le véritable assistant sur N+1, signé avec la clé jetable du banc.
+            // Le délai seul est accéléré pour éprouver aussi la fermeture automatique.
+            isDebuggable = testOnly
+            buildConfigField("long", "SETUP_WINDOW_MS", "180000L")
             // LOT 18 — POINT D'ESSAI : délai avant installation réduit à 0–10 s pour que S22
             // tienne en 2 min. Les APK livrés gardent 3–30 min (tirage couvert par UpdatePolicyTest).
             buildConfigField("long", "UPDATE_START_MIN_MS", "0L")
             buildConfigField("long", "UPDATE_START_JITTER_MS", "10000L")
         }
+        // Garde-fou : les réglages d'essai n'existent que dans « e2e ». SETUP_WINDOW_MS est en
+        // plus ignoré hors e2e par le code (SetupWindow.durationFor, couvert par SetupWindowTest).
+        listOf("debug", "release").forEach { name ->
+            check("e2eTestOnly" !in getByName(name).manifestPlaceholders) {
+                "e2eTestOnly est réservé à la variante e2e (trouvé dans $name)."
+            }
+        }
+        check(!getByName("release").isDebuggable) { "L'APK livré ne doit jamais être débogable." }
     }
 
     // --- LOT 3 — Variantes de localisation en arrière-plan --------------------

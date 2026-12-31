@@ -23,7 +23,22 @@ export { normalizeDomain, normalizeDomainInput } from "./filterJournal";
    ============================================================================= */
 
 /** État du filtrage d'un appareil NON retiré, avec son nom (null → « Appareil »). */
-export interface FilterDeviceStatus { status: FilterStatusWithDevice; name: string | null }
+export interface FilterDeviceStatus { status: FilterStatusWithDevice; name: string | null; supervisionLost: boolean }
+
+async function readFilterDevices(childId: string): Promise<FilterDeviceStatus[] | null> {
+  const { data, error } = await supabase.from("filter_status").select("*, devices!inner(id, label, model, revoked_at)")
+    .eq("child_id", childId).is("devices.revoked_at", null);
+  if (error) return null;
+  const devices = activeFilterDevices((data ?? []) as FilterStatusWithDevice[]);
+  return Promise.all(devices.map(async (d) => {
+    // Ce signal minimal reste autorisé sans supervision visible. Seul un
+    // nouveau rapport du filtre peut ensuite confirmer son état.
+    const loss = await supabase.from("device_status").select("created_at")
+      .eq("device_id", d.status.device_id).eq("perm_notifications", false)
+      .gte("created_at", d.status.updated_at).limit(1);
+    return { ...d, supervisionLost: !!loss.data?.length || !!loss.error };
+  }));
+}
 
 /** Recherche et filtre du journal, appliqués CÔTÉ SERVEUR. */
 export interface JournalSearch { query: string; filter: JournalFilter }
@@ -111,9 +126,7 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
     return reads.run(() => Promise.all([
       supabase.from("filter_policy").select("*").eq("child_id", childId).maybeSingle(),
       readRules(childId),
-      // Jointure devices : seuls les appareils NON retirés, avec leur nom.
-      supabase.from("filter_status").select("*, devices!inner(id, label, model, revoked_at)")
-        .eq("child_id", childId).is("devices.revoked_at", null),
+      readFilterDevices(childId),
       supabase.from("requests").select("*").eq("child_id", childId)
         .eq("kind", "browse").eq("status", "pending").order("created_at", { ascending: false }),
     ]), ([pol, fr, st, br], n) => {
@@ -121,7 +134,7 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
       setRulesRead(!fr.error);
       if (!pol.error) { setPolicy((pol.data as FilterPolicy) ?? null); chosen.read(n); }
       if (!fr.error) setRules(fr.data as FilterRule[]);
-      if (!st.error) setStatus(activeFilterDevices((st.data ?? []) as FilterStatusWithDevice[]));
+      if (st) setStatus(st);
       if (!br.error) setBrowseRequests(br.data as AccessRequest[]);
       loadedFor.current = childId;
       setLoading(false);
@@ -194,6 +207,24 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   }, [familyId, childId]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
+  useEffect(() => {
+    if (!childId) return;
+    let current = true;
+    let busy = false;
+    async function refresh(id: string) {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const before = reads.started;
+        const next = await readFilterDevices(id);
+        if (current && before === reads.started && next) setStatus(next);
+      } finally {
+        busy = false;
+      }
+    }
+    const timer = window.setInterval(() => void refresh(childId), 30_000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [childId, reads]);
   useEffect(() => { void loadJournal("start"); }, [loadJournal, query, filter]);
 
   const loadMoreEvents = useCallback(() => { void loadJournal("next"); }, [loadJournal]);

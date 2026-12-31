@@ -1234,6 +1234,49 @@ const fr = {
         journal: "Journal des sites",
       },
 
+      history: {
+        title: "Historique du filtre Internet · 30 derniers jours",
+        empty: "Aucune interruption signalée depuis 30 jours.",
+        instant: "moins d’une seconde",
+        end: "Durée de {duration} · Fin {at}",
+        elapsed: "Début signalé {ago}",
+        paused: "Filtre en pause",
+        done: "Vous n’avez rien à faire.",
+        interrupted: "Filtre Internet interrompu",
+        restored: "Protection rétablie",
+        alert: "Pour {name}, le filtre a été interrompu pendant au moins {duration}. {reason} {advice}",
+        closed: "Pour {name}, l’interruption a duré {duration}. {reason} {result}. {advice}",
+        return: {
+          automatic: "Protection rétablie automatiquement",
+          manual: "Protection rétablie sur le téléphone",
+          unknown: "Protection rétablie",
+          paused: "Filtre mis en pause",
+          pending: "Retour non confirmé",
+        },
+        reason: {
+          unspecified: "La raison de la coupure n’est pas précisée.",
+          revoked: "Android a retiré l’accès au VPN. On ne sait pas qui l’a demandé.",
+          other_vpn: "Un autre VPN semble actif sur ce téléphone.",
+          private_dns: "Le DNS privé est réglé sur un fournisseur précis.",
+          upstream_unreachable: "Internet fonctionne, mais le service qui trouve l’adresse des sites ne répond plus.",
+          unstable_loop: "Le filtre n’arrive plus à lire les demandes de sites de façon stable.",
+          parent_pause: "Un parent a mis le filtre en pause.",
+          restart: "Le téléphone vient de redémarrer.",
+          update: "L’application vient d’être mise à jour.",
+        },
+        advice: {
+          unspecified: "Vérifiez le filtre avec l’enfant dans l’application.",
+          revoked: "Avec l’enfant, touchez « Réactiver » et confirmez la connexion VPN.",
+          other_vpn: "Vérifiez ensemble quel VPN garder avant de réactiver le filtre.",
+          private_dns: "Dans les réglages réseau du téléphone, remettez « DNS privé » sur « Automatique ».",
+          upstream_unreachable: "Le filtre réessaie tout seul. Si cela dure, essayez un autre réseau.",
+          unstable_loop: "Le filtre réessaie tout seul. Si cela dure, rouvrez l’application.",
+          parent_pause: "Pour le remettre en marche, activez le filtrage dans « Internet & sites ».",
+          restart: "Si le filtre ne repart pas, rouvrez l’application sur le téléphone.",
+          update: "Si le filtre ne repart pas, rouvrez l’application sur le téléphone.",
+        },
+      },
+
       // Carte « Filtrage du web » : interrupteur général, état VPN, préréglages
       status: {
         title: "Filtrage du web",
@@ -1247,9 +1290,11 @@ const fr = {
         badgeDisabled: "coupé",
         badgeSuspended: "suspendu (DNS privé)",
         badgeSuspendedUpstream: "suspendu (service DNS injoignable)",
-        badgeOtherVpn: "autre VPN",
+        badgeLoop: "filtre instable",
+        badgeOtherVpn: "autre VPN possible",
         badgeBypassed: "contourné",
-        badgeUncertain: "état incertain",
+        badgeUncertain: "état non confirmé",
+        supervisionLost: "Le téléphone ne confirme plus le filtrage. Vérifiez que les notifications de supervision sont autorisées.",
         badgeActive: "actif",
         // {ago} = temps relatif (« il y a 5 min »), {when} = date/heure dans une phrase
         cutAgo: "coupé {ago}",
@@ -1265,16 +1310,16 @@ const fr = {
         suspendedPrivateDns: "Filtrage suspendu par le téléphone : le réglage Android « DNS privé » y est réglé sur un fournisseur précis, ce qui rendrait Internet inutilisable avec le filtrage. Tant qu’il reste réglé ainsi, aucun site n’est filtré. L’enfant en est prévenu et doit remettre « Automatique » : Réglages > Réseau et Internet > DNS privé.",
         // LOT 23 : filtrage suspendu par le téléphone lui-même, faute de service DNS qui réponde.
         suspendedUpstream: "Filtrage suspendu par le téléphone : le service qui trouve l’adresse des sites ne répondait plus au filtrage alors qu’Internet marchait. Pour ne pas couper Internet, le filtrage s’est mis en suspens : aucun site n’est filtré en ce moment. L’enfant en est prévenu. Le téléphone réessaie de lui-même toutes les 30 secondes (puis toutes les 2 minutes) et le filtrage repart seul dès que ce service répond ; rien à faire de votre côté. Si cela dure, le réseau utilisé (box, réseau de l’école) bloque peut-être les services DNS publics.",
-        otherVpn: "Un autre VPN est actif sur le téléphone. Android n’en fait tourner qu’un à la fois : le filtrage ne peut pas fonctionner et aucun site n’est filtré. L’enfant en est prévenu. Pour le rétablir, il faut couper l’autre VPN, puis toucher « Réactiver » sur le téléphone.",
+        otherVpn: "Un autre VPN semble actif sur ce téléphone. Android n’en fait tourner qu’un à la fois : le filtrage ne peut pas fonctionner et aucun site n’est filtré. L’enfant en est prévenu. Pour le rétablir, il faut couper l’autre VPN, puis toucher « Réactiver » sur le téléphone.",
         askReactivation: "Demander la réactivation",
         reactivationSent: "Demande envoyée {ago} — pas encore affichée sur le téléphone. Elle le sera quand il sera allumé et connecté, si les alertes du filtrage peuvent s’y afficher (notifications de l’appli et canal « Filtrage désactivé » non coupés).",
         reactivationShown: "Demande envoyée {ago} — notification « Réactiver » affichée sur le téléphone.",
         reactivationBlocked: "Demande envoyée {ago}, mais les alertes du filtrage ne peuvent pas s’afficher sur le téléphone (notifications de l’appli, ou seulement le canal « Filtrage désactivé », coupées) : la demande ne peut pas y apparaître. Parlez-en avec l’enfant.",
         notificationsBlocked: "Les alertes du filtrage ne peuvent pas s’afficher sur le téléphone (notifications de l’appli, ou seulement le canal « Filtrage désactivé », coupées) : une demande de réactivation ne pourrait pas s’y afficher. Parlez-en avec l’enfant.",
         reactivationHonest: "Android ne permet pas de rallumer un filtrage à distance : l’enfant doit toucher lui-même « Réactiver » sur son téléphone, et parfois donner à nouveau son accord. Après un redémarrage du téléphone, le filtrage repart seul si cet accord existe toujours. Pour éviter les coupures, activez « VPN permanent » sur le téléphone : Réglages > Réseau et Internet > VPN, roue dentée à côté de « Supervision familiale », puis « VPN permanent » (le chemin peut varier selon la marque). Ne cochez pas « Bloquer les connexions sans VPN » : le reste d’Internet serait coupé.",
-        silentSince: "aucune nouvelle depuis {ago}",
+        silentSince: "Dernier signal {ago}. Vérifiez que le téléphone est allumé et connecté.",
         lastSeen: "dernier signal {when}",
-        antiBypass: "<b>En toute transparence</b> : ce qui s’affiche ici est ce que le téléphone a lui-même signalé. Une coupure, une suspension ou un contournement qu’il détecte sont montrés ici et à l’enfant, jamais en cachette. Un téléphone éteint, en veille ou hors connexion ne peut rien signaler : après 45 minutes sans nouvelles, l’état est dit incertain. Certains contournements ne sont pas détectables (une appli qui interroge elle-même un serveur de noms, par exemple).",
+        antiBypass: "<b>En toute transparence</b> : ce qui s’affiche ici est ce que le téléphone a lui-même signalé. Une coupure, une suspension ou un contournement qu’il détecte sont montrés ici et à l’enfant, jamais en cachette. Un téléphone éteint, en veille ou hors connexion ne peut rien signaler : après 45 minutes sans nouvelles, l’état est non confirmé. Certains contournements ne sont pas détectables (une appli qui interroge elle-même un serveur de noms, par exemple).",
         presetsTitle: "Niveau de filtrage",
         // Repère sur le niveau de la tranche d’âge de l’enfant (dans le bouton).
         presetAdvised: "Conseillé",
@@ -2731,6 +2776,7 @@ const fr = {
           filter_rules: "Sites autorisés ou bloqués",
           domain_events: "Sites bloqués ou notés",
           filter_status: "État du filtrage",
+          filter_state_events: "Interruptions et reprises du filtre Internet",
           safety_signals: "Alertes de sécurité ado",
           safety_settings: "Réglages de sécurité ado",
           safety_status: "État de l’analyse de bien-être",
@@ -3038,7 +3084,7 @@ const fr = {
       deviceRevokeConfirm: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
       // Appareil en mode Renforcé (app propriétaire de l'appareil) : le retrait le fait
       // sortir DÉFINITIVEMENT de ce mode.
-      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
+      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra réactiver ce mode par câble. Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
       // LOT 24 — appareils distinguables (incident du 10/12/2026 : deux téléphones du même modèle, le
       // mauvais retiré). {date} = date et heure d'appairage ; {ago} = « il y a 3 min ».
@@ -3054,7 +3100,7 @@ const fr = {
         silentSuggest: "Ce téléphone ne donne plus de nouvelles ({ago}). Le retirer ?",
         silentSuggestButton: "Retirer ce téléphone",
         revokeConfirm: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
-        revokeConfirmReinforced: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait ; un nouvel appairage ne le rétablit pas (il faudra refaire toute l’installation, réinitialisation comprise). Il doit être allumé et connecté dans les 30 jours pour recevoir ce retrait.",
+        revokeConfirmReinforced: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait ; un nouvel appairage ne le rétablit pas (il faudra refaire l’activation par câble). Il doit être allumé et connecté dans les 30 jours pour recevoir ce retrait.",
         revokeWarnInService: "Attention : ce téléphone semble être celui en service. L’autre ({other}, appairé le {date}) ne donne plus de nouvelles ({ago}).",
         revokeOtherInstead: "Retirer plutôt l’autre",
       },
@@ -3119,11 +3165,26 @@ const fr = {
       },
       deviceRevokeCancel: "Annuler",
       // Mode d'appareil (valeurs de l'enum DeviceMode).
+      usb: {
+        start: "Passer en mode Renforcé",
+        close: "Fermer le guide",
+        progress: "Étape {step} sur 4",
+        previous: "Étape précédente",
+        next: "Étape suivante",
+        effects: "Android suspend les applis bloquées et protège Supervision familiale contre la désinstallation, l’arrêt forcé et l’effacement des données sur Android 11 et plus. Le VPN reste actif si le filtre est voulu. Le 112, les appels, les SMS, Internet, le mode sans échec et la remise à zéro restent accessibles. L’enfant est prévenu.",
+        prepare: "Avec votre enfant, ouvrez Supervision familiale à jour et activez le verrouillage de l’écran à distance. Gardez un seul utilisateur Android, sans profil secondaire. Vérifiez la synchronisation et vos moyens de reconnexion avant de retirer temporairement les comptes à la demande de l’assistant. Aucune réinitialisation nécessaire.",
+        cable: "Sur le téléphone, dans À propos, touchez sept fois Numéro de build. Dans les options pour les développeurs, activez le débogage USB. Branchez ce seul téléphone au PC Windows avec un câble de données et autorisez ce PC. Sur Samsung, le Bloqueur automatique peut refuser la connexion.",
+        run: "Sur le PC, extrayez le ZIP et double-cliquez sur Activer-ModeRenforce.cmd. Si Windows affiche « Windows a protégé votre ordinateur », choisissez Informations complémentaires, puis Exécuter quand même. Suivez les vérifications, puis tapez ACTIVER. Dès la confirmation, remettez les comptes et coupez le débogage USB dans les 30 minutes avant le verrouillage éventuel des réglages. Rétablissez le Bloqueur automatique sur Samsung.",
+        download: "Télécharger l’assistant Windows (ZIP)",
+        wait: "En attente de la confirmation du téléphone. Le guide se fermera automatiquement.",
+        active: "Mode Renforcé actif. Après l’activation, vous avez 30 minutes pour remettre les comptes et couper le débogage USB. Pour quitter ce mode, retirez ce téléphone de la famille et gardez-le connecté à Internet jusqu’à confirmation dans l’application enfant, dans les 30 jours.",
+      },
       deviceMode: {
         standard: "Standard",
         reinforced: "Renforcé",
+        unknown: "Mode non confirmé",
         // Renforcé choisi à l'appairage, mais l'app n'est pas propriétaire de l'appareil.
-        reinforced_inactive: "Renforcé demandé — non actif sur le téléphone",
+        reinforced_inactive: "Renforcé demandé, non actif. Il fonctionne comme en Standard.",
       },
 
       // Journal d'audit : <muted>…</muted> = précision atténuée.
@@ -3310,17 +3371,11 @@ const fr = {
       },
 
       pairing: {
-        modeStandard: "Standard",
-        modeReinforced: "Renforcé (appareil dédié)",
         generate: "Générer un code d’appairage",
         title: "Appairage de l’appareil",
-        hint: "Un code à usage unique de 10 caractères (chiffres et lettres) relie l’appli enfant à cette famille.",
+        hint: "L’appairage se fait toujours en mode Standard. Un code à usage unique de 10 caractères (chiffres et lettres) relie l’appli enfant à cette famille.",
         // Mode du téléphone déjà relié, tel qu'il est vraiment (en haut de la fiche de l'enfant).
         currentMode: "Mode du téléphone : <b>{mode}</b>",
-        // Choix qui ne vaut que pour le code à générer.
-        modeLabel: "Mode du téléphone à relier",
-        modeOnlyNew: "Ce choix ne change pas le téléphone déjà relié : le mode se décide au moment de l’appairage.",
-        modeReinforcedNote: "Le mode Renforcé demande de remettre le téléphone à zéro (toutes ses données sont effacées), puis de le préparer avec un ordinateur. Sans cette préparation, il fonctionnera comme en Standard.",
         kicker: "Code d’appairage",
         // {time} = heure d'expiration (« 10:42 »).
         expiresAt: "Expire à {time} · usage unique",

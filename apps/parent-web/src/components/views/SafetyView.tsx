@@ -1,3 +1,4 @@
+import { useAlertSubjects } from "../../lib/alertSubjects";
 import { supabase } from "../../lib/supabase";
 import {
   HELP_RESOURCES, SAFETY_CATEGORIES, SEVERITY_LABEL, SEVERITY_ORDER,
@@ -225,6 +226,7 @@ function SignalsCard({ s, erased, onErased, familyId, child }: {
   s: SafetyHook; erased: boolean; onErased: () => void; familyId: string; child: Child;
 }) {
   const { t } = useI18n();
+  const { open } = useAlertSubjects();
   const marking = useActions();
   const sel = useEraseSelection(s.signals.map((x) => x.id));
   return (
@@ -265,7 +267,10 @@ function SignalsCard({ s, erased, onErased, familyId, child }: {
                   {sig.acknowledged_at
                     ? <span className="muted small">{t("views.wellbeing.signals.seen")}</span>
                     : <button className="link" aria-busy={marking.busy(sig.id)}
-                        onClick={() => marking.run(sig.id, () => acknowledge(sig.id), s.reload)}>{t("views.wellbeing.signals.markSeen")}</button>}
+                        onClick={() => {
+                          open({ kind: "detail", table: "safety_signals", child: child.id, id: sig.id });
+                          marking.run(sig.id, () => acknowledge(sig.id), s.reload);
+                        }}>{t("views.wellbeing.signals.markSeen")}</button>}
                   <ActionError text={marking.errorOf(sig.id)} />
                 </td>
               </tr>

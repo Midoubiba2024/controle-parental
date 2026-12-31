@@ -1,6 +1,6 @@
 import { APPLI } from "../lib/telephone.mjs";
-import { jusqua, dormir, normaliser, contient, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, activerFiltrage, carteAutorisation } from "./commun.mjs";
+import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
+import { exiger, activerFiltrage, carteAutorisation, deconnecterVpn } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 const SITE_INTERDIT = "example.org";      // mis en liste noire par le parent pour l'essai
@@ -12,7 +12,6 @@ const SITE_AUTORISE = "wikipedia.org";    // seul site de la liste blanche
 // changement de règle, on interroge un nom jamais demandé auparavant sur ce réseau.
 const SITE_NON_LISTE = "example.net";
 const TOUJOURS_JOIGNABLES = ["google.com", "www.google.com", "bing.com", "youtube.com", "www.youtube.com"];
-const REGLAGES = "com.android.settings";
 
 export default {
   id: "S08",
@@ -157,28 +156,7 @@ export default {
       await verifier("S08.7", async () => {
         etape("l'enfant coupe le filtre dans Réglages → VPN");
         coupure = await base.maintenant();
-        await tel.shell("am start -a android.settings.VPN_SETTINGS");
-        await tel.attendreTexte(T("app_name"), { paquet: REGLAGES, delai: 15_000 });
-        // La liste des VPN se rafraîchit chaque seconde : l'écran est relu à chaque tour (jamais de
-        // coordonnées périmées). Toucher l'appli connectée ouvre « Déconnecter ce VPN ? » (bouton
-        // principal : « Déconnecter ») ; à défaut, roue dentée → « Supprimer le VPN » → confirmer.
-        const COUPER = ["disconnect", "déconnecter", "forget vpn", "supprimer le vpn", "forget", "supprimer"];
-        await dormir(1_500);
-        for (let tour = 0; tour < 6 && (await tel.tunnelVpn()); tour++) {
-          const ecran = await tel.lireEcran();
-          journal(`      réglages VPN (tour ${tour}) : ${tel.resumeEcran()}`);
-          const bouton = ecran.find((e) => e.paquet === REGLAGES && e.identifiant.endsWith("android:id/button1")) ??
-            ecran.find((e) => e.paquet === REGLAGES && e.cliquable && COUPER.includes(normaliser(e.texte).toLowerCase()));
-          const ligne = ecran.find((e) => e.paquet === REGLAGES && contient(e.texte, T("app_name")));
-          const roue = ecran.find((e) => e.paquet === REGLAGES &&
-            (e.identifiant.endsWith("settings_button") || /^(settings|paramètres|réglages)$/i.test(e.description)));
-          const cible = bouton ?? (tour < 3 ? ligne : roue) ?? ligne;
-          if (!cible) break;
-          await tel.toucherPoint(cible.x, cible.y);
-          await dormir(1_500);
-        }
-        await jusqua(async () => !(await tel.tunnelVpn()), { delai: 20_000, quoi: "la coupure du filtre depuis les réglages VPN d'Android" });
-        await tel.accueil();
+        await deconnecterVpn(tel, journal);
         const n = await jusqua(async () => (await tel.notifications(APPLI)).find((x) => x.numero === 2003), { delai: 15_000, quoi: "la notification « Filtrage du web désactivé »" });
         await tel.ouvrirVolet();
         await tel.capture("filtre-coupe", "Filtre coupé : l'enfant est informé que ses parents sont prévenus");

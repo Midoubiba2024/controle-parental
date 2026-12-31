@@ -520,6 +520,11 @@ select t.act(:'AL', true); set role authenticated;
 insert into public.filter_status (family_id, child_id, device_id, vpn_active) values (:'fd', :'lea', :'dl', true);
 update public.filter_status set vpn_active = false where device_id = :'dl';
 reset role;
+select t.ok(not exists(select from public.parent_alerts where family_id = :'fd' and detail->'protections' = '["filter_vpn"]'),
+            'D4 une coupure ne sonne pas tout de suite');
+update public.filter_state_events set received_at = clock_timestamp() - interval '91 seconds'
+  where device_id = :'dl' and duration_seconds is null;
+select app.alerts_scan_filter();
 select t.ok((select count(*) = 1 from public.parent_alerts where family_id = :'fd' and type = 'protection_off' and detail -> 'protections' = '["filter_vpn"]'::jsonb),
             'D4 filtre Internet coupé (VPN actif → inactif) → alerte');
 
@@ -1535,13 +1540,18 @@ select id as fvpn, repeat_count as fvpn_n from public.parent_alerts
 select t.act(:'AL', true); set role authenticated;
 update public.filter_status set bypass_reason = 'private_dns' where device_id = :'dl';
 reset role;
-select t.ok((select repeat_count = :fvpn_n + 1 from public.parent_alerts where id = :'fvpn'),
+update public.filter_state_events set received_at = clock_timestamp() - interval '91 seconds'
+  where device_id = :'dl' and duration_seconds is null;
+select app.alerts_scan_filter();
+select t.ok((select count(*) = 2 and bool_and(repeat_count = 1) from public.parent_alerts
+             where device_id = :'dl' and detail->'protections' = '["filter_vpn"]'),
             'F13 filtre actif → contourné (DNS privé) : alerte « protection coupée » (Filtre Internet)');
 select t.act(:'AL', true); set role authenticated;
 update public.filter_status set vpn_active = true, bypass_reason = 'private_dns' where device_id = :'dl';   -- battement
 update public.filter_status set bypass_reason = null where device_id = :'dl';                             -- de nouveau actif
 reset role;
-select t.ok((select repeat_count = :fvpn_n + 1 from public.parent_alerts where id = :'fvpn'),
+select t.ok((select count(*) = 2 and bool_and(repeat_count = :fvpn_n and (detail->>'restored')::boolean)
+            from public.parent_alerts where device_id = :'dl' and detail->'protections' = '["filter_vpn"]'),
             'F13 … un battement qui répète l''état contourné, puis le retour à « actif », ne créent rien');
 select t.act(:'PA', false); set role authenticated;
 update public.filter_policy set enabled = false where child_id = :'lea';
@@ -1553,8 +1563,9 @@ reset role;
 select t.act(:'PA', false); set role authenticated;
 update public.filter_policy set enabled = true where child_id = :'lea';
 reset role;
-select t.ok((select repeat_count = :fvpn_n + 1 from public.parent_alerts where id = :'fvpn')
-            and (select count(*) = 1 from public.parent_alerts
+select t.ok((select count(*) = 2 and bool_and(repeat_count = :fvpn_n and (detail->>'restored')::boolean)
+            from public.parent_alerts where device_id = :'dl' and detail->'protections' = '["filter_vpn"]')
+            and (select count(*) = 2 from public.parent_alerts
                   where family_id = :'fd' and type = 'protection_off' and device_id = :'dl' and detail -> 'protections' = '["filter_vpn"]'::jsonb),
             'F13 filtrage mis en pause par le parent : un contournement ne crée pas d''alerte');
 
@@ -1596,7 +1607,7 @@ select t.ok(not exists (select 1 from app.push_subscriptions where user_id = :'P
 -- Vérification limitée aux tables que CE fichier écrit ou fait écrire (écritures
 -- directes, RPC, déclencheurs du lot 14 et d'audit, cascades) — relevé tenu à jour
 -- avec le fichier, cf. convention de run.sh.
-\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.parent_alerts,public.parent_alert_reads,public.alert_preferences,app.push_subscriptions,app.push_outbox,public.geofences,public.geofence_events,public.location_settings,public.requests,public.safety_alerts,public.device_status,public.filter_policy,public.filter_status,public.safety_settings,public.safety_signals,public.app_inventory,public.privacy_pauses,public.messages}'
+\set TABLES_ECRITES '{auth.users,app.pairing_attempts,public.families,public.memberships,public.children,public.devices,public.pairing_codes,public.audit_log,public.sos_events,public.parent_alerts,public.parent_alert_reads,public.alert_preferences,app.push_subscriptions,app.push_outbox,public.geofences,public.geofence_events,public.location_settings,public.requests,public.safety_alerts,public.device_status,public.filter_policy,public.filter_status,public.filter_state_events,public.safety_settings,public.safety_signals,public.app_inventory,public.privacy_pauses,public.messages}'
 select set_config('request.jwt.claims', '', false) \g /dev/null
 delete from public.families where id in (:'fd', :'fm');
 delete from auth.users where id in (:'PA', :'PA2', :'PB', :'AL', :'ATM', :'AZ', :'PX', :'PY');

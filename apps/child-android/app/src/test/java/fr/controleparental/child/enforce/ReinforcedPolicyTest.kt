@@ -23,8 +23,8 @@ class ReinforcedPolicyTest {
         val api26 = ReinforcedPolicy.systemLockRestrictions(Build.VERSION_CODES.O)
         assertTrue(UserManager.DISALLOW_CONFIG_DATE_TIME in api26)
         assertTrue(UserManager.DISALLOW_MODIFY_ACCOUNTS in api26)
-        assertTrue(UserManager.DISALLOW_SAFE_BOOT in api26)
-        assertTrue(UserManager.DISALLOW_FACTORY_RESET in api26)
+        assertFalse(UserManager.DISALLOW_SAFE_BOOT in api26)
+        assertFalse(UserManager.DISALLOW_FACTORY_RESET in api26)
         assertTrue(UserManager.DISALLOW_ADD_USER in api26)
         assertTrue(UserManager.DISALLOW_CONFIG_VPN in api26)
         assertFalse(UserManager.DISALLOW_DEBUGGING_FEATURES in api26)
@@ -40,8 +40,21 @@ class ReinforcedPolicyTest {
     }
 
     @Test
+    fun `seule la variante d'essai garde adb, l'APK livré verrouille les options développeur`() {
+        for (sdk in listOf(28, 34, 35, 36)) {
+            val livre = ReinforcedPolicy.systemLockRestrictions(sdk, "release")
+            assertTrue(UserManager.DISALLOW_DEBUGGING_FEATURES in livre)
+            assertTrue(livre == ReinforcedPolicy.systemLockRestrictions(sdk, "debug"))
+            // Un seul écart, et rien d'autre : tout le reste est éprouvé tel quel par S18.
+            assertTrue(livre - UserManager.DISALLOW_DEBUGGING_FEATURES == ReinforcedPolicy.systemLockRestrictions(sdk, "e2e"))
+        }
+    }
+
+    @Test
     fun `aucune restriction n'entrave jamais le 112 ni le réseau`() {
-        for (sdk in listOf(26, 28, 29, 34, 35)) {
+        assertTrue(UserManager.DISALLOW_SAFE_BOOT in ReinforcedPolicy.FORBIDDEN_RESTRICTIONS)
+        assertTrue(UserManager.DISALLOW_FACTORY_RESET in ReinforcedPolicy.FORBIDDEN_RESTRICTIONS)
+        for (sdk in listOf(26, 28, 29, 34, 35, 36)) {
             val applied = ReinforcedPolicy.systemLockRestrictions(sdk).toSet()
             val overlap = applied.intersect(ReinforcedPolicy.FORBIDDEN_RESTRICTIONS)
             assertTrue("API $sdk : restriction interdite $overlap", overlap.isEmpty())
@@ -63,8 +76,15 @@ class ReinforcedPolicyTest {
         val restrictionsBody = src.substringAfter("private fun releaseDeviceOwnerRestrictions(")
         val callRestrictions = releaseBody.indexOf("releaseDeviceOwnerRestrictions(context)")
         val callRelinquish = releaseBody.indexOf("relinquishDeviceControl()")
-        assertTrue("releaseDeviceOwnerRestrictions doit lever la protection anti-désinstallation", "setUninstallProtection(false)" in restrictionsBody)
+        assertTrue("releaseDeviceOwnerRestrictions doit lever les protections de base", "releaseBaseProtections()" in restrictionsBody)
         assertTrue("release() doit appeler releaseDeviceOwnerRestrictions avant relinquishDeviceControl()", callRestrictions in 0 until callRelinquish)
+        assertTrue("le démontage ne doit se clore que sur l'état réel", "if (teardownCompleted) store.finishTeardown()" in releaseBody)
+    }
+
+    @Test
+    fun `la protection contre l'arrêt forcé ne concerne que notre paquet`() {
+        assertEquals(listOf("fr.coconfamilial.enfant"), ReinforcedPolicy.userControlPackages("fr.coconfamilial.enfant", true))
+        assertTrue(ReinforcedPolicy.userControlPackages("fr.coconfamilial.enfant", false).isEmpty())
     }
 
     @Test

@@ -3311,3 +3311,11 @@ table.tbl.journal-tbl td.t-actions { text-align: end; }
   .composer-mode-label, .chat-tool-label { display: none; }
   .composer-mode-btn { padding: 0 10px; }
 }
+
+/* Interruptions du filtre. La chronologie se lit dans l'ordre du texte. */
+.filter-history { margin-block: 1rem; overflow-wrap: anywhere; }
+.filter-history summary { cursor: pointer; font-weight: 700; padding-block: .75rem; }
+.filter-history ol { margin: 0; padding-inline-start: 1.4rem; }
+.filter-history li { padding-block: .75rem; border-block-start: 1px solid var(--c-divider); }
+.filter-history time { color: var(--c-muted); font-size: .9rem; }
+.filter-history strong { display: block; margin-block: .2rem; }

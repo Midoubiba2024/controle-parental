@@ -191,7 +191,7 @@ export class Telephone {
     try {
       const { stdout } = await new Promise((resoudre, rejeter) => {
         import("node:child_process").then(({ execFile }) =>
-          execFile("adb", ["exec-out", "screencap", "-p"], { encoding: "buffer", maxBuffer: 32 * 1024 * 1024, timeout: 30_000 },
+          execFile("adb", ["exec-out", "screencap", "-p"], { windowsHide: true, encoding: "buffer", maxBuffer: 32 * 1024 * 1024, timeout: 30_000 },
             (e, so) => (e ? rejeter(e) : resoudre({ stdout: so }))));
       });
       writeFileSync(join(this.dossier, "captures", fichier), stdout);

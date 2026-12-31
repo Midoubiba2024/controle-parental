@@ -76,6 +76,25 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
     ) {
         ScreenHeader(stringResource(R.string.settings_screen_title), stringResource(R.string.settings_subtitle))
 
+        val status = settings.reinforcedStatus
+        if (status.isDeviceOwner) {
+            ChildCard(modifier = Modifier.testTag("carte-mode-renforce")) {
+                CardTitle(stringResource(R.string.reinforced_title), ChildIcons.Lock, iconBg = c.tealSoft, iconTint = c.tealInk)
+                Text(stringResource(R.string.reinforced_notice))
+                if (status.setup) Text(stringResource(R.string.reinforced_setup))
+                status.suspended?.let { Text(stringResource(R.string.reinforced_suspended, it)) }
+                val protections = buildList {
+                    add(R.string.reinforced_protection_uninstall to status.uninstallProtected)
+                    if (android.os.Build.VERSION.SDK_INT >= 30) add(R.string.reinforced_control to status.userControlProtected)
+                    add(R.string.reinforced_protection_settings to status.settingsLocked)
+                    add(R.string.reinforced_protection_vpn to status.alwaysOnVpn)
+                }
+                protections.forEach { (label, active) ->
+                    Text(stringResource(if (active) R.string.reinforced_yes else R.string.reinforced_no, stringResource(label)))
+                }
+                Text(stringResource(R.string.reinforced_exit), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (groups.allRequiredGranted) {
             AllGoodCard(groups.requiredCount, detail) { detail = !detail }
         } else {
@@ -115,39 +134,6 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         if (restricted == RestrictedSettings.Display.LINK) RestrictedSettingsLink(actions)
 
         settings.calls?.let { CallConsentCard(it, actions) }
-        val rStatus = settings.reinforcedStatus
-        if (reinforced || rStatus.isDeviceOwner) {
-            ChildCard(modifier = Modifier.testTag("carte-mode-renforce")) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        CardTitle(stringResource(R.string.reinforced_card_title), ChildIcons.Lock, iconBg = c.tealSoft, iconTint = c.tealInk)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Pill(
-                        stringResource(if (rStatus.isDeviceOwner) R.string.reinforced_status_active else R.string.reinforced_status_pending),
-                        if (rStatus.isDeviceOwner) PillStyle.SUCCESS else PillStyle.WARNING,
-                    )
-                }
-                if (rStatus.isDeviceOwner) {
-                    val items = buildList {
-                        add(R.string.reinforced_protection_suspensions)
-                        if (rStatus.uninstallProtected) add(R.string.reinforced_protection_uninstall)
-                        if (rStatus.settingsLocked) add(R.string.reinforced_protection_settings)
-                        if (rStatus.alwaysOnVpn) add(R.string.reinforced_protection_vpn)
-                    }
-                    items.forEach { res ->
-                        Text(stringResource(R.string.mydata_list_item, stringResource(res)), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Text(
-                        stringResource(R.string.reinforced_transparency_note, Config.EMERGENCY_NUMBER),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.inkSecondary,
-                    )
-                } else {
-                    Text(stringResource(R.string.reinforced_pending_hint), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
-                }
-            }
-        }
         ChildCard {
             CardTitle(stringResource(R.string.settings_phone_title), ChildIcons.Smartphone, iconBg = c.tealSoft, iconTint = c.tealInk)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

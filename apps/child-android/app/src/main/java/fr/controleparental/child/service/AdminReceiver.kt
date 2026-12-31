@@ -48,9 +48,21 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
         val app = context.applicationContext ?: context
-        // Réactivé : un retrait resté en attente n'est plus à signaler.
-        SupervisionSignal.reportProtectionsAsync(app) {
-            runCatching { PolicyCache(app).adminRemovalUnreported = false }
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                // dpm rappelle onEnabled : les protections et les règles en cache
+                // s'appliquent immédiatement, puis le parent reçoit l'état réel.
+                runCatching { ReinforcedActivation.applyNow(app) }
+                val store = runCatching { SupervisionStore(app) }.getOrNull()
+                val sent = store?.let {
+                    runCatching { withTimeoutOrNull(SIGNAL_TIMEOUT_MS) { SupervisionSignal.reportProtections(app, it) } }
+                        .getOrNull()
+                }
+                if (sent == true) runCatching { PolicyCache(app).adminRemovalUnreported = false }
+            } finally {
+                pending.finish()
+            }
         }
     }
 
@@ -85,34 +97,40 @@ class AdminReceiver : DeviceAdminReceiver() {
         }
     }
 
-    private fun notifyRemoved(app: Context) {
-        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID, app.getString(R.string.protection_channel), NotificationManager.IMPORTANCE_DEFAULT,
-                ),
-            )
-        }
-        val text = app.getString(R.string.device_admin_removed_text)
-        val open = PendingIntent.getActivity(
-            app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
-        val n = NotificationCompat.Builder(app, CHANNEL_ID)
-            .setContentTitle(app.getString(R.string.device_admin_removed_title))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .setGroup(NotificationGroups.alert(NOTIF_ID))
-            .build()
-        nm.notify(NOTIF_ID, n)
-    }
+    private fun notifyRemoved(app: Context) = notifyChange(app, false)
 
-    private companion object {
+    companion object {
+        fun notifyChange(app: Context, activated: Boolean) {
+            val id = if (activated) NotificationIds.REINFORCED else NotificationIds.DEVICE_ADMIN_REMOVED
+            val intent = Intent(app, MainActivity::class.java)
+            if (activated) intent.setAction(MainActivity.ACTION_PROTECTIONS)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID, app.getString(R.string.protection_channel), NotificationManager.IMPORTANCE_DEFAULT,
+                    ),
+                )
+            }
+            val text = app.getString(if (activated) R.string.reinforced_notice else R.string.device_admin_removed_text)
+            val open = PendingIntent.getActivity(
+                app, id, intent, PendingIntent.FLAG_IMMUTABLE,
+            )
+            val n = NotificationCompat.Builder(app, CHANNEL_ID)
+                .setContentTitle(app.getString(if (activated) R.string.reinforced_title else R.string.device_admin_removed_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setGroup(NotificationGroups.alert(id))
+                .build()
+            if (activated) nm.notify(NotificationIds.REINFORCED, n)
+            else nm.notify(NotificationIds.DEVICE_ADMIN_REMOVED, n)
+        }
+
         const val CHANNEL_ID = "protection_changes"
-        const val NOTIF_ID = NotificationIds.DEVICE_ADMIN_REMOVED
         const val SIGNAL_TIMEOUT_MS = 8_000L
     }
 }

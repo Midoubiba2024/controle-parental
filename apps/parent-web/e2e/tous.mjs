@@ -18,7 +18,7 @@
    est à la fin. Avec E2E_CAPTURES=<dossier>, chaque parcours écrit ses captures
    dans <dossier>/<sujet>/ (données fictives).
    ============================================================================= */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -61,11 +61,21 @@ const enParallele = demande > 0 ? demande : Math.max(1, Math.min(3, availablePar
 const base = process.env.E2E_CAPTURES ? resolve(process.env.E2E_CAPTURES) : null;
 const trait = "=".repeat(78);
 
-/** Parcours en cours : chacun a son propre groupe, que Ctrl-C n'atteint pas. */
+/** Ne viser que les parcours lancés ici, tant que leur processus existe. */
 const enCours = new Set();
+function arreter(enfant) {
+  if (!enCours.has(enfant) || !enfant.pid || enfant.exitCode !== null || enfant.signalCode !== null) return;
+  if (process.platform === "win32") {
+    // Synchrone pour que Ctrl-C ne ferme pas le lanceur avant la fin de taskkill.
+    spawnSync("taskkill.exe", ["/PID", String(enfant.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+  } else {
+    try { process.kill(-enfant.pid, "SIGKILL"); } catch { /* déjà terminé */ }
+  }
+}
+
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(s, () => {
-    for (const enfant of enCours) { try { process.kill(-enfant.pid, "SIGKILL"); } catch { /* déjà terminé */ } }
+    for (const enfant of enCours) arreter(enfant);
     process.exit(130);
   });
 }
@@ -88,14 +98,15 @@ function lancer(nom) {
     const debut = Date.now();
     const journal = [];
     let delaiDepasse = false;
-    // Groupe de processus à part : un arrêt forcé emporte aussi le navigateur.
+    // Sous Windows, un groupe détaché ouvre une nouvelle console malgré windowsHide.
     const enfant = spawn(process.execPath, [join(dir, `${nom}.mjs`)], {
-      cwd: resolve(dir, ".."), env, stdio: ["ignore", "pipe", "pipe"], detached: true,
+      cwd: resolve(dir, ".."), env, stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32", windowsHide: true,
     });
     enCours.add(enfant);
     const minuteur = setTimeout(() => {
       delaiDepasse = true;
-      try { process.kill(-enfant.pid, "SIGKILL"); } catch { /* déjà terminé */ }
+      arreter(enfant);
     }, DELAI_MAX_MS);
     enfant.stdout.on("data", (d) => journal.push(d));
     enfant.stderr.on("data", (d) => journal.push(d));

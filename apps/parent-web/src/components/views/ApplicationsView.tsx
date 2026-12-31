@@ -1,3 +1,4 @@
+import { useAlertSubjects } from "../../lib/alertSubjects";
 import { useStepValue, useAlertSource } from "../../lib/navigationSteps";
 import { PeriodPicker } from "../PeriodPicker";
 import { periodRange, type Period, PERIODS, daysBetween } from "../../lib/periods";
@@ -22,6 +23,7 @@ import type { AppInventory } from "../../lib/types";
 
 export function ApplicationsView({ obs, childId = null }: { obs: ObservationData; childId?: string | null }) {
   const { t, fmt } = useI18n();
+  const { watch } = useAlertSubjects();
   const { inventory, devices, usage, anchorDay } = obs;
   const [socialAlertMinutes, setSocialAlertMinutes] = useState<number | null>(60);
   useEffect(() => {
@@ -131,7 +133,7 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
                     {appInitials(a.app_label, a.package_name)}
                   </span>
                   <span style={{ minWidth: 0 }}>
-                    <div className="nm" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <div ref={watch({ kind: "new_app", child: a.child_id, id: a.id, at: a.first_seen_at, device: a.device_id })} className="nm" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {appLabelOf(a.app_label, a.package_name)}
                     </div>
                     <div className="meta">
@@ -155,7 +157,7 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
         </div>
       </div>
 
-      <SocialVideoCard usage={usage} from={from} to={to} period={count} key={from + to}
+      <SocialVideoCard childId={childId} usage={usage} from={from} to={to} period={count} key={from + to}
         alertMinutes={socialAlertMinutes} />
     </div>
   );
@@ -177,11 +179,12 @@ function fmtSocialDuration(ms: number, t: ReturnType<typeof useI18n>["t"], zero 
  *  - jours vides non listés dans les détails ; « moins d'une minute » sous 60 s ;
  *  - encadré « Jamais ce qui a été regardé » et guides officiels conservés.
  */
-function SocialVideoCard({ usage, from, to, period, alertMinutes }: {
-  usage: ObservationData["usage"]; from: string; to: string; period: number;
+function SocialVideoCard({ childId, usage, from, to, period, alertMinutes }: {
+  childId: string | null; usage: ObservationData["usage"]; from: string; to: string; period: number;
   alertMinutes: number | null;
 }) {
   const { t, fmt } = useI18n();
+  const { watch } = useAlertSubjects();
   const days = useMemo(() => socialVideoDays(usage, from, to), [usage, from, to]);
   const byDay = useMemo(() => new Map(days.map((d) => [d.day, d])), [days]);
   const summary = useMemo(() => socialVideoSummary(days), [days]);
@@ -230,7 +233,7 @@ function SocialVideoCard({ usage, from, to, period, alertMinutes }: {
 
       {days.length === 0 ? <EmptyState icon={Blocks} title={t("views.applications.socialVideo.empty")} /> : (
         <>
-          <p className="sv-summary" data-testid="social-video-summary">
+          <p ref={childId && period === 1 ? watch({ kind: "social_video_limit", child: childId, day: from, ms: days[0].ms }) : undefined} className="sv-summary" data-testid="social-video-summary">
             <strong>{summaryHead}</strong>
             {period > 1 && summary.busiestDay && busiestWeekday && (
               <>{" "}<span>{t("views.applications.socialVideo.summaryBusiest", {
@@ -266,7 +269,7 @@ function SocialVideoCard({ usage, from, to, period, alertMinutes }: {
                     })
                   : t("views.applications.socialVideo.chartEmptyDayAria", { day: fmt.dayFull(c.day) });
                 return (
-                  <button key={c.day} data-help="period" data-testid={`social-video-day-${c.day}`} type="button" className={`sv-bar-btn${isSelected ? " active" : ""}`}
+                  <button key={c.day} ref={childId && c.hasData ? watch({ kind: "social_video_limit", child: childId, day: c.day, ms: c.ms }) : undefined} data-help="period" data-testid={`social-video-day-${c.day}`} type="button" className={`sv-bar-btn${isSelected ? " active" : ""}`}
                     disabled={!c.hasData} aria-pressed={isSelected} aria-label={aria}
                     onClick={() => c.hasData && setPicked(isSelected ? null : c.day)}>
                     <span className="sv-bar-val" aria-hidden="true">{c.ms > 0 ? fmtDurationShort(c.ms) : ""}</span>

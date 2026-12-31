@@ -1,3 +1,4 @@
+import { useAlertSubjects } from "../../lib/alertSubjects";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
   geofenceColor, activeSos } from "../../lib/location";
@@ -477,6 +478,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
   const listedShown = days.state === "ok" && !allDays ? listed.slice(0, FIRST_DAYS) : listed;
   const dayKeys = useMemo(() => listedShown.map((d) => d.day), [listedShown]);
   const daySel = useEraseSelection(dayKeys);
+  const { watch } = useAlertSubjects();
   const eventsShown = loc.events.slice(0, 20);
   const zoneSel = useEraseSelection(eventsShown.map((e) => e.id));
   const reloadDays = days.reload;
@@ -785,7 +787,7 @@ export function LocationView({ familyId, child }: { familyId: string; child: Chi
             <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.location.events.colEvent")}</th><th>{t("views.location.events.colZone")}</th><th>{t("views.location.events.colWhen")}</th></tr></thead>
             <tbody>
               {eventsShown.map((e) => (
-                <tr key={e.id}>
+                <tr key={e.id} ref={e.transition === "dwell" ? undefined : watch({ kind: e.transition === "enter" ? "zone_enter" : "zone_exit", child: e.child_id, id: e.id, device: e.device_id, at: e.created_at })}>
                   <td className="col-check"><RowCheck sel={zoneSel} id={e.id} label={fmtDateTime(e.occurred_at)} /></td>
                   <td><span className={`pill ${e.transition === "enter" ? "in" : e.transition === "exit" ? "out" : ""}`}>
                     {GEOFENCE_TRANSITION_LABEL[e.transition]}</span></td>

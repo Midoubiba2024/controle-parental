@@ -94,7 +94,7 @@ object FilterNotifications {
     }
 
     /** Publie une alerte et dit si elle a VRAIMENT pu s'afficher. */
-    private fun alert(context: Context, title: Int, text: String, intent: PendingIntent, action: Notification.Action?): Boolean {
+    private fun alert(context: Context, title: Int, text: String, intent: PendingIntent, action: Notification.Action?, silent: Boolean = true): Boolean {
         if (!canAlert(context)) return false
         val b = Notification.Builder(context, CHANNEL_ALERT)
             .setContentTitle(context.getString(title))
@@ -104,6 +104,9 @@ object FilterNotifications {
             .setAutoCancel(true)
             .setContentIntent(intent)
             .setGroup(NotificationGroups.alert(ID_ALERT))
+        // L’état reste visible dès la coupure, sans son ni vibration. Une demande
+        // explicite du parent conserve le comportement habituel de son canal.
+        if (silent) b.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
         if (action != null) b.addAction(action)
         return runCatching { manager(context).notify(ID_ALERT, b.build()) }.isSuccess
     }
@@ -111,19 +114,19 @@ object FilterNotifications {
     /**
      * Filtrage COUPÉ : l'enfant est prévenu, avec un bouton « Réactiver ».
      * [askedByParent] : le parent vient de demander la réactivation depuis sa console.
-     * [otherVpn] : un autre VPN tourne ; le texte dit que « Réactiver » l'arrêtera.
+     * [otherVpn] : un autre VPN tourne ; il faut le déconnecter avant de réactiver.
      * Renvoie vrai seulement si la notification a réellement pu s'afficher.
      */
-    fun showOff(context: Context, askedByParent: Boolean, otherVpn: Boolean = false): Boolean {
+    internal fun showOff(context: Context, askedByParent: Boolean, otherVpn: Boolean = false, reason: FilterReason = FilterReason.UNKNOWN): Boolean {
         val reactivate = open(context, FilterActivity.ACTION_REACTIVATE, 1)
         val action = Notification.Action.Builder(null, context.getString(R.string.filter_reactivate_action), reactivate).build()
         val text = context.getString(if (askedByParent) R.string.filter_reactivate_asked_text else R.string.filter_disabled_text)
-        // Un autre VPN occupe la place : « Réactiver » l'arrêtera (après l'accord de l'enfant).
-        val full = if (otherVpn) text + " " + context.getString(R.string.filter_other_vpn_notice) else text
+        // Un autre VPN occupe la place : l'enfant doit le déconnecter dans les réglages.
+        val full = if (otherVpn) text + " " + context.getString(R.string.filter_other_vpn_notice) else if (askedByParent) text else context.getString(reason.label) + " " + text
         return alert(
             context,
             if (askedByParent) R.string.filter_reactivate_asked_title else R.string.filter_disabled_title,
-            full, reactivate, action,
+            full, reactivate, action, silent = !askedByParent,
         )
     }
 
@@ -136,8 +139,8 @@ object FilterNotifications {
      * qu'Internet marche (le garder couperait tous les sites). Dit à l'enfant qu'aucun
      * site n'est filtré, que ses parents le voient, et que le filtrage repartira seul.
      */
-    fun showSuspendedUpstream(context: Context): Boolean =
-        alert(context, R.string.filter_suspended_upstream_title, context.getString(R.string.filter_suspended_upstream_text), open(context, null, 2), null)
+    fun showSuspendedUpstream(context: Context, loop: Boolean): Boolean =
+        alert(context, R.string.filter_suspended_upstream_title, context.getString(if (loop) R.string.filter_loop_text else R.string.filter_suspended_upstream_text), open(context, null, 2), null)
 
     /** Cas rare : DNS privé strict ET « Bloquer les connexions sans VPN » : impossible de suspendre. */
     fun showBypassed(context: Context): Boolean =

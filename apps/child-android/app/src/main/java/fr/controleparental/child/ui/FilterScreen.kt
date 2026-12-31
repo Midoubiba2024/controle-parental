@@ -2,7 +2,6 @@ package fr.controleparental.child.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.net.VpnService
 import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,6 +53,7 @@ import fr.controleparental.child.filter.FilterConfig
 import fr.controleparental.child.filter.FilterDisclosure
 import fr.controleparental.child.filter.FilterNotifications
 import fr.controleparental.child.filter.FilterPolicyData
+import fr.controleparental.child.filter.FilterReason
 import fr.controleparental.child.filter.FilterRuntime
 import fr.controleparental.child.filter.FilterState
 import fr.controleparental.child.filter.LocalDnsVpnService
@@ -73,14 +73,15 @@ import kotlinx.coroutines.launch
 fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: Int, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cache = remember { FilterCache(context) }
+    val cache = remember { runCatching { FilterCache(context) }.getOrNull() }
     val client = remember { FilterClient(store) }
 
-    var config by remember { mutableStateOf<FilterConfig?>(client.fromCache(cache)) }
+    var config by remember { mutableStateOf<FilterConfig?>(runCatching { cache?.let { client.fromCache(it) } }.getOrNull()) }
     var running by remember { mutableStateOf(LocalDnsVpnService.isRunning) }
     val liveBypass by FilterRuntime.bypass.collectAsState()
     var probedBypass by remember { mutableStateOf(runCatching { PrivateDnsProbe.detect(context) }.getOrNull()) }
-    var suspended by remember { mutableStateOf(runCatching { cache.suspendedPrivateDns }.getOrDefault(false)) }
+    var suspended by remember { mutableStateOf(runCatching { cache?.suspendedPrivateDns == true }.getOrDefault(false)) }
+    var reason by remember { mutableStateOf<FilterReason?>(null) }
     var otherVpn by remember { mutableStateOf(false) }
     // LOT 23 : filtrage suspendu faute d'amont (le service réessaie seul).
     var suspendedUpstream by remember { mutableStateOf(LocalDnsVpnService.suspendedForUpstream) }
@@ -91,15 +92,16 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
 
     // L'état affiché suit l'état RÉEL du tunnel (relu toutes les 2 s tant que l'écran est ouvert).
     LaunchedEffect(Unit) {
-        FilterRuntime.attach(deviceId, cache)
+        runCatching { cache?.let { FilterRuntime.attach(deviceId, it) } }
         // L'enfant voit maintenant la liste : la notification « sites bloqués » est lue.
         FilterRuntime.markBlocksSeen()
         FilterNotifications.clearBlocked(context)
         while (true) {
+            reason = runCatching { cache?.loadReports(deviceId)?.reason }.getOrNull()
             running = LocalDnsVpnService.isRunning
             suspendedUpstream = LocalDnsVpnService.suspendedForUpstream
             probedBypass = runCatching { PrivateDnsProbe.detect(context) }.getOrNull()
-            suspended = runCatching { cache.suspendedPrivateDns }.getOrDefault(false)
+            suspended = runCatching { cache?.suspendedPrivateDns == true }.getOrDefault(false)
             desired = runCatching { store.filterDesired }.getOrDefault(false)
             // Un autre VPN n'est cherché que si le filtrage est voulu (sinon rien à dire).
             // LOT 23 : « notre » VPN peut exister sans « tourner » (boucle en cours de
@@ -110,19 +112,14 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
     }
     // Réglages et état des demandes : relus auprès du serveur à l'ouverture.
     LaunchedEffect(Unit) {
-        runCatching { client.syncAndCache(cache) }.getOrNull()?.let { config = it }
+        runCatching { cache?.let { client.syncAndCache(it) } }.getOrNull()?.let { config = it }
         runCatching { client.browseRequestStatuses() }.getOrNull()?.let { statuses = it }
     }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) LocalDnsVpnService.start(context)
     }
-    fun enableFilter() {
-        // Android demande lui-même l'accord (fenêtre système) s'il ne l'a plus, ou si
-        // un autre VPN est actif (l'accepter arrête l'autre VPN : c'est le choix de l'enfant).
-        val intent = runCatching { VpnService.prepare(context) }.getOrNull()
-        if (intent != null) consent.launch(intent) else LocalDnsVpnService.start(context)
-    }
+    fun enableFilter() = FilterActivity.enable(context) { consent.launch(it) }
     // Arrivée par le bouton « Réactiver » d'une notification.
     LaunchedEffect(reactivateSignal) {
         if (reactivateSignal > 0 && !LocalDnsVpnService.isRunning) enableFilter()
@@ -164,7 +161,8 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                 (if (p.whitelistOnly) R.string.filter_state_active_whitelist_text else R.string.filter_state_active_text)
             FilterState.BYPASSED -> R.string.filter_state_bypassed_title to R.string.filter_bypassed_text
             FilterState.SUSPENDED_PRIVATE_DNS -> R.string.filter_state_suspended_title to R.string.filter_suspended_text
-            FilterState.SUSPENDED_UPSTREAM -> R.string.filter_state_suspended_upstream_title to R.string.filter_suspended_upstream_text
+            FilterState.SUSPENDED_UPSTREAM -> R.string.filter_state_suspended_upstream_title to
+                (if (reason == FilterReason.LOOP) R.string.filter_loop_text else R.string.filter_suspended_upstream_text)
             FilterState.OTHER_VPN -> R.string.filter_state_other_vpn_title to R.string.filter_state_other_vpn_text
             FilterState.OFF -> R.string.filter_state_off_title to R.string.filter_state_off_text
         }
@@ -183,6 +181,10 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 Spacer(Modifier.height(6.dp))
+                if (state == FilterState.OFF && desired) {
+                    val known = reason?.takeIf { it in listOf(FilterReason.REVOKED, FilterReason.RESTART, FilterReason.UPDATE) }
+                    Text(stringResource((known ?: FilterReason.UNKNOWN).label))
+                }
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
                 if (state == FilterState.BYPASSED || state == FilterState.SUSPENDED_PRIVATE_DNS) {
                     bypass?.host?.let {
@@ -196,7 +198,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                     }) { Text(stringResource(R.string.filter_bypassed_open_settings)) }
                 }
                 if (state == FilterState.OFF || state == FilterState.OTHER_VPN) {
-                    val wasRevoked = runCatching { cache.revoked }.getOrDefault(false)
+                    val wasRevoked = runCatching { cache?.revoked == true }.getOrDefault(false)
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { enableFilter() }) {
                         Text(stringResource(if (wasRevoked || state == FilterState.OTHER_VPN) R.string.filter_reactivate_action else R.string.permission_filter_action))
@@ -307,7 +309,7 @@ fun FilterScreen(store: SupervisionStore, deviceId: String, reactivateSignal: In
                                             // Le parent vient de désactiver les demandes : on relit ses
                                             // réglages, la carte dit alors que les demandes sont désactivées.
                                             BrowseRequestPolicy.Result.FORBIDDEN ->
-                                                runCatching { client.syncAndCache(cache) }.getOrNull()?.let { config = it }
+                                                runCatching { cache?.let { client.syncAndCache(it) } }.getOrNull()?.let { config = it }
                                             else -> requestError = res
                                         }
                                     }

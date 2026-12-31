@@ -43,6 +43,7 @@ object NotificationIds {
     const val UNENROLLED = 2010
     /** Administrateur de l'appareil retiré (AdminReceiver). */
     const val DEVICE_ADMIN_REMOVED = 2011
+    const val REINFORCED = 2012
     /** SOS sans accès à la position (LocationCoordinator). */
     const val SOS_NOTICE = 2020
     /**

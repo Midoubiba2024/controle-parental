@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { episodeDuration, filterExplanation } from "./filterHistory";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { errorMessage, t } from "../i18n";
 import { fmtAgo } from "./format";
 import { minutesToHHMM } from "./rules";
 import type { View } from "../components/Dashboard";
+import { concerns, isRead, notificationTag, occurrence, withReads, projectPending, type Subject } from "./alertRead";
+import { useSubjectObserver } from "./alertSubjects";
 import type { Child } from "./types";
+export { isRead } from "./alertRead";
 
 /* =============================================================================
    LOT 14 — Centre d'alertes des parents. La base est la source de vérité
@@ -50,29 +54,13 @@ export interface ParentAlert {
 export const isAlertType = (v: unknown): v is AlertType =>
   typeof v === "string" && (ALERT_TYPES as readonly string[]).includes(v);
 
-/**
- * Lue par le parent connecté : sa marque de lecture est postérieure à la dernière
- * répétition (même règle que le compteur serveur alerts_unread_count). Une
- * alerte répétée après lecture (nouveau message de l'enfant…) redevient non lue.
- */
-export const isRead = (a: ParentAlert): boolean => {
-  const last = Date.parse(a.last_occurred_at);
-  return (a.parent_alert_reads ?? []).some((r) => {
-    const at = Date.parse(r.read_at);
-    return Number.isNaN(last) || Number.isNaN(at) || at >= last;
-  });
-};
-
-/** Lecture enregistrée par le serveur : montrée sans attendre la relecture. */
-const withRead = (a: ParentAlert, read_at: string): ParentAlert =>
-  ({ ...a, parent_alert_reads: [...(a.parent_alert_reads ?? []), { read_at }] });
-
 /** Page de la console concernée par une alerte. */
 export function alertView(type: AlertType): View {
   switch (type) {
     case "sos": case "sos_ended": case "low_battery": return "security";
     case "message": return "messages";
-    case "zone_enter": case "zone_exit": case "not_arrived": return "location";
+    case "zone_enter": case "zone_exit": return "location";
+    case "not_arrived": return "security";
     case "request": return "requests";
     case "wellbeing": return "wellbeing";
     case "new_app": case "social_video_limit": return "apps";
@@ -119,36 +107,63 @@ export function latestOccurrence(alerts: readonly ParentAlert[]): string | null 
   return best;
 }
 
-/**
- * Alertes de la famille + compteur de non lues, tenus à jour en direct.
- * Realtime est une accélération : une relecture a lieu aussi au retour au
- * premier plan et chaque minute (socle de repli si le flux est coupé).
- */
-export function useAlerts(familyId: string | null): AlertsData {
-  const [alerts, setAlerts] = useState<ParentAlert[]>([]);
-  const [unread, setUnread] = useState(0);
+/** Une notification SOS terminée partage son tag avec le SOS initial.
+ * Ne jamais fermer celle qui l'a remplacée ni une répétition plus récente. */
+async function dismiss(rows: ParentAlert[], before: number) {
+  if (!rows.length) return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg?.getNotifications) return;
+  const tags = new Map(rows.map(a => [a.id, notificationTag(a)]));
+  for (const n of await reg.getNotifications()) {
+    const time = (n as Notification & { timestamp?: number }).timestamp;
+    if (tags.get(n.data?.alert_id) === n.tag && (!time || time <= before)) n.close();
+  }
+}
+
+export function useAlerts(familyId: string | null, obscured: boolean) {
+  const [snapshot, setSnapshot] = useState<{ family: string | null; rows: ParentAlert[]; count: number }>({
+    family: null, rows: [], count: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [token, setToken] = useState(0);
   const familyRef = useRef(familyId);
   const reload = useCallback(() => setToken((v) => v + 1), []);
+  const [pending, setPending] = useState(new Set<string>());
+  const [target, setTarget] = useState<(Extract<Subject, { kind: "notification" | "detail" }> & { family: string }) | null>(null);
+  const locks = useMemo(() => ({ active: new Set<string>(), attempted: new Set<string>() }), [familyId]);
 
   useEffect(() => {
     let active = true;
     familyRef.current = familyId;
-    if (!familyId) { setAlerts([]); setUnread(0); setLoading(false); return; }
+    if (!familyId) return;
     void (async () => {
-      const [list, count] = await Promise.all([
-        supabase.from("parent_alerts").select(SELECT).eq("family_id", familyId)
-          .order("created_at", { ascending: false }).limit(ALERT_LIMIT),
-        supabase.rpc("alerts_unread_count", { p_family: familyId }),
-      ]);
+      const started = Date.now();
+      const page = (offset: number) => supabase.from("parent_alerts").select(SELECT).eq("family_id", familyId)
+        .order("created_at", { ascending: false }).order("id").range(offset, offset + ALERT_LIMIT - 1);
+      const [list, count] = await Promise.all([page(0), supabase.rpc("alerts_unread_count", { p_family: familyId })]);
       if (!active) return;
-      if (list.error) setError(errorMessage(list.error));
-      else { setAlerts((list.data ?? []) as ParentAlert[]); setError(null); }
-      if (!count.error && typeof count.data === "number") setUnread(count.data);
+      if (list.error) { setError(errorMessage(list.error)); setLoading(false); return; }
+      const rows = (list.data ?? []) as ParentAlert[];
+      const seen = new Set(rows.map(a => a.id));
+      let missing = Number(count.data) - rows.filter(a => !isRead(a)).length;
+      // Le compteur inclut les anciennes demandes, même hors de la page des 150.
+      for (let offset = ALERT_LIMIT; missing > 0 && rows.length === offset; offset += ALERT_LIMIT) {
+        const more = await page(offset);
+        if (!active) return;
+        if (more.error) break;
+        for (const a of more.data as ParentAlert[]) {
+          if (seen.has(a.id)) continue;
+          seen.add(a.id);
+          rows.push(a);
+          if (!isRead(a)) missing--;
+        }
+      }
+      setSnapshot({ family: familyId, rows, count: typeof count.data === "number" ? count.data : rows.filter(a => !isRead(a)).length });
+      setError(null);
       setLoading(false);
+      void dismiss(rows.filter(isRead), started).catch(() => {});
     })();
     return () => { active = false; };
   }, [familyId, token]);
@@ -163,38 +178,114 @@ export function useAlerts(familyId: string | null): AlertsData {
         () => { if (familyRef.current === familyId) reload(); })
       .subscribe((status) => setLive(status === "SUBSCRIBED"));
     const id = window.setInterval(reload, 60_000);
-    const wake = () => { if (document.visibilityState === "visible") reload(); };
+    const wake = () => {
+      if (document.visibilityState === "visible") { locks.attempted.clear(); reload(); }
+    };
     document.addEventListener("visibilitychange", wake);
     return () => {
       void supabase.removeChannel(channel);
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [familyId, reload]);
+  }, [familyId, reload, locks]);
 
-  // La lecture porte sur ce que le parent a VU (horodatages serveur de l'alerte
-  // affichée) : une répétition arrivée entre l'affichage et le clic reste non lue.
-  const markRead = useCallback(async (alert: ParentAlert) => {
-    const { error: e } = await supabase.rpc("alerts_mark_read", {
-      p_ids: [alert.id], p_seen_last: alert.last_occurred_at,
-    });
-    if (e) return { error: errorMessage(e) };
-    setAlerts((cur) => cur.map((a) => (a.id === alert.id ? withRead(a, alert.last_occurred_at) : a)));
-    reload();
-    return { error: null };
-  }, [reload]);
+  const rows = useMemo(() => snapshot.family === familyId ? snapshot.rows : [], [snapshot, familyId]);
+  const { alerts, deducted } = useMemo(() => {
+    const result = withReads(rows, pending);
+    return { alerts: result.alerts.slice(0, ALERT_LIMIT), deducted: result.deducted };
+  }, [rows, pending]);
+  const unread = familyId === snapshot.family ? Math.max(0, snapshot.count - deducted) : 0;
 
-  const markAllRead = useCallback(async () => {
-    const seenUntil = latestOccurrence(alerts);
-    if (!familyId || !seenUntil) return { error: null };   // rien d'affiché : rien à marquer
-    const { error: e } = await supabase.rpc("alerts_mark_all_read", { p_family: familyId, p_seen_until: seenUntil });
-    if (e) return { error: errorMessage(e) };
-    setAlerts((cur) => cur.map((a) => withRead(a, seenUntil)));
-    reload();
-    return { error: null };
-  }, [familyId, alerts, reload]);
+  // Une seule voie d'écriture. La projection locale n'affecte que l'occurrence
+  // vue, même si une relecture arrive avant la réponse de la RPC.
+  const mark = useCallback(async (items: ParentAlert[], allUntil?: string, manual = false) => {
+    if (!familyId || familyId !== familyRef.current || document.visibilityState !== "visible") return { error: null };
+    const batch = items.filter(a => a.family_id === familyId && !isRead(a) && !locks.active.has(occurrence(a)));
+    if (!batch.length && !allUntil) return { error: null };
+    const keys = new Set(batch.map(occurrence));
+    keys.forEach(key => { locks.active.add(key); locks.attempted.add(key); });
+    setPending(prev => new Set(projectPending(prev, keys, manual)));
+    const before = Date.now();
+    try {
+      const { data, error: failure } = allUntil
+        ? await supabase.rpc("alerts_mark_all_read", { p_family: familyId, p_seen_until: allUntil })
+        : await supabase.rpc("alerts_mark_read", { p_ids: [batch[0].id], p_seen_last: batch[0].last_occurred_at });
+      if (failure) return { error: errorMessage(failure) };
+      if (data !== 0 && familyRef.current === familyId) {
+        setSnapshot(cur => {
+          if (cur.family !== familyId) return cur;
+          const result = withReads(cur.rows, keys);
+          return { ...cur, rows: result.alerts, count: Math.max(0, cur.count - result.deducted) };
+        });
+        void dismiss(batch, before).catch(() => {});
+      }
+      return { error: null };
+    } catch (e) {
+      return { error: errorMessage(e) };
+    } finally {
+      keys.forEach(key => locks.active.delete(key));
+      setPending(prev => new Set([...prev].filter(key => !keys.has(key))));
+      if (!locks.active.size && familyRef.current === familyId) reload();
+    }
+  }, [familyId, locks, reload]);
 
-  return { alerts, unread, loading, error, live, reload, markRead, markAllRead };
+  const read = useCallback((item: Subject) => {
+    if (snapshot.family !== familyId) return;
+    for (const a of snapshot.rows) {
+      if (!concerns(a, item, document.visibilityState === "visible")) continue;
+      if (!locks.attempted.has(occurrence(a)) || item.kind === "answered" || item.kind === "notification" || item.kind === "detail")
+        void mark([a]);
+    }
+  }, [snapshot, familyId, locks, mark]);
+  const subjects = useSubjectObserver(read, obscured);
+
+  useEffect(() => {
+    if (!target || target.family !== familyId || snapshot.family !== familyId) return;
+    const consume = () => {
+      if (document.visibilityState !== "visible") return;
+      setTarget(null);
+      if (target.kind === "detail" || snapshot.rows.some(a => a.id === target.id && !isRead(a))) {
+        read(target);
+        return;
+      }
+      // Le push peut précéder Realtime, même pour une répétition déjà lue.
+      void supabase.from("parent_alerts").select(SELECT).eq("family_id", familyId).eq("id", target.id)
+        .limit(1).then(({ data }) => {
+          const a = data?.[0] as ParentAlert | undefined;
+          if (a && concerns(a, target, document.visibilityState === "visible")) void mark([a]);
+        });
+    };
+    consume();
+    document.addEventListener("visibilitychange", consume);
+    return () => document.removeEventListener("visibilitychange", consume);
+  }, [target, familyId, snapshot, read, mark]);
+
+  useEffect(() => {
+    if (!familyId || familyId !== snapshot.family || document.visibilityState !== "visible") return;
+    const ids = snapshot.rows.filter(a => a.type === "request" && a.source_table === "requests" && a.source_id &&
+      !isRead(a) && !locks.attempted.has(occurrence(a))).map(a => a.source_id!);
+    let active = true;
+    void (async () => {
+      for (let start = 0; start < ids.length; start += 80) {
+        const { data, error } = await supabase.from("requests").select("id,child_id,status")
+          .eq("family_id", familyId).in("id", ids.slice(start, start + 80));
+        if (!active || error || document.visibilityState !== "visible") break;
+        for (const req of data) {
+          if (["approved", "denied", "cancelled"].includes(req.status))
+            read({ kind: "answered", child: req.child_id, id: req.id });
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, [snapshot, familyId, locks, read]);
+
+  const markRead = (alert: ParentAlert) => mark([alert], undefined, true);
+  const markAllRead = async () => {
+    const until = latestOccurrence(alerts);
+    return until ? mark(rows.filter(a => a.last_occurred_at <= until), until, true) : { error: null };
+  };
+
+  return { alerts, unread, loading, error, live, reload, markRead, markAllRead, subjects, setTarget };
 }
 
 /* ------------------------------ Texte d'une alerte ------------------------ */
@@ -234,6 +325,14 @@ export function alertText(a: ParentAlert, children: Child[]): string {
         ? t("views.alerts.text.low_battery", { name, level: d.battery_level })
         : t("views.alerts.text.low_battery_unknown", { name });
     case "protection_off":
+      if (a.source_table === "filter_state_events" && typeof d.duration_seconds === "number") {
+        const duration = episodeDuration(d.duration_seconds);
+        const explanation = filterExplanation(d.reason, !!d.restored || !!d.paused);
+        const result = t(d.paused ? "views.filtering.history.return.paused" : d.recovery === "automatic" ? "views.filtering.history.return.automatic"
+          : d.recovery === "manual" ? "views.filtering.history.return.manual" : "views.filtering.history.return.unknown");
+        return t(d.restored || d.paused ? "views.filtering.history.closed" : "views.filtering.history.alert",
+          { name, duration, result, ...explanation });
+      }
       return t("views.alerts.text.protection_off", { name, labels: strings(d.protections).map(protectionLabel).join(sep) });
     case "wellbeing":
       return t("views.alerts.text.wellbeing", {

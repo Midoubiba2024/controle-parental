@@ -53,7 +53,6 @@ import fr.controleparental.child.filter.LocalDnsVpnService
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
-import fr.controleparental.child.enforce.ReinforcedPolicy
 import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.location.LocationAckMemo
 import fr.controleparental.child.location.LocationCoordinator
@@ -195,6 +194,10 @@ class SupervisionService : Service() {
         }
         foregroundActive = true
         reachedForeground = true
+        if (!loopStarted) {
+            FilterWatchdog.afterRestart(origin == FgsPolicy.Origin.UPDATE)
+            scope.launch { awaitNotification(); runCatching { FilterWatchdog.tick(this@SupervisionService) } }
+        }
         // S5 — accès EFFECTIF à la position app fermée, d'après le type RÉELLEMENT
         // obtenu (sous Android 11–13, `location` est accepté en arrière-plan mais
         // sans accès). Lu par LocationCoordinator : sans accès, « Localiser » répond
@@ -222,7 +225,7 @@ class SupervisionService : Service() {
             MetricsWorker.schedule(this)
             // Lot B1 — enregistrement du réveil instantané au démarrage du service.
             scope.launch(Dispatchers.IO) { runCatching { fr.controleparental.child.sync.DeviceWakeClient.register(applicationContext) } }
-            scope.launch { loop() }
+            scope.launch { awaitNotification(); loop() }
         } else if (origin == FgsPolicy.Origin.APP) {
             // L'enfant rouvre l'appli : relevé si le dernier a plus de 2 min (#40).
             requestReport(applicationContext, ReportTrigger.Reason.APP_OPENED)
@@ -360,6 +363,18 @@ class SupervisionService : Service() {
         }
     }
 
+    /**
+     * Android affiche la notification un instant APRÈS startForeground (0,3 s sur un appareil lent).
+     * Un constat pris entre les deux dirait « supervision invisible », serait gardé [VISIBLE_TTL_MS]
+     * et ferait sauter le relevé de démarrage, avec une coupure qui n'a pas eu lieu (S15.7, 31/12/2026).
+     * Notifications refusées : rien à attendre, le constat « invisible » est le bon.
+     */
+    private suspend fun awaitNotification() {
+        waitUntil(NOTIFICATION_WAIT_MS, NOTIFICATION_STEP_MS) {
+            !notificationsAllowed(this) || supervisionVisible(this, fresh = true)
+        }
+    }
+
     private suspend fun loop() {
         // Une seule instance (ses préférences chiffrées sont coûteuses à ouvrir).
         val store = SupervisionStore(this)
@@ -448,6 +463,8 @@ class SupervisionService : Service() {
             } catch (_: Exception) {
             }
         }
+        // Filet indépendant de la synchronisation réseau, même si la notification a tardé.
+        scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
         // Constat de visibilité : coupures OBSERVÉES enregistrées puis exclues de
         // la collecte (VisibilityGaps) — la veille du processeur n'en est pas une.
         runCatching { store.observeSupervision(supervisionVisible(this)) }
@@ -462,6 +479,21 @@ class SupervisionService : Service() {
         // supervision n'est plus visible. Lectures locales, sans réseau.
         val protections = runCatching { statusCollector.collectProtections() }.getOrNull()
         if (protections != null) {
+            if (protections.isDeviceOwner == true) {
+                // Android peut déjà connaître l'administrateur avant dpm. La boucle
+                // locale couvre une diffusion absente ou reçue avant le changement.
+                if (lastProtections?.isDeviceOwner != true) {
+                    runCatching { ReinforcedActivation.applyNow(this) }
+                }
+                val id = SupervisionStore.current.value?.deviceId
+                if (id != null && policyCache.setupWindow()?.remaining != 0L) {
+                    Unenrollment.ifStillEnrolled(id) {
+                        if (policyCache.updateSetupWindow().remaining == 0L) {
+                            reinforced.setSystemSettingsLock(ReinforcedActivation.cachedSettingsLock(policyCache))
+                        }
+                    }
+                }
+            }
             ReportTrigger.permissionChange(lastProtections, protections)?.let { requestReport(applicationContext, it) }
             lastProtections = protections
         }
@@ -559,11 +591,6 @@ class SupervisionService : Service() {
             }
             if (due.commands || wakeRequested || afterRecovery) {
                 lastCommandsAt = now
-                // LOT 13b : filtrage coupé → état remonté + « demande de réactivation ».
-                // Lancée EN PREMIER, dans sa PROPRE coroutine : ni retardée par les
-                // commandes ci-dessous, ni bloquante pour ce cycle ou l'écran de pause
-                // (FilterWatchdog borne sa cadence, ne se chevauche pas).
-                scope.launch { runCatching { FilterWatchdog.tick(this@SupervisionService) } }
                 // LOT 18 : mise à jour automatique de l'app (manifeste lu chaque minute au plus,
                 // téléchargement et installation hors de ce cycle ; jamais pendant un SOS ou un appel).
                 scope.launch { runCatching { AppUpdater.tick(this@SupervisionService) } }
@@ -664,18 +691,16 @@ class SupervisionService : Service() {
             // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
             // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
             runCatching { reinforced.applySupportMessages(enrolled = true) }
-            // Contrôle renforcé : désinstallation protégée tant que l'appareil est appairé en propriétaire.
-            runCatching {
-                reinforced.setUninstallProtection(
-                    ReinforcedPolicy.shouldBlockUninstall(enrolled = true, isDeviceOwner = reinforced.isDeviceOwner()),
-                )
-            }
+            // Protections de base maintenues à chaque synchro, y compris hors ligne
+            // avec le dernier réglage connu. Les anciennes voies de secours sont levées.
+            val settingsLocked = fetched?.ruleSet?.policy?.lockSystemSettings
+                ?: ReinforcedActivation.cachedSettingsLock(policyCache)
+            runCatching { reinforced.applyBaseProtections(enrolled = true, settingsLocked = settingsLocked) }
             if (fetched != null) {
                 // Base des applis connues : seulement d'après un inventaire de CE cycle.
                 policyClient.commitToCache(policyCache, fetched, inventory ?: emptySet())
                 manager.setRules(fetched.ruleSet)
                 manager.applyStaticSuspensions(reinforced, inventory ?: lastInstalled ?: emptySet())
-                reinforced.setSystemSettingsLock(fetched.ruleSet.policy?.lockSystemSettings == true)
             } else {
                 manager.loadFromCache()
             }
@@ -801,6 +826,19 @@ class SupervisionService : Service() {
         @Volatile private var visibleCheckedAt = 0L
         @Volatile private var visibleCached = false
         private const val VISIBLE_TTL_MS = 5_000L
+        private const val NOTIFICATION_WAIT_MS = 2_000L
+        private const val NOTIFICATION_STEP_MS = 100L
+
+        /** Attend que [ready] soit vrai, au plus [limitMs] ; rend le dernier constat. */
+        internal suspend fun waitUntil(limitMs: Long, stepMs: Long, ready: () -> Boolean): Boolean {
+            var waited = 0L
+            while (!ready()) {
+                if (waited >= limitMs) return false
+                delay(stepMs)
+                waited += stepMs
+            }
+            return true
+        }
 
         /**
          * La notification de supervision est-elle RÉELLEMENT visible ? Service au
@@ -811,10 +849,10 @@ class SupervisionService : Service() {
          * (rien n'est mis en file pour plus tard). Résultat gardé 5 s (appelé par
          * paquet DNS et par notification reçue).
          */
-        fun supervisionVisible(context: Context): Boolean {
+        fun supervisionVisible(context: Context, fresh: Boolean = false): Boolean {
             if (!foregroundActive) return false
             val now = System.currentTimeMillis()
-            if (now - visibleCheckedAt < VISIBLE_TTL_MS) return visibleCached
+            if (!fresh && now - visibleCheckedAt in 0 until VISIBLE_TTL_MS) return visibleCached
             val visible = runCatching { notificationShown(context) && notificationsAllowed(context) }
                 .getOrDefault(false)
             visibleCached = visible

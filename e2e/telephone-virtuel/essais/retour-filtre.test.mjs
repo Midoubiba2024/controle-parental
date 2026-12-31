@@ -1,7 +1,8 @@
 // Scénario S28.6 avec le chronomètre du téléphone simulé, sans adb ni émulateur.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mesurerRetour } from "../scenarios/s28-dns-fiabilite.mjs";
+import { APPLI } from "../lib/telephone.mjs";
+import { mesurerRetour, redemarrerSansOuvrir } from "../scenarios/s28-dns-fiabilite.mjs";
 
 function banc(resultat) {
   const traces = [];
@@ -63,4 +64,39 @@ test("S28.6 : réseau rétabli et contrôles finaux même si l'écriture échoue
   await assert.rejects(mesurerRetour(options), /règle refusée.*pas de réseau/);
   assert.deepEqual(traces.slice(1, 3), ["svc wifi enable", "svc data enable"]);
   assert.equal(traces.at(-1), "Composeur");
+});
+
+function telephone(tunnel, pid = "123") {
+  return {
+    accueil: async () => {},
+    pidAppli: async () => pid,
+    shell: async (commande) => {
+      assert.equal(commande, "su 0 kill -9 123");
+      pid = "456";
+    },
+    notifications: async () => [{ numero: 1001 }],
+    tunnelVpn: async () => tunnel,
+    premierPlan: async () => "accueil",
+  };
+}
+
+test("S28.10 : nouveau processus, supervision et filtre sans ouvrir l’application", async () => {
+  const tel = telephone(true);
+  await redemarrerSansOuvrir(tel, false);
+  assert.equal(await tel.pidAppli(), "456");
+  tel.premierPlan = async () => APPLI;
+  await assert.rejects(redemarrerSansOuvrir({ ...telephone(true), premierPlan: tel.premierPlan }, false), /ouverte/);
+});
+
+test("S28.10 : aucune commande si le processus est absent ou ambigu", async () => {
+  for (const pid of ["", "0", "123 456"]) {
+    const tel = telephone(true, pid);
+    tel.shell = async () => assert.fail("arrêt interdit");
+    await assert.rejects(redemarrerSansOuvrir(tel, false), /absent ou ambigu/);
+  }
+});
+
+test("S28.11 : après révocation seule la supervision peut revenir", async () => {
+  await redemarrerSansOuvrir(telephone(false), true);
+  await assert.rejects(redemarrerSansOuvrir(telephone(true), true), /révoqué/);
 });

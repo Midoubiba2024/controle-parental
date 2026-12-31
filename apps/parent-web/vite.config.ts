@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
+import { zipSync } from "fflate";
 import react from "@vitejs/plugin-react";
 import { build as esbuildBuild, transform as esbuildTransform } from "esbuild";
 import { readdirSync, readFileSync } from "node:fs";
@@ -93,7 +94,7 @@ const APP_VERSION = (process.env.VITE_APP_VERSION || process.env.GITHUB_SHA || "
 function commitTime(): string {
   if (process.env.GITHUB_ACTIONS !== "true") return "";
   try {
-    const iso = execSync("git log -1 --format=%cI", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const iso = execSync("git log -1 --format=%cI", { windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toISOString();
   } catch { return ""; }
 }
@@ -123,7 +124,7 @@ export default defineConfig({
   // Chemins d'actifs RELATIFS : le build fonctionne aussi bien à la racine d'un
   // domaine qu'à un sous-chemin (ex. GitHub Pages projet : /controle-parental/).
   base: "./",
-  plugins: [react(), preloadTextFont(), serviceWorker(), versionFile()],
+  plugins: [react(), assistantWindows(), preloadTextFont(), serviceWorker(), versionFile()],
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __APP_BUILT_AT__: JSON.stringify(APP_BUILT_AT),
@@ -152,3 +153,29 @@ export default defineConfig({
     },
   },
 });
+
+/** Liste fermée pour que ni adb, ni les APK temporaires, ni les essais ne soient livrés. */
+function assistantWindows(): Plugin {
+  // Date fixe : la même source donne toujours exactement la même archive.
+  const mtime = new Date(2026, 0, 1);
+  const archive = () => zipSync(Object.fromEntries(
+    ["Activer-ModeRenforce.cmd", "Activer-ModeRenforce.ps1", "LISEZ-MOI.md"].map(name => {
+      const source = readFileSync(new URL("../../outils/mode-renforce/" + name, import.meta.url));
+      // cmd.exe attend des fins de ligne Windows, que le dépôt n'impose pas.
+      const contenu = name.endsWith(".cmd") ? Buffer.from(source.toString("utf8").replace(/\r?\n/g, "\r\n")) : source;
+      return [name, [new Uint8Array(contenu), { mtime }]];
+    }),
+  ));
+  return {
+    name: "assistant-windows",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "mode-renforce.zip", source: archive() });
+    },
+    configureServer(server) {
+      server.middlewares.use("/mode-renforce.zip", (_req, res) => {
+        res.setHeader("Content-Type", "application/zip");
+        res.end(archive());
+      });
+    },
+  };
+}

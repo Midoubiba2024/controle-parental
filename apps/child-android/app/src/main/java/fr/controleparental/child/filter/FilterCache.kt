@@ -61,12 +61,28 @@ class FilterCache(context: Context) {
         set(v) { prefs.edit().putBoolean(KEY_SUSPENDED, v).apply() }
 
     /**
-     * Le tunnel a été COUPÉ (par l'enfant ou par un autre VPN) et n'a pas encore
+     * Le tunnel a été COUPÉ et n'a pas encore
      * été rétabli : l'écran et la notification proposent « Réactiver ».
      */
     var revoked: Boolean
         get() = prefs.getBoolean(KEY_REVOKED, false)
-        set(v) { prefs.edit().putBoolean(KEY_REVOKED, v).apply() }
+        set(v) { prefs.edit().putBoolean(KEY_REVOKED, v).commit() }
+
+    /** File des constats du filtre, effacée avec le reste à la fin de l’appairage. */
+    internal val reports: String?
+        get() = prefs.getString("filter_reports", null)
+
+    // Même transaction chiffrée, deux clés distinctes. Ne jamais envoyer une
+    // séquence qui n'a pas été réservée durablement pour cet appairage.
+    internal fun saveReports(queue: FilterQueue) {
+        check(prefs.edit().putLong("filter_seq_" + queue.device, queue.sequence)
+            .putString("filter_reports", queue.toString()).commit())
+    }
+
+    internal fun loadReports(device: String): FilterQueue {
+        val floor = prefs.getLong("filter_seq_" + device, 0)
+        return FilterQueue(reports, device, floor)
+    }
 
     /** Désenrôlement (LOT 12b) : rien de l'ancien enfant ne doit subsister. */
     fun clear() { prefs.edit().clear().commit() }

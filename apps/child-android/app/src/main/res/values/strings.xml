@@ -29,6 +29,16 @@
     <string name="filter_channel_description">Indique que le filtrage web parental est actif.</string>
     <string name="filter_notification_title">Filtrage du web actif</string>
     <string name="filter_notification_text">Les sites inappropriés sont filtrés. Touche pour en savoir plus.</string>
+    <string name="filter_reason_unknown">La raison de la coupure n’est pas précisée.</string>
+    <string name="filter_reason_revoked">Android a retiré l’accès au VPN. On ne sait pas qui l’a demandé.</string>
+    <string name="filter_reason_other">Un autre VPN semble actif sur ce téléphone.</string>
+    <string name="filter_reason_private">Le DNS privé est réglé sur un fournisseur précis.</string>
+    <string name="filter_reason_upstream">Internet fonctionne, mais le service qui trouve l’adresse des sites ne répond plus.</string>
+    <string name="filter_reason_loop">Le filtre n’arrive plus à lire les demandes de sites de façon stable.</string>
+    <string name="filter_reason_pause">Un parent a mis le filtre en pause.</string>
+    <string name="filter_reason_restart">Le téléphone vient de redémarrer.</string>
+    <string name="filter_reason_update">L’application vient d’être mise à jour.</string>
+    <string name="filter_loop_text">Le filtre n’arrive plus à lire les demandes de sites de façon stable. Aucun site n’est filtré pour le moment. Le filtre va réessayer tout seul.</string>
     <string name="filter_disabled_channel">Filtrage désactivé</string>
     <string name="filter_disabled_title">Filtrage du web désactivé</string>
     <string name="filter_disabled_text">Le filtrage a été coupé. Tes parents le voient (rien n\'est caché). Touche « Réactiver » pour le remettre.</string>
@@ -38,16 +48,16 @@
     <string name="filter_reactivate_asked_text">Le filtrage du web est coupé sur ce téléphone. Touche « Réactiver » : Android peut te demander ton accord.</string>
     <string name="filter_bypassed_title">Le filtrage est contourné</string>
     <string name="filter_bypassed_short">Le réglage « DNS privé » empêche le filtrage de marcher. Touche pour en savoir plus.</string>
-    <string name="filter_bypassed_text">Le réglage « DNS privé » de ton téléphone envoie les demandes de sites ailleurs, et le réglage « Bloquer les connexions sans VPN » empêche de mettre le filtrage en pause : le filtrage ne voit plus rien et Internet risque de ne plus marcher. Tes parents le voient. Pour réparer : Réglages &gt; Réseau et Internet &gt; DNS privé, puis choisis « Automatique » ou « Désactivé ».</string>
+    <string name="filter_bypassed_text">Le DNS privé est réglé sur un fournisseur précis. Ce réglage envoie les demandes de sites ailleurs, et le réglage « Bloquer les connexions sans VPN » empêche de mettre le filtrage en pause : le filtrage ne voit plus rien et Internet risque de ne plus marcher. Tes parents le voient. Pour réparer : Réglages &gt; Réseau et Internet &gt; DNS privé, puis choisis « Automatique » ou « Désactivé ».</string>
     <string name="filter_paused_title">Filtrage du web en pause</string>
     <string name="filter_paused_text">Tes parents ont mis le filtrage en pause : aucun site n\'est bloqué pour le moment.</string>
     <string name="filter_suspended_title">Filtrage suspendu : DNS privé</string>
-    <string name="filter_suspended_text">Le réglage « DNS privé » de ton téléphone ne marche pas avec le filtrage : en le gardant, Internet ne fonctionnerait plus. Le filtrage est donc suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Pour le rétablir : Réglages &gt; Réseau et Internet &gt; DNS privé, puis choisis « Automatique » ou « Désactivé ». Le filtrage repart alors (Android peut te demander de toucher « Réactiver »).</string>
-    <string name="filter_other_vpn_notice">Un autre VPN tourne sur ce téléphone : « Réactiver » l\'arrêtera, après ton accord.</string>
+    <string name="filter_suspended_text">Le DNS privé est réglé sur un fournisseur précis. Ce réglage ne marche pas avec le filtrage : en le gardant, Internet ne fonctionnerait plus. Le filtrage est donc suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Pour le rétablir : Réglages &gt; Réseau et Internet &gt; DNS privé, puis choisis « Automatique » ou « Désactivé ». Le filtrage repart alors (Android peut te demander de toucher « Réactiver »).</string>
+    <string name="filter_other_vpn_notice">Un autre VPN semble actif. Déconnecte-le dans les réglages avant de réactiver le filtre.</string>
     <!-- LOT 23 : plus aucun résolveur ne répond alors qu'Internet marche : le filtrage se suspend tout seul, visiblement, et repart tout seul. -->
     <string name="filter_suspended_upstream_title">Filtrage suspendu pour un moment</string>
     <string name="filter_suspended_upstream_short">Aucun site n\'est filtré pour l\'instant. Il repartira tout seul. Touche pour en savoir plus.</string>
-    <string name="filter_suspended_upstream_text">Le filtrage n\'arrive plus à joindre le service qui trouve l\'adresse des sites, alors qu\'Internet marche. Pour ne pas bloquer Internet, il est suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Il repartira tout seul dès que ce service répondra ; tu n\'as rien à faire.</string>
+    <string name="filter_suspended_upstream_text">Internet fonctionne, mais le service qui trouve l’adresse des sites ne répond plus. Pour ne pas bloquer Internet, il est suspendu : aucun site n\'est filtré en ce moment, et tes parents le voient. Il repartira tout seul dès que ce service répondra ; tu n\'as rien à faire.</string>
     <string name="filter_bypassed_host">DNS privé réglé sur : %1$s</string>
     <string name="filter_bypassed_open_settings">Ouvrir les réglages réseau</string>
     <string name="filter_blocked_channel">Sites bloqués</string>
@@ -70,12 +80,12 @@
     <string name="filter_state_active_whitelist_text">Seuls les sites que tes parents ont autorisés s\'ouvrent. Les services du téléphone (notifications, Play Store, heure) continuent de marcher.</string>
     <string name="filter_state_suspended_title">Le filtrage est suspendu</string>
     <string name="filter_state_suspended_upstream_title">Le filtrage est suspendu pour un moment</string>
-    <string name="filter_state_other_vpn_title">Un autre VPN est actif</string>
-    <string name="filter_state_other_vpn_text">Un autre VPN tourne sur ce téléphone. Android n\'en permet qu\'un à la fois : le filtrage ne peut pas fonctionner, et tes parents le voient. « Réactiver » arrête l\'autre VPN, après ton accord.</string>
+    <string name="filter_state_other_vpn_title">Un autre VPN semble actif</string>
+    <string name="filter_state_other_vpn_text">Android ne permet qu’un VPN à la fois. Tes parents voient que le filtre est coupé. Déconnecte l’autre VPN dans les réglages avant de réactiver le filtre.</string>
     <string name="filter_state_off_consent">Android peut te demander ton accord pour le « VPN » : c\'est normal, le filtrage fonctionne grâce à lui, sur ce téléphone seulement.</string>
     <string name="filter_state_bypassed_title">Le filtrage est contourné</string>
     <string name="filter_state_parent_off_title">Le filtrage est en pause</string>
-    <string name="filter_state_parent_off_text">Tes parents ont désactivé le filtrage pour le moment : aucun site n\'est bloqué.</string>
+    <string name="filter_state_parent_off_text">Un parent a mis le filtre en pause. Pour le moment, aucun site n\'est bloqué.</string>
     <string name="filter_rules_title">Ce que fait le filtrage</string>
     <string name="filter_rules_safe_search">La recherche sécurisée est activée sur Google, Bing, DuckDuckGo, Brave, Ecosia et Pixabay.</string>
     <string name="filter_rules_youtube_strict">YouTube est en mode restreint strict.</string>
@@ -214,6 +224,7 @@
     <string name="pairing_error_network_rate_limited">Trop de tentatives depuis ce réseau. Réessaie dans une heure.</string>
     <string name="pairing_session_expired">La connexion de cet appareil a expiré : demande un nouveau code à ton parent.</string>
     <string name="pairing_device_revoked">Cet appareil a été retiré par ton parent : il n\'est plus supervisé et toutes les restrictions sont levées. Pour le relier à nouveau, demande un nouveau code à ton parent.</string>
+    <string name="pairing_device_removed_retry">Ton parent a retiré ce téléphone et les restrictions sont levées. Android n\'a pas encore rendu tous les droits d\'administration : l\'application réessaie automatiquement. Tu peux toujours appeler, utiliser Internet, le mode sans échec ou réinitialiser le téléphone.</string>
     <string name="notifications_off_banner">Active les notifications : elles indiquent que la supervision est en cours.</string>
     <string name="notifications_off_button">Ouvrir les réglages des notifications</string>
     <string name="unenroll_channel">État de l\'appairage</string>
@@ -337,7 +348,7 @@
     <string name="shared_zones_disabled">Les alertes de zones sont désactivées. Tes parents ne voient pas quand tu entres dans une zone ou que tu en sors.</string>
     <string name="shared_call_log">Tes appels depuis ton accord, sans ce qui a été dit. Pour chaque appel, tes parents voient s\'il est reçu, passé, manqué, refusé ou bloqué, la date, l\'heure, la durée et le numéro entier (chiffré sur le serveur). Jamais ce qui a été dit ni le nom de tes contacts. Aucun numéro si la personne le cache (« Numéro masqué »). Les appels antérieurs à ton nouvel accord gardent leurs 4 derniers chiffres, ou la mention « Numéro court ou spécial ». Tes appels aux secours et aux numéros d\'aide ne sont jamais montrés. Tu peux arrêter quand tu veux, dans « Appareil » : tous les numéros complets enregistrés sont alors effacés immédiatement.</string>
     <string name="shared_call_log_pending">Tes appels, seulement si tu l\'acceptes, dans « Appareil ». Pour l\'instant, aucun n\'est envoyé. Si tu acceptes : le type d\'appel (reçu, passé, manqué…), la date, l\'heure, la durée et le numéro entier (chiffré sur le serveur). Jamais ce qui a été dit ni tes contacts. Si tu refuses ou arrêtes, tes parents ne voient plus aucun appel et les numéros complets sont effacés aussitôt.</string>
-    <string name="shared_filter">Les sites bloqués, et les passages par la recherche sécurisée (Google, Bing…) et par YouTube rendu plus sûr (site ou appli) : tes parents voient le nom du site (ex. « exemple.fr »), son type et l\'heure. Ils voient aussi si le filtrage est actif, en pause, coupé ou contourné, et depuis quand. Jamais les pages que tu consultes, ce que tu cherches, ni les vidéos que tu regardes.</string>
+    <string name="shared_filter">Les sites bloqués, et les passages par la recherche sécurisée (Google, Bing…) et par YouTube rendu plus sûr (site ou appli) : tes parents voient le nom du site (ex. « exemple.fr »), son type et l\'heure. Ils voient aussi si le filtrage est actif, en pause, coupé ou contourné, et depuis quand. Pendant 30 jours, ils voient aussi quand le filtre s’est arrêté, combien de temps et pourquoi si on le sait. Jamais les pages que tu consultes, ce que tu cherches, ni les vidéos que tu regardes.</string>
     <string name="shared_filter_log_allowed">En ce moment, TOUS les sites que tu visites sont notés. Seulement leur nom et l\'heure (pas le contenu), et pas seulement les sites bloqués. Tes parents ont activé ce réglage ; tu peux leur demander de le désactiver.</string>
     <string name="shared_safety_active">L\'analyse de bien-être est active. Le texte de tes notifications EST analysé SUR CET APPAREIL pour repérer un danger (harcèlement, mal-être, contact suspect…). Tes parents reçoivent seulement une ALERTE : la catégorie (ex. « harcèlement »), sa gravité, l\'application concernée, le nombre de fois et l\'heure — JAMAIS tes messages, jamais le texte. Ils voient aussi si l\'analyse est active ou coupée, et quand tu mets une pause (pas ce qu\'elle cache). Tu peux l\'arrêter ou mettre une pause.</string>
     <string name="shared_safety_pending">L\'analyse de bien-être attend ton accord. Le texte de tes notifications SERA analysé sur cet appareil (pour repérer un danger) UNIQUEMENT quand tu auras accordé l\'accès aux notifications et hors pause. Même alors, tes parents ne reçoivent qu\'une alerte (catégorie, gravité, application concernée, nombre de fois, heure) — jamais tes messages. Ils voient dès maintenant si l\'analyse est active ou non, et quand une pause est en cours.</string>
@@ -454,7 +465,7 @@
          peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
          dans l'écran système des applis d'administration de l'appareil. -->
     <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
-    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, le mode sans échec, la réinitialisation, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112) restent toujours possibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
+    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation et son arrêt forcé, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112), les appels, les SMS et Internet restent toujours possibles. Le mode sans échec et la réinitialisation restent toujours disponibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
     <string name="device_admin_removed_title">Autorisation retirée</string>
     <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
     <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
@@ -665,15 +676,18 @@
     </plurals>
 
     <!-- Réglages -->
-    <string name="reinforced_card_title">Contrôle renforcé</string>
-    <string name="reinforced_status_active">Actif</string>
-    <string name="reinforced_status_pending">En attente d\'activation</string>
-    <string name="reinforced_protection_uninstall">Désinstallation protégée</string>
-    <string name="reinforced_protection_settings">Réglages système verrouillés (heure, comptes, mode sans échec, réinitialisation, VPN, DNS privé, développeur)</string>
-    <string name="reinforced_protection_vpn">Filtrage web relancé automatiquement au démarrage</string>
-    <string name="reinforced_protection_suspensions">Mise en pause des applis garantie par Android</string>
-    <string name="reinforced_transparency_note">Tout reste visible : les appels d\'urgence (%1$s) fonctionnent toujours, et le mode Renforcé s\'arrête quand tes parents retirent cet appareil depuis leur application parent.</string>
-    <string name="reinforced_pending_hint">Cet appareil est relié en mode Renforcé, mais n\'est pas encore configuré comme propriétaire de l\'appareil. En attendant, il fonctionne comme le mode Standard.</string>
+    <string name="reinforced_title">Le mode Renforcé est actif</string>
+    <string name="reinforced_notice">Android peut mettre des applis en pause et protéger Supervision familiale contre la désinstallation et l’arrêt forcé. Tu gardes les appels, le 112, les SMS et Internet. Tes parents peuvent arrêter ce mode en retirant ce téléphone de leur application.</string>
+    <string name="reinforced_setup">Pendant les 30 premières minutes, les réglages restent accessibles pour remettre les comptes et couper le débogage USB.</string>
+    <string name="reinforced_suspended">Applis suspendues par Android · %1$d</string>
+    <string name="reinforced_protection_uninstall">Blocage de la désinstallation</string>
+    <string name="reinforced_control">Blocage de l’arrêt forcé et de l’effacement des données</string>
+    <string name="reinforced_protection_settings">Verrouillage des réglages</string>
+    <string name="reinforced_protection_vpn">VPN permanent du filtre web</string>
+    <string name="reinforced_yes">%1$s · actif</string>
+    <string name="reinforced_no">%1$s · inactif</string>
+    <string name="reinforced_exit">Pour recevoir le retrait, garde ton téléphone allumé et connecté à Internet. Le mode sans échec et la remise à zéro restent accessibles.</string>
+
     <string name="settings_all_ok_title">Tout fonctionne</string>
     <plurals name="settings_all_ok_text">
         <item quantity="one">%1$d autorisation nécessaire est activée.</item>
