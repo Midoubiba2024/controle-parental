@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
@@ -49,6 +48,7 @@ import fr.controleparental.child.data.ReportPrefs
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
 import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.enforce.DialerIntent
 import fr.controleparental.child.enforce.PolicyCache
 import fr.controleparental.child.enforce.PolicyClient
 import fr.controleparental.child.enforce.ReinforcedEnforcer
@@ -1155,17 +1155,8 @@ fun MyDataScreen(
  * DIT alors à l'enfant (aller voir un adulte) au lieu d'un bouton qui ne fait rien.
  */
 private fun openDialer(context: Context, number: String?): Boolean {
-    val intent = if (number != null) Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")) else Intent(Intent.ACTION_DIAL)
     AttentionCoordinator.onDialerOpening()   // aucun message ne sonne ni ne recouvre le 112 (LOT 36)
-    return try {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: RuntimeException) {
-        // Toute autre erreur d'ouverture (SecurityException, refus du fabricant…).
-        false
-    }
+    return DialerIntent.open(context, number)
 }
 
 /** Activité qui affiche cet écran (le contexte Compose peut l'envelopper). */

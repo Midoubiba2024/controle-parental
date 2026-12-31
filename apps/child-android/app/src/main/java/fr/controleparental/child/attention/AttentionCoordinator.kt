@@ -4,7 +4,6 @@ import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -32,6 +31,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.data.SupabaseClient
 import fr.controleparental.child.data.SupervisionStore
 import fr.controleparental.child.data.UsageStatsCollector
+import fr.controleparental.child.enforce.DialerIntent
 import fr.controleparental.child.enforce.RingController
 import fr.controleparental.child.enforce.RingPolicy
 import fr.controleparental.child.location.BootClock
@@ -484,24 +484,8 @@ object AttentionCoordinator {
     }
 
     /** Composeur, numéro pré-rempli — JAMAIS composé automatiquement. */
-    private fun dial(app: Context, locked: Boolean): Boolean {
-        val tel = Uri.parse("tel:${Config.EMERGENCY_NUMBER}")
-        val candidates = buildList {
-            if (locked) add(Intent(ACTION_EMERGENCY_DIAL, tel))
-            add(Intent(Intent.ACTION_DIAL, tel))
-        }
-        for (intent in candidates) {
-            try {
-                app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                return true
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: SecurityException) {
-            }
-        }
-        return false
-    }
-
-    private const val ACTION_EMERGENCY_DIAL = "com.android.phone.EmergencyDialer.DIAL"
+    private fun dial(app: Context, locked: Boolean): Boolean =
+        DialerIntent.open(app, Config.EMERGENCY_NUMBER, locked)
 
     // --- Accusés ---------------------------------------------------------------------
 
