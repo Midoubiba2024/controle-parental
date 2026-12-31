@@ -24,6 +24,8 @@ export interface SettingsFile {
 /** Nombre d’autorisations de la sauvegarde, null si elle ne rétablit pas le mode strict. */
 export function strictSiteCount({ filter, sites }: Settings): number | null {
   if (!filter || typeof filter !== "object" || !("whitelist_only" in filter) || !filter.whitelist_only) return null;
+  // Comme settings_restore : sans valeur explicite, le filtrage est actif.
+  if ("enabled" in filter && filter.enabled === false) return null;
   return Array.isArray(sites) ? sites.filter((site) => site?.action === "allow").length : 0;
 }
 

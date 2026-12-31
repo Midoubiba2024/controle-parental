@@ -69,7 +69,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
 
   // La liste noire et le journal peuvent aussi retirer plusieurs autorisations à la fois.
   const guardRemoval: GuardRemoval = (removed, apply) => {
-    if (f.policy?.whitelist_only && removed.length && (f.allowedCount === null || removed.length >= f.allowedCount)) {
+    if (f.policy?.enabled && f.policy.whitelist_only && removed.length && (f.allowedCount === null || removed.length >= f.allowedCount)) {
       if (document.activeElement instanceof HTMLElement) removalOpener.current = document.activeElement;
       setLastRemoval(() => apply);
     } else apply();
@@ -110,7 +110,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
 
   return (
     <div className="stack filter-page" style={{ gap: 18 }} {...page}>
-      {f.policy?.whitelist_only && (
+      {f.policy?.enabled && f.policy.whitelist_only && (
         <StrictWarning name={child.display_name} count={f.allowedCount} busy={f.busy("whitelist_only")}
           error={f.errorOf("whitelist_only")} reopen={() => f.save("whitelist_only", { whitelist_only: false })} />
       )}
@@ -187,6 +187,39 @@ type AllowSiteFn = (site: string, blockers: FilterRule[]) => Promise<{ error: st
 type Actions = ReturnType<typeof useActions>;
 interface Base { f: ReturnType<typeof useFilter> }
 
+/** Les deux interrupteurs peuvent mettre en vigueur la liste blanche stricte. */
+function FilterSwitch({ f, column, name }: Base & { column: "enabled" | "whitelist_only"; name: string }) {
+  const [asking, setAsking] = useState(false);
+  const opener = useReturnFocus<HTMLInputElement>(asking);
+  const policy = effectivePolicy(f.policy);
+  const checked = policy[column];
+  const strict = column === "whitelist_only" || policy.whitelist_only;
+  function save(value: boolean) {
+    setAsking(false);
+    f.save(column, { [column]: value });
+  }
+
+  return (
+    <>
+      <label className="check">
+        <input type="checkbox" ref={opener} checked={checked} aria-busy={f.busy(column)}
+          disabled={!checked && strict && f.allowedCount === null} aria-expanded={strict ? asking : undefined}
+          onChange={(e) => {
+            if (e.target.checked && strict) setAsking(true);
+            else save(e.target.checked);
+          }} />
+        <span>{column === "enabled"
+          ? <Trans k="views.filtering.status.enableToggle" tags={{ b: (c) => <b>{c}</b> }} params={{ name }} />
+          : <Trans k="views.filtering.safeSearch.whitelistOnly" tags={{ b: (c) => <b>{c}</b> }} />}</span>
+      </label>
+      <ActionError text={f.errorOf(column)} />
+      {asking && strict && !checked && f.allowedCount !== null && (
+        <StrictConfirm name={name} count={f.allowedCount} onCancel={() => setAsking(false)} onApply={() => save(true)} />
+      )}
+    </>
+  );
+}
+
 /* ------------------------- État + interrupteur général + presets --------- */
 function StatusCard({ f, child }: Base & { child: Child }) {
   const { t } = useI18n();
@@ -225,9 +258,7 @@ function StatusCard({ f, child }: Base & { child: Child }) {
         <Trans k="views.filtering.status.intro" tags={{ b: (c) => <b>{c}</b> }} />
       </p>
 
-      <SettingCheck saving={f} column="enabled" checked={enabled}>
-        <Trans k="views.filtering.status.enableToggle" tags={{ b: (c) => <b>{c}</b> }} params={{ name: child.display_name }} />
-      </SettingCheck>
+      <FilterSwitch f={f} column="enabled" name={child.display_name} />
       {!policy && (
         <p className="note" style={{ marginTop: 10 }}>
           <Info {...icSm} size={16} />
@@ -396,8 +427,6 @@ function DeviceStatusRow({ f, device, enabled }: Base & { device: FilterDeviceSt
 
 /* ------------------------- SafeSearch / YouTube / modes ------------------ */
 function SafeSearchCard({ f, name }: Base & { name: string }) {
-  const [asking, setAsking] = useState(false);
-  const opener = useReturnFocus<HTMLInputElement>(asking);
   const { t } = useI18n();
   // Avant le premier enregistrement : on affiche ce que le téléphone applique déjà.
   const p = effectivePolicy(f.policy);
@@ -436,20 +465,7 @@ function SafeSearchCard({ f, name }: Base & { name: string }) {
 
       <div className="filter-subbox">
         <h3 style={{ marginTop: 0 }}>{t("views.filtering.safeSearch.whitelistTitle")}</h3>
-        <label className="check">
-          <input type="checkbox" ref={opener} checked={p.whitelist_only} aria-busy={f.busy("whitelist_only")}
-            disabled={!p.whitelist_only && f.allowedCount === null} aria-expanded={asking}
-            onChange={(e) => {
-              if (e.target.checked) setAsking(true);
-              else f.save("whitelist_only", { whitelist_only: false });
-            }} />
-          <span><Trans k="views.filtering.safeSearch.whitelistOnly" tags={{ b: (c) => <b>{c}</b> }} /></span>
-        </label>
-        <ActionError text={f.errorOf("whitelist_only")} />
-        {asking && f.allowedCount !== null && (
-          <StrictConfirm name={name} count={f.allowedCount} onCancel={() => setAsking(false)}
-            onApply={() => { setAsking(false); f.save("whitelist_only", { whitelist_only: true }); }} />
-        )}
+        <FilterSwitch f={f} column="whitelist_only" name={name} />
         <p className="muted small" style={{ margin: "2px 0 0" }}>
           {t("views.filtering.safeSearch.whitelistHint")}
         </p>

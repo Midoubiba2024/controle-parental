@@ -59,9 +59,9 @@ export function OverviewStrictWarning({ child, refreshed }: { child: Child; refr
   useEffect(() => {
     let current = true;
     async function read() {
-      const policy = await supabase.from("filter_policy").select("whitelist_only").eq("child_id", child.id).maybeSingle();
+      const policy = await supabase.from("filter_policy").select("enabled, whitelist_only").eq("child_id", child.id).maybeSingle();
       if (!current || policy.error) return;
-      if (!policy.data?.whitelist_only) { setActive(false); return; }
+      if (!policy.data?.enabled || !policy.data.whitelist_only) { setActive(false); return; }
       const rules = await supabase.from("filter_rules").select("id", { count: "exact", head: true })
         .eq("child_id", child.id).eq("action", "allow");
       if (current) { setCount(rules.count); setActive(true); }
