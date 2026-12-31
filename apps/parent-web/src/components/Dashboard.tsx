@@ -21,6 +21,7 @@ import { useDeviceReportState, useRefreshReport, useReportInterval, type Refresh
 import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
 import { MessageZone, ZoneMessage } from "./MessageZone";
 import { ReportPill } from "./ReportPill";
+import { AlertSubjects } from "../lib/alertSubjects";
 import { alertView, isAlertType, loadCapabilities, useAlerts } from "../lib/alerts";
 import { receivingHere, registerServiceWorker, syncSubscription, unsubscribeThisDevice, usePushReminder } from "../lib/push";
 import { SosAlarm } from "./SosAlarm";
@@ -261,7 +262,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const retryChildren = () => { setChildrenFailure(null); void loadChildren(); };
 
   // --- LOT 14 : alertes de la famille (cloche + page), service worker ---------
-  const alerts = useAlerts(familyId);
+  const alerts = useAlerts(familyId, drawerOpen);
+  const openNotification = alerts.setTarget;
   // Rappel discret : notifications autorisées, mais cet appareil ne reçoit pas les
   // alertes de ce compte (aucun abonnement créé sans geste ; règles dans lib/push).
   const pushHint = usePushReminder(session.user.id, view);
@@ -289,13 +291,16 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
       .then(() => loadCapabilities())
       .then(async (caps) => offerPushHint(await syncSubscription(caps.vapid_public_key), caps.push_ready));
     // Clic sur une notification : la console ouverte va à la page concernée.
-    const open = (type: unknown, family: unknown, child: unknown) => {
+    const open = (type: unknown, family: unknown, child: unknown, id?: unknown) => {
+      if (typeof id === "string" && typeof family === "string") {
+        openNotification({ kind: "notification", id, family, child: typeof child === "string" ? child : null });
+      }
       openTarget(isAlertType(type) ? alertView(type) : "alerts",
         typeof family === "string" ? family : null, typeof child === "string" ? child : null);
     };
     const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: string; alertType?: unknown; familyId?: unknown; childId?: unknown } | null;
-      if (d?.type === "cp-open-alert") open(d.alertType, d.familyId, d.childId);
+      const d = e.data as { type?: string; alertType?: unknown; alertId?: unknown; familyId?: unknown; childId?: unknown } | null;
+      if (d?.type === "cp-open-alert") open(d.alertType, d.familyId, d.childId, d.alertId);
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
     // Console ouverte PAR la notification : cible passée dans l'adresse, puis retirée.
@@ -303,20 +308,26 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     if (params.has("alert")) {
       // LOT 20 — lien d'un SMS / WhatsApp de SOS : la fiche de CE SOS s'ouvre.
       const sos = params.get("sos");
-      if (sos) setFocusSos(sos);
-      open(params.get("alert"), params.get("family"), params.get("child"));
+      if (sos) {
+        setFocusSos(sos);
+        const family = params.get("family");
+        const child = params.get("child");
+        if (family && child) openNotification({ kind: "detail", family, child, table: "sos_events", id: sos });
+      }
+      open(params.get("alert"), params.get("family"), params.get("child"), params.get("alert_id"));
       // Lien court : la page SOS est déjà ouverte ; le SOS retrouvé, c'est celle de SON enfant.
       if (sos && !params.get("child")) {
         void findLinkedSos(sos).then((found) => {
           if (!found) return;
           setFocusSos(found.id);
+          openNotification({ kind: "detail", family: found.family_id, child: found.child_id, table: "sos_events", id: found.id });
           open("sos", found.family_id, found.child_id);
         });
       }
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
-  }, [openTarget, offerPushHint]);
+  }, [openTarget, offerPushHint, openNotification]);
 
   useEffect(() => { void loadFamilies(); }, [loadFamilies]);
   // LOT 15 : la famille courante a disparu (départ, suppression) → retour à la première.
@@ -730,7 +741,10 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           </div>
         </div>
         <SosAlarm userId={session.user.id} obscured={drawerOpen}
-          onOpen={(s) => openTarget("security", s.family_id, s.child_id)} />
+          onOpen={(s) => {
+            openNotification({ kind: "detail", family: s.family_id, child: s.child_id, table: "sos_events", id: s.id });
+            openTarget("security", s.family_id, s.child_id);
+          }} />
         <MessageZone>
           {notes.map((m) => (
             <ZoneMessage key={m.id} tone={m.tone} text={m.text} onClose={() => setNotes((cur) => cur.filter((x) => x.id !== m.id))} />
@@ -790,6 +804,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             l'enfant dans la clé : remontée au changement de famille et au premier
             chargement des enfants (bonus manuel jamais adressé à un enfant périmé). */}
         <ViewErrorBoundary key={`${view}:${view === "family" ? "" : view === "settings" || view === "alerts" ? familyId ?? "" : childId ?? ""}`} onRetry={resetFailedViews}>
+        <AlertSubjects.Provider value={alerts.subjects}>
         <NavigationContext.Provider value={steps.navigation}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
@@ -832,6 +847,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             : <CallsView obs={obs} familyId={familyId!} child={currentChild} />}
         </Suspense>
         </NavigationContext.Provider>
+        </AlertSubjects.Provider>
         </ViewErrorBoundary>
       </main>
       <HelpTooltipLayer helpMode={helpMode} onExitHelpMode={() => setHelpMode(false)} />

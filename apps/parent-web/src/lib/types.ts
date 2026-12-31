@@ -438,6 +438,7 @@ export interface GeofenceEvent {
   geofence_id: string | null;
   geofence_name: string | null;
   transition: GeofenceTransition;
+  created_at?: string;
   occurred_at: string;
 }
 

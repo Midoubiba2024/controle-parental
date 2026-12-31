@@ -1,3 +1,4 @@
+import { requestAnswered } from "./alertSubjects";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import { byApp, type ObservationData } from "./observation";
@@ -597,7 +598,7 @@ export function answerMessage(req: Pick<AccessRequest, "kind" | "payload">, choi
  * [unblock] : règles « Bloquer » du site à retirer d'abord (accord durable, confirmé).
  */
 export async function answerRequest(
-  req: Pick<AccessRequest, "id" | "kind" | "payload">, choice: RequestAnswerChoice,
+  req: Pick<AccessRequest, "id" | "child_id" | "kind" | "payload">, choice: RequestAnswerChoice,
   options: { app?: string | null; unblock?: string[] } = {},
 ): Promise<{ decided: boolean; error: string | null }> {
   const { data, error } = await supabase.rpc("request_answer", {
@@ -607,7 +608,9 @@ export async function answerRequest(
     p_day: dayKey(0), p_unblock: options.unblock ?? [],
   });
   if (error) return { decided: false, error: errorMessage(error) };
-  return { decided: (data as { decided?: boolean } | null)?.decided === true, error: null };
+  const decided = (data as { decided?: boolean } | null)?.decided === true;
+  if (decided) requestAnswered(req.child_id, req.id);
+  return { decided, error: null };
 }
 
 /** Retire un accord donné pour la journée. */

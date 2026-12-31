@@ -1,3 +1,4 @@
+import { useAlertSubjects } from "../../lib/alertSubjects";
 import { Fragment, useEffect, useState } from "react";
 import { useFocusOnMount, useReturnFocus } from "../../lib/focus";
 import { useReloadHold } from "../../lib/reloadHold";
@@ -34,6 +35,7 @@ import { DOW_LABELS, DOW_ORDER, dowBit, dowMaskHas, dowMaskLabel, hhmmToMinutes,
 
 export function SecurityView({ familyId, child, focusSos }: { familyId: string; child: Child; focusSos?: string | null }) {
   const { t, fmt } = useI18n();
+  const { open } = useAlertSubjects();
   const loc = useLocation(familyId, child.id);
   // LOT 20 — fiche d'un SOS de l'historique ouverte (lien d'un SMS / WhatsApp : ?sos=…).
   const [detailsId, setDetailsId] = useState<string | null>(focusSos ?? null);
@@ -84,7 +86,10 @@ export function SecurityView({ familyId, child, focusSos }: { familyId: string; 
                   </td>
                   <td>
                     <button type="button" className="ghost" aria-expanded={detailsId === s.id}
-                      onClick={() => setDetailsId(detailsId === s.id ? null : s.id)}>
+                      onClick={() => {
+                        if (detailsId !== s.id) open({ kind: "detail", table: "sos_events", child: child.id, id: s.id });
+                        setDetailsId(detailsId === s.id ? null : s.id);
+                      }}>
                       {t(detailsId === s.id ? "views.security.history.hideDetails" : "views.security.history.showDetails")}
                     </button>
                   </td>
@@ -121,6 +126,7 @@ function SosBanner({ sos, loc, childName }: {
 }) {
   const { t, fmt } = useI18n();
   // Propre à ce SOS, un suivi par bouton : « Appeler », l'autre bouton et les autres SOS restent utilisables.
+  const { open } = useAlertSubjects();
   const sending = useActions();
   const [notReread, setNotReread] = useState<SosButton | null>(null);   // envoi accepté, relecture en échec
   /**
@@ -128,6 +134,7 @@ function SosBanner({ sos, loc, childName }: {
    * d'une relecture, jamais du bouton. Refusé : déjà fait (`done`) par quelqu'un d'autre n'est pas une erreur.
    */
   function send(button: SosButton, write: typeof ackSos, done: (status: SosEvent["status"]) => boolean) {
+    open({ kind: "detail", table: "sos_events", child: sos.child_id, id: sos.id });
     const reread = () => atMost(loc.refresh(), REREAD_MAX_MS, null);
     let accepted = false;
     void sending.run(button, async () => {
@@ -251,6 +258,7 @@ function ZonesCard({ familyId, child, loc }: {
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState<{ zone: Geofence | null } | null>(null);   // zone nulle : nouvelle zone
+  const { watch } = useAlertSubjects();
   const zones = useActions();
   // Formulaire fermé : le focus et l'écran reviennent en haut de la carte.
   const opener = useReturnFocus<HTMLButtonElement>(editing !== null);
@@ -308,7 +316,7 @@ function ZonesCard({ familyId, child, loc }: {
                   })}
                 </div>
                 {g.expected_minute != null && g.notify_enter && (
-                  <div className="muted small">{t("views.security.zones.expected", {
+                  <div ref={watch({ kind: "not_arrived", child: child.id, id: g.id, minute: g.expected_minute })} className="muted small">{t("views.security.zones.expected", {
                     time: minutesToHHMM(g.expected_minute), days: dowMaskLabel(g.expected_days ?? EXPECTED_DAYS_DEFAULT) })}</div>
                 )}
               </div>
@@ -472,6 +480,7 @@ function AlertsCard({ familyId, child, loc }: {
   const unseen = loc.alerts.filter((a) => !a.acknowledged_at);
   const shown = loc.alerts.slice(0, 20);
   const sel = useEraseSelection(shown.map((a) => a.id));
+  const { open } = useAlertSubjects();
   const marking = useActions();
   const { erased, onErased, page } = useErased(loc.reload);
   if (loc.alerts.length === 0 && !erased) return null;
@@ -490,7 +499,10 @@ function AlertsCard({ familyId, child, loc }: {
               <td className="t-badge" data-label={t("common.cellLabel", { label: t("views.security.alerts.colState") })}>{a.acknowledged_at
                 ? <span className="badge good">{t("views.security.alerts.seen")}</span>
                 : <button className="link" aria-busy={marking.busy(a.id)}
-                    onClick={() => marking.run(a.id, () => acknowledgeAlert(a.id), loc.reload)}>{t("views.security.alerts.markSeen")}</button>}
+                    onClick={() => {
+                      open({ kind: "detail", table: "safety_alerts", child: child.id, id: a.id });
+                      marking.run(a.id, () => acknowledgeAlert(a.id), loc.reload);
+                    }}>{t("views.security.alerts.markSeen")}</button>}
                 <ActionError text={marking.errorOf(a.id)} />
               </td>
             </tr>
