@@ -266,19 +266,27 @@ const politique = (s) => s.tables.filter_policy[0];
 
 // Demande du parent du 25/12/2026 : « Renforcé » choisi dans la fiche de l'enfant redevenait « Standard » en
 // revenant sur la page. Ce n'était pas un réglage, seulement le mode du prochain code d'appairage.
-cas("Famille : la fiche dit le vrai mode du téléphone, le choix ne concerne que le prochain appairage", "family", null, async ({ s, page }) => {
+cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android et le code reste Standard", "family", (t) => { t.device_status[0].is_device_owner = false; }, async ({ s, page }) => {
   const reel = page.getByTestId("current-mode");
   egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
-  const choix = page.getByLabel("Mode du téléphone à relier");
-  verifier(await page.getByText(/Ce choix ne change pas le téléphone déjà relié/).isVisible(), "portée du choix, dite à côté");
+  egal(await page.locator('select[id^="mode-"], option[value="reinforced"]').count(), 0, "aucun choix de mode");
+  verifier(await page.getByText(/toujours en mode Standard/).isVisible(), "mode du prochain appairage");
   egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "aucune invitation à effacer le téléphone");
-  const renforce = choix.locator('option[value="reinforced"]');
-  egal(await renforce.textContent(), "Renforcé (bientôt disponible)", "option annoncée");
-  verifier(await renforce.evaluate((option) => option.disabled && option.matches(':disabled')), "Renforcé ne peut pas être choisi");
-  verifier(await page.getByText(/uniquement en mode Standard/).isVisible(), "disponibilité expliquée sous la liste");
-  await choix.press("ArrowDown");
-  egal(await choix.inputValue(), "standard", "Standard reste sélectionné au clavier");
-  egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "le vrai mode n'a pas changé");
+  await page.getByRole("button", { name: "Passer en mode Renforcé" }).click();
+  for (const texte of [/Le 112/, /synchronisation/, /câble de données/]) {
+    await page.getByText(texte).first().waitFor();
+    await page.getByRole("button", { name: "Étape suivante" }).click();
+  }
+  await page.getByText(/tapez ACTIVER/).waitFor();
+  const lien = page.getByRole("link", { name: /assistant Windows/ });
+  const [archive] = await Promise.all([page.waitForEvent("download"), lien.click()]);
+  egal(archive.suggestedFilename(), "mode-renforce.zip", "assistant Windows téléchargé");
+  egal(await archive.failure(), null, "téléchargement terminé");
+  egal(propre(await reel.innerText()), "Mode du téléphone : Standard", "le téléchargement ne suffit pas");
+  s.tables.device_status[0].is_device_owner = true;
+  await page.getByText(/Mode Renforcé actif/).waitFor({ timeout: 15000 });
+  egal(await lien.count(), 0, "fermeture automatique du guide");
+  egal(propre(await reel.innerText()), "Mode du téléphone : Renforcé", "confirmation Android");
   await page.getByRole("button", { name: "Générer un code d’appairage" }).click();
   await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
   egal(s.recues("RPC pairing_start")[0].corps.p_mode, "standard", "mode envoyé avec le code");

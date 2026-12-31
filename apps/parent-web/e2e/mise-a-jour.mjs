@@ -851,11 +851,10 @@ cas("mon-nom", "Réglage enregistré : il ne bloque pas la version suivante", as
   await nom.fill("Maman Durand ");
   await p.page.locator("form", { has: nom }).getByRole("button", { name: "Enregistrer" }).click();
   await p.page.getByText("Nom enregistré.").waitFor();
-  // Liste hors formulaire : choisir le mode du prochain appareil n'est pas une saisie en cours.
-  const mode = p.page.locator(`#mode-${LEA.id}`);
-  p.verifie(await mode.locator('option[value="reinforced"]').evaluate((option) => option.disabled && option.matches(':disabled')), "Renforcé est indisponible");
-  await mode.selectOption("standard");
-  p.verifie(await mode.inputValue() === "standard", "le choix du prochain téléphone reste Standard");
+  p.verifie(await p.page.locator(`#mode-${LEA.id}, option[value="reinforced"]`).count() === 0, "aucun mode à choisir");
+  p.verifie(await p.page.getByText(/toujours en mode Standard/).isVisible(), "le prochain appairage reste Standard");
+  await p.page.getByRole("button", { name: "Passer en mode Renforcé" }).first().click();
+  await p.page.getByRole("button", { name: "Fermer le guide" }).click();
   p.publier();
   p.verifie(await p.seMetAJour(), "nom enregistré, puis nouvelle version publiée : la mise à jour part");
   await nom.waitFor();

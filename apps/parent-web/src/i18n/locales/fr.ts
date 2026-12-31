@@ -3070,7 +3070,7 @@ const fr = {
       deviceRevokeConfirm: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
       // Appareil en mode Renforcé (app propriétaire de l'appareil) : le retrait le fait
       // sortir DÉFINITIVEMENT de ce mode.
-      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra refaire toute son installation (réinitialisation du téléphone comprise). Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
+      deviceRevokeConfirmReinforced: "Retirer « {name} » ? Il perdra immédiatement tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait — l’application rend son statut de propriétaire de l’appareil et redevient désinstallable. Un nouvel appairage avec un nouveau code ne rétablit pas le mode Renforcé : il faudra réactiver ce mode par câble. Pour recevoir ce retrait, le téléphone doit être allumé et connecté à Internet dans les 30 jours ; au-delà, il reste dans ce mode et l’application ne pourra être retirée qu’en réinitialisant le téléphone.",
       deviceRevokeConfirmButton: "Retirer l’appareil",
       // LOT 24 — appareils distinguables (incident du 10/12/2026 : deux téléphones du même modèle, le
       // mauvais retiré). {date} = date et heure d'appairage ; {ago} = « il y a 3 min ».
@@ -3086,7 +3086,7 @@ const fr = {
         silentSuggest: "Ce téléphone ne donne plus de nouvelles ({ago}). Le retirer ?",
         silentSuggestButton: "Retirer ce téléphone",
         revokeConfirm: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Pour le réutiliser, il faudra l’appairer à nouveau avec un nouveau code.",
-        revokeConfirmReinforced: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait ; un nouvel appairage ne le rétablit pas (il faudra refaire toute l’installation, réinitialisation comprise). Il doit être allumé et connecté dans les 30 jours pour recevoir ce retrait.",
+        revokeConfirmReinforced: "Retirer {name}, appairé le {date}, {seen} ? Il ne sera plus supervisé : toutes les restrictions seront levées sur ce téléphone, et il perdra tout accès aux données de {child}. Ce téléphone est en mode Renforcé : il quitte ce mode DÉFINITIVEMENT dès qu’il reçoit le retrait ; un nouvel appairage ne le rétablit pas (il faudra refaire l’activation par câble). Il doit être allumé et connecté dans les 30 jours pour recevoir ce retrait.",
         revokeWarnInService: "Attention : ce téléphone semble être celui en service. L’autre ({other}, appairé le {date}) ne donne plus de nouvelles ({ago}).",
         revokeOtherInstead: "Retirer plutôt l’autre",
       },
@@ -3151,6 +3151,20 @@ const fr = {
       },
       deviceRevokeCancel: "Annuler",
       // Mode d'appareil (valeurs de l'enum DeviceMode).
+      usb: {
+        start: "Passer en mode Renforcé",
+        close: "Fermer le guide",
+        progress: "Étape {step} sur 4",
+        previous: "Étape précédente",
+        next: "Étape suivante",
+        effects: "Android suspend les applis bloquées et protège Supervision familiale contre la désinstallation, l’arrêt forcé et l’effacement des données sur Android 11 et plus. Le VPN reste actif si le filtre est voulu. Le 112, les appels, les SMS, Internet, le mode sans échec et la remise à zéro restent accessibles. L’enfant est prévenu.",
+        prepare: "Avec votre enfant, ouvrez Supervision familiale à jour et activez le verrouillage de l’écran à distance. Gardez un seul utilisateur Android, sans profil secondaire. Vérifiez la synchronisation et vos moyens de reconnexion avant de retirer temporairement les comptes à la demande de l’assistant. Aucune réinitialisation nécessaire.",
+        cable: "Sur le téléphone, dans À propos, touchez sept fois Numéro de build. Dans les options pour les développeurs, activez le débogage USB. Branchez ce seul téléphone au PC Windows avec un câble de données et autorisez ce PC. Sur Samsung, le Bloqueur automatique peut refuser la connexion.",
+        run: "Sur le PC, extrayez le ZIP et double-cliquez sur Activer-ModeRenforce.cmd. Suivez les vérifications, puis tapez ACTIVER. Dès la confirmation, remettez les comptes et coupez le débogage USB dans les 30 minutes avant le verrouillage éventuel des réglages. Rétablissez le Bloqueur automatique sur Samsung.",
+        download: "Télécharger l’assistant Windows (ZIP)",
+        wait: "En attente de la confirmation du téléphone. Le guide se fermera automatiquement.",
+        active: "Mode Renforcé actif. Après l’activation, vous avez 30 minutes pour remettre les comptes et couper le débogage USB. Pour quitter ce mode, retirez ce téléphone de la famille et gardez-le connecté à Internet jusqu’à confirmation dans l’application enfant, dans les 30 jours.",
+      },
       deviceMode: {
         standard: "Standard",
         reinforced: "Renforcé",
@@ -3343,17 +3357,11 @@ const fr = {
       },
 
       pairing: {
-        modeStandard: "Standard",
-        modeReinforced: "Renforcé (bientôt disponible)",
         generate: "Générer un code d’appairage",
         title: "Appairage de l’appareil",
-        hint: "Un code à usage unique de 10 caractères (chiffres et lettres) relie l’appli enfant à cette famille.",
+        hint: "L’appairage se fait toujours en mode Standard. Un code à usage unique de 10 caractères (chiffres et lettres) relie l’appli enfant à cette famille.",
         // Mode du téléphone déjà relié, tel qu'il est vraiment (en haut de la fiche de l'enfant).
         currentMode: "Mode du téléphone : <b>{mode}</b>",
-        // Choix qui ne vaut que pour le code à générer.
-        modeLabel: "Mode du téléphone à relier",
-        modeOnlyNew: "Ce choix ne change pas le téléphone déjà relié : le mode se décide au moment de l’appairage.",
-        modeReinforcedNote: "Pour le moment, vous pouvez relier un téléphone uniquement en mode Standard.",
         kicker: "Code d’appairage",
         // {time} = heure d'expiration (« 10:42 »).
         expiresAt: "Expire à {time} · usage unique",
