@@ -15,6 +15,18 @@ data class SetupWindow(val remaining: Long, val elapsed: Long, val wall: Long, v
     }
 
     companion object {
-        const val DURATION = 30 * 60_000L
+        /** Durée livrée, figée dans le code : aucune propriété de construction ne la change. */
+        const val PRODUCTION_DURATION = 30 * 60_000L
+        private const val E2E_BUILD_TYPE = "e2e"
+
+        /** Seule la variante d'essai e2e (jamais livrée) peut raccourcir la fenêtre. */
+        fun durationFor(buildType: String, configured: Long): Long =
+            if (buildType == E2E_BUILD_TYPE && configured in 1L..PRODUCTION_DURATION) configured
+            else PRODUCTION_DURATION
+
+        val DURATION: Long = durationFor(
+            fr.controleparental.child.BuildConfig.BUILD_TYPE,
+            fr.controleparental.child.BuildConfig.SETUP_WINDOW_MS,
+        )
     }
 }

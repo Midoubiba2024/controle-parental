@@ -4,7 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SetupWindowTest {
-    private val start = SetupWindow(SetupWindow.DURATION, 10_000, 10_000_000, 4)
+    private val start = SetupWindow(SetupWindow.PRODUCTION_DURATION, 10_000, 10_000_000, 4)
+
+    @Test fun `hors variante e2e la fenêtre livrée reste de trente minutes`() {
+        assertEquals(1_800_000L, SetupWindow.PRODUCTION_DURATION)
+        assertEquals(1_800_000L, SetupWindow.durationFor("release", 180_000L))
+        assertEquals(1_800_000L, SetupWindow.durationFor("debug", 1L))
+        assertEquals(1_800_000L, SetupWindow.durationFor("e2e", 0L))
+        assertEquals(1_800_000L, SetupWindow.durationFor("e2e", 99_000_000L))
+        assertEquals(180_000L, SetupWindow.durationFor("e2e", 180_000L))
+        // Les tests JVM tournent sur la variante debug : la durée effective y est celle livrée.
+        assertEquals(1_800_000L, SetupWindow.DURATION)
+    }
 
     @Test fun `trente minutes même si le parent recule son horloge`() {
         val checkpoint = start.at(610_000, 1_000_000, 4)
