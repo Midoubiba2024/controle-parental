@@ -31,7 +31,7 @@ export default {
     const restrictions = async () => restrictionsEnVigueur(await tel.shell("dumpsys user"));
     // Le verrou livré ferme aussi les options développeur, donc adb : la variante d'essai s'en passe
     // (ReinforcedPolicy, tenu par ReinforcedPolicyTest). Tout le reste du verrou est celui des familles.
-    const VERROU = ["no_config_date_time", "no_modify_accounts", "no_add_user", "no_config_vpn", "no_config_private_dns"];
+    const VERROU = ["no_config_date_time", "no_modify_accounts", "no_add_user", "no_config_vpn", "disallow_config_private_dns"];
     const vpn = async () => (await tel.shell("settings get secure always_on_vpn_app")).trim();
     const secours = (r) => {
       const interdites = r.filter((x) => /^(no_safe_boot|no_factory_reset|no_outgoing_calls|no_sms|no_config_wifi|no_config_mobile_networks|no_airplane_mode)$/.test(x));
@@ -169,7 +169,8 @@ export default {
         const r = await jusqua(async () => {
           const etat = await restrictions();
           return VERROU.every((v) => etat.includes(v)) && etat;
-        }, { delai: 210_000, pas: 3_000, quoi: "le verrou après la fenêtre accélérée du banc" });
+        }, { delai: 210_000, pas: 3_000, quoi: "le verrou après la fenêtre accélérée du banc" })
+          .catch(async (e) => { throw new Error(`${e.message} — en vigueur : ${(await restrictions()).join(", ") || "rien"}`); });
         secours(r);
         return "Réglages verrouillés, voies de secours libres.";
       });
