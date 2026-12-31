@@ -152,6 +152,9 @@ function Trouver-Adb {
 
 function Invoquer-Adb {
     param([string[]]$Arguments)
+    # Sans -n, « adb shell » lit le clavier de l'assistant et avale la réponse
+    # du parent : ACTIVER n'arrivait jamais jusqu'à la question.
+    if ($Arguments[0] -eq 'shell') { $Arguments = @('shell', '-n') + @($Arguments | Select-Object -Skip 1) }
     # Les messages natifs (y compris les erreurs) ne sont jamais réaffichés.
     # En 5.1, une ligne sur stderr peut sinon interrompre le script avant
     # la lecture du code retour (notamment si Android a retiré l’admin).

@@ -5,7 +5,7 @@ param([switch]$GarderTemp, [switch]$WindowsPowerShell)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $assistant = (Resolve-Path (Join-Path $PSScriptRoot '..\Activer-ModeRenforce.ps1')).Path
-$fauxAdb = (Resolve-Path (Join-Path $PSScriptRoot 'adb.cmd')).Path
+$fauxAdb = (Resolve-Path (Join-Path $PSScriptRoot $(if ($IsWindows) { 'adb.cmd' } else { 'adb.sh' }))).Path
 $racineTemp = Join-Path $PSScriptRoot ('.tmp-tests-' + [Guid]::NewGuid().ToString('N'))
 $reussites = 0
 $echecs = 0

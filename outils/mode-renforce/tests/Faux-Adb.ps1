@@ -1,6 +1,11 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $scenario = $env:FAUX_ADB_SCENARIO
+# Comme le vrai adb : « shell » avale l'entrée de l'assistant, sauf avec -n.
+if ($args[0] -eq 'shell') {
+    if ($args[1] -eq '-n') { $args = @('shell') + @($args | Select-Object -Skip 2) }
+    else { [void][Console]::In.ReadToEnd() }
+}
 $cle = ($args -join ' ')
 if ($env:FAUX_ADB_JOURNAL) {
     Add-Content -LiteralPath $env:FAUX_ADB_JOURNAL -Value $cle -Encoding UTF8
