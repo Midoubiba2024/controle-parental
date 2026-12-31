@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
+import { strFromU8, unzipSync } from "fflate";
 import { creerServeur, demarrer, jusquA, pause } from "./lib/console-simulee.mjs";
 import { TABLES, USER } from "./fixtures.mjs";
 
@@ -282,6 +283,9 @@ cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android
   const [archive] = await Promise.all([page.waitForEvent("download"), lien.click()]);
   egal(archive.suggestedFilename(), "mode-renforce.zip", "assistant Windows téléchargé");
   egal(await archive.failure(), null, "téléchargement terminé");
+  const contenu = unzipSync(readFileSync(await archive.path()));
+  egal(Object.keys(contenu).sort().join(", "), "Activer-ModeRenforce.cmd, Activer-ModeRenforce.ps1, LISEZ-MOI.md", "seuls fichiers livrés");
+  verifier(!/[^\r]\n/.test(strFromU8(contenu["Activer-ModeRenforce.cmd"])), "lanceur aux fins de ligne Windows");
   egal(propre(await reel.innerText()), "Mode du téléphone : Standard", "le téléchargement ne suffit pas");
   s.tables.device_status[0].is_device_owner = true;
   await page.getByText(/Mode Renforcé actif/).waitFor({ timeout: 15000 });

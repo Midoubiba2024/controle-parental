@@ -156,9 +156,15 @@ export default defineConfig({
 
 /** Liste fermée pour que ni adb, ni les APK temporaires, ni les essais ne soient livrés. */
 function assistantWindows(): Plugin {
+  // Date fixe : la même source donne toujours exactement la même archive.
+  const mtime = new Date(2026, 0, 1);
   const archive = () => zipSync(Object.fromEntries(
-    ["Activer-ModeRenforce.cmd", "Activer-ModeRenforce.ps1", "LISEZ-MOI.md"].map(name =>
-      [name, readFileSync(new URL("../../outils/mode-renforce/" + name, import.meta.url))]),
+    ["Activer-ModeRenforce.cmd", "Activer-ModeRenforce.ps1", "LISEZ-MOI.md"].map(name => {
+      const source = readFileSync(new URL("../../outils/mode-renforce/" + name, import.meta.url));
+      // cmd.exe attend des fins de ligne Windows, que le dépôt n'impose pas.
+      const contenu = name.endsWith(".cmd") ? Buffer.from(source.toString("utf8").replace(/\r?\n/g, "\r\n")) : source;
+      return [name, [new Uint8Array(contenu), { mtime }]];
+    }),
   ));
   return {
     name: "assistant-windows",
