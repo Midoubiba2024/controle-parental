@@ -130,7 +130,7 @@ const fr = {
       supervision_stopped: "Rien n’a été relevé : la supervision est arrêtée sur le téléphone (l’enfant doit rouvrir l’application). Seul l’état des autorisations a été envoyé.",
     },
     // Ligne au-dessus des commandes : {date} = date du jour en toutes lettres.
-    headerDate: "{date}",
+    headerDate: "{date} · {time}",
     childLabel: "Enfant",
     familyLabel: "Famille",
     navLabel: "Navigation principale",
