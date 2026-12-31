@@ -338,6 +338,7 @@ try {
     retiree.removed_at = etat.iso();
     etat.applis.push({ ...retiree, id: "inv-neuve", package_name: "fr.exemple.neuve", app_label: "Appli toute neuve", first_seen_at: etat.iso(), removed_at: null });
     etat.appels.push({ ...etat.appels[0], id: "call-neuf", occurred_at: etat.iso(2 * MIN), created_at: etat.iso() });
+    const releveA = await page.evaluate(() => Date.now());
     etat.releve();
     await avancer(page, etat, 30 * S);
     await attendre(async () => CHAQUE_MINUTE.test(await texte(pastille)), "pastille « environ chaque minute »");
@@ -365,7 +366,12 @@ try {
 
     // Le téléphone s'endort après avoir répondu : ni « rien reçu », ni « chaque minute », ni vert.
     await avancer(page, etat, 5 * MIN);
-    await dit(pastille, /^Appareil de Léa · relevé il y a 5 min Plus aucun relevé reçu pour l’instant$/);
+    await dit(pastille, /^Appareil de Léa · relevé il y a \d+ min Plus aucun relevé reçu pour l’instant$/);
+    // L'horloge de la page suit aussi le temps réel : le chiffre exact dépend de la machine. Redessiné
+    // une fois par minute, il ne doit jamais retarder de plus d'une minute sur l'âge réel du relevé.
+    const lu = Number(/il y a (\d+) min/.exec(await texte(pastille))[1]);
+    const reel = Math.floor((await page.evaluate(() => Date.now()) - releveA) / MIN);
+    assert.ok(reel >= 5 && (lu === reel || lu === reel - 1), `âge affiché : ${lu} min, âge réel : ${reel} min`);
     assert.match(await pastille.getAttribute("class"), /stale/);
     ok("des relevés arrivaient, puis plus rien : la pastille le dit, et n'est plus verte");
 
