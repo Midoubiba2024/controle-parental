@@ -12,10 +12,19 @@ import org.json.JSONObject
 /** Application immédiate des règles déjà connues quand dpm rend l'app propriétaire. */
 object ReinforcedActivation {
 
-    fun applyNow(context: Context) {
+    suspend fun applyNow(context: Context) {
         val app = context.applicationContext ?: context
         val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return
-        if (!store.isEnrolled) return
+        val device = SupervisionStore.current.value?.deviceId ?: return
+        whileEnrolled(device) {
+            if (store.isEnrolled) applyLocked(app)
+        }
+    }
+
+    internal suspend fun whileEnrolled(device: String, apply: () -> Unit) =
+        Unenrollment.ifStillEnrolled(device, apply)
+
+    private fun applyLocked(app: Context) {
         val enforcer = runCatching { ReinforcedEnforcer(app) }.getOrNull() ?: return
         if (!enforcer.isDeviceOwner()) return
         val cache = PolicyCache(app)
