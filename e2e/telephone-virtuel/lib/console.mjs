@@ -7,6 +7,15 @@ import { extname, join, normalize } from "node:path";
 import { jusqua } from "./outils.mjs";
 import { retenir } from "./secrets.mjs";
 
+/**
+ * Bouton « Retirer l’appareil … » d'un téléphone. Quand l'enfant a déjà eu un téléphone du même
+ * nom, la console y ajoute la date d'appairage (LOT 24) ; un téléphone retiré n'a plus de bouton.
+ */
+export function boutonRetirer(nomAppareil) {
+  const nom = nomAppareil.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^Retirer l’appareil ${nom}( · appairé le \\d{2}/\\d{2} à \\d{2}:\\d{2})?$`);
+}
+
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 
@@ -165,7 +174,7 @@ export class ConsoleParent {
     await this.page.reload();
     await this.allerFamille();
     const carte = this.page.locator(".child-card").filter({ hasText: prenom }).first();
-    await carte.getByRole("button", { name: `Retirer l’appareil ${nomAppareil}`, exact: true }).first().click();
+    await carte.getByRole("button", { name: boutonRetirer(nomAppareil) }).first().click();
     await carte.getByRole("button", { name: "Retirer l’appareil", exact: true }).click();
     await this.page.waitForTimeout(1_500);
   }
