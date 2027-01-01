@@ -32,6 +32,7 @@ d'intrusivité adaptatif selon l'âge.
 | [`21-RELEVES.md`](21-RELEVES.md) | **LOT 17** — **relevés** : fréquence réglable par enfant (1 à 240 min), « Actualiser maintenant », envois immédiats sur événement, règles appliquées en moins de 15 s, accusé de l'appareil, registre d'export RGPD (`app.rgpd_export_parts`) |
 | [`22-MISES-A-JOUR-AUTO.md`](22-MISES-A-JOUR-AUTO.md) | **LOT 18** — **mises à jour automatiques** : app enfant installée seule dès la validation (Release `app-enfant`, PackageInstaller sans appui, report pendant un SOS / appel), console qui passe seule à la nouvelle version sans perdre une saisie |
 | [`28-CORAN.md`](28-CORAN.md) | **Onglet « Coran »** de l'application enfant : étapes, exactitude du texte, sources et droits |
+| [`30-AJOUTS-DECIDES.md`](30-AJOUTS-DECIDES.md) | **Fiche mémoire** : tous les ajouts décidés par le parent, leur état et leur ordre |
 
 ## État du projet
 
