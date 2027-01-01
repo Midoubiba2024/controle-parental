@@ -114,7 +114,7 @@ class AppelsDansLeReleveTest {
         assertFalse(envoi.requete.url.toString().contains("39980001"))
         assertFalse(envoi.requete.headers.toString().contains("39980001"))
         val corps = JSONObject(envoi.corps)
-        assertEquals(setOf("p_device_id", "p_calls"), corps.keySet())
+        assertEquals(setOf("p_device_id", "p_calls"), corps.keys().asSequence().toSet())
         assertEquals("telephone-lea", corps.getString("p_device_id"))
         assertEquals("+33639980001", corps.getJSONArray("p_calls").getJSONObject(0).getString("number"))
         // Aucune autre requête ne porte le numéro.
