@@ -77,9 +77,12 @@ jobs:
       - name: Construire les APK livrés (debug, release) et l'APK d'essai
         working-directory: apps/child-android
         run: |
-          ./gradlew :app:assembleWithBgLocationDebug :app:assembleWithBgLocationRelease
+          ./gradlew :app:assembleWithBgLocationDebug :app:assembleWithBgLocationRelease :app:verifierDependancesReveil
           ./gradlew :app:assembleWithBgLocationE2e -PsupabaseUrl=http://10.0.2.2:54321
           find app/build/outputs/apk -name '*.apk' | sort
+
+      - name: Réveil instantané (manifeste fusionné et classes de l'APK release)
+        run: python3 e2e/telephone-virtuel/garde-fous-reveil.py "$LIVRE_RELEASE"
 
       - name: Outils du parcours (choix des scénarios, pages qui défilent, réseau du téléphone)
         run: node --test e2e/telephone-virtuel/essais/*.test.mjs

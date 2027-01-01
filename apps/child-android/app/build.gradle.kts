@@ -237,6 +237,20 @@ android {
     }
 }
 
+// Les AAR ne conservent pas leur version Maven dans le DEX. Vérifier la résolution
+// de la variante exacte en plus des composants et des classes de l'APK en CI.
+tasks.register("verifierDependancesReveil") {
+    val runtime = configurations.named("withBgLocationReleaseRuntimeClasspath")
+    doLast {
+        val modules = runtime.get().incoming.resolutionResult.allComponents.mapNotNull { it.moduleVersion }
+        val distributeur = modules.single { it.group == "org.unifiedpush.android" && it.name == "embedded-fcm-distributor" }
+        val tink = modules.filter { it.group == "com.google.crypto.tink" }
+        check(distributeur.version == "3.1.0") { "Version inattendue du distributeur : $distributeur" }
+        check(tink.singleOrNull()?.name == "tink-android") { "Tink Android seul attendu : $tink" }
+        println("Réveil release : $distributeur, $tink")
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
