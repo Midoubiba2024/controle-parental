@@ -433,7 +433,8 @@ const RPC_AVEC_ETAT = {
     const a = (table) => tables[table].filter((l) => l.child_id === args.p_child);
     const { daily_limit_minutes } = a("access_policies")[0] ?? {};
     return { version: 1, rules: { daily_limit_minutes }, day_limits: [], schedules: [], places: [], filter: null,
-      apps: a("app_rules").map(({ target_type, target_value, action, daily_limit_minutes: limite }) => ({ target_type, target_value, action, daily_limit_minutes: limite })),
+      apps: a("app_rules").map(({ target_type, target_value, action, daily_limit_minutes, parent_note }) =>
+        ({ target_type, target_value, action, daily_limit_minutes, parent_note: parent_note ?? null })),
       sites: a("filter_rules").map(({ domain, action, note }) => ({ domain, action, note })) };
   },
   settings_restore(args, tables) {
@@ -441,7 +442,12 @@ const RPC_AVEC_ETAT = {
     Object.assign(tables.access_policies.find((p) => p.child_id === args.p_child), rules);
     const famille = tables.children.find((c) => c.id === args.p_child).family_id;
     tables.app_rules = [...tables.app_rules.filter((r) => r.child_id !== args.p_child),
-      ...apps.map((r) => ({ id: randomUUID(), family_id: famille, child_id: args.p_child, ...r }))];
+      ...apps.map((r) => {
+        const avant = tables.app_rules.find((a) => a.child_id === args.p_child &&
+          a.target_type === r.target_type && a.target_value === r.target_value);
+        return { id: avant?.id ?? randomUUID(), family_id: famille, child_id: args.p_child,
+          parent_note: avant?.parent_note ?? null, ...r };
+      })];
     return { apps: apps.length, sites: 0, schedules: 0, places: 0 };
   },
   /** « À table ! » et sa fin (0101) : une commande par appareil actif de la famille. */

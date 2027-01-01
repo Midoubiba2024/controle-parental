@@ -436,13 +436,13 @@ const fr = {
     schedules: { one: "{count} planning", other: "{count} plannings" },
     sites: { one: "{count} site autorisé ou bloqué", other: "{count} sites autorisés ou bloqués" },
     places: { one: "{count} lieu", other: "{count} lieux" },
-    replaces: "Ils remplacent les réglages actuels de {name}. Vous pourrez revenir en arrière tant que cette page reste ouverte.",
+    replaces: "Ces réglages remplacent ceux de {name}. Les règles absentes du fichier disparaissent avec leurs notes. Pour les autres règles, les notes du fichier remplacent les notes actuelles. Un ancien fichier sans ce champ les conserve. Vous pourrez revenir en arrière tant que cette page reste ouverte.",
     restore: "Remettre ces réglages",
     cancel: "Annuler",
     restored: "Réglages remis. Les appareils de {name} les appliquent dès leur prochaine connexion.",
     undo: "Revenir aux réglages d’avant",
     undone: "Les réglages d’avant sont de retour.",
-    notIncluded: "Le fichier contient les limites de temps, les règles d’applications, les plannings, le filtrage et les lieux. La localisation, l’analyse de bien-être, l’historique des sites, les appels et les numéros de téléphone n’y sont pas : ils restent comme vous les avez réglés.",
+    notIncluded: "Le fichier contient les limites de temps, les règles d’applications et leurs notes, les plannings, le filtrage et les lieux. La localisation, l’analyse de bien-être, l’historique des sites, les appels et les numéros de téléphone n’y sont pas : ils restent comme vous les avez réglés.",
   },
 
   // Réponse à une demande de l'enfant (Demandes et Filtrage).
