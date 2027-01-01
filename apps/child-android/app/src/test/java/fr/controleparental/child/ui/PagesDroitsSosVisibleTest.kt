@@ -84,10 +84,16 @@ class PagesDroitsSosVisibleTest {
     }
 
     private fun verifierSosEt112() {
+        assertTrue(compose.onAllNodesWithTag("barre-secours").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("onglet-accueil").assertIsDisplayed().performClick()
         compose.waitForIdle()
         entierementVisible(TAG_SOS_TEXT, "Bouton SOS")
         entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112")
+        entierementVisible("explication-sos", "Alerter mes parents")
+        entierementVisible("explication-urgence", "Appel d'urgence")
+        val page = compose.onNodeWithTag("page-accueil").fetchSemanticsNode().boundsInRoot
+        val barre = compose.onNodeWithTag("barre-secours").fetchSemanticsNode().boundsInRoot
+        assertTrue(page.bottom <= barre.top + 1f)
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp")

@@ -327,6 +327,7 @@ class CommandExecutor(
         ensureChannel(nm)
         val text = context.getString(R.string.lock_notification_text)
         val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(context.getString(R.string.lock_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -373,6 +374,7 @@ class CommandExecutor(
         // Le recréer le renomme (Android garde l'importance et les choix de l'enfant).
         if (channel != CHANNEL_SILENT) ensureChannel(nm, CHANNEL_SILENT)
         fun parentMessage() = NotificationCompat.Builder(context, channel)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(context.getString(R.string.parent_message_title))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))

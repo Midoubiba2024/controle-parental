@@ -20,6 +20,7 @@ data class ChildUiState(
     val profile: AgeProfile,
     val childName: String?,
     val reinforced: Boolean,
+    val supervisionVisible: Boolean,
     val sos: SosUi,
     val today: TodayUi,
     val messages: List<ParentMessageUi>,
@@ -70,20 +71,28 @@ data class SosUi(
     val alreadySent: Boolean = false,
     /** LOT 24 — phrase de l'appui répété (prévenus à nouveau / déjà prévenus / compté). */
     @StringRes val alreadySentText: Int = R.string.sos_already_sent,
-)
+) {
+    /** SOS clos par le parent, sans nouvel appui en cours : sa carte n'est plus urgente. */
+    val ended: Boolean get() = stage == R.string.sos_stage_resolved && !busy && !failed && !alreadySent
+}
 
 /**
  * « Aujourd'hui » : [limitMinutes] = limite du jour (bonus compris) s'il en existe une ;
  * [remainingMinutes] = temps restant d'après le moteur de règles, null s'il n'est pas
- * connu à l'instant (pas d'anneau alors) ; [nextPauseMinuteOfDay] = début de la
+ * connu à l'instant (la fleur et sa place restent, sans chiffre) ; [nextPauseMinuteOfDay] = début de la
  * prochaine pause du soir aujourd'hui ; [otherDevicesMinutes] = part du temps déjà utilisé
- * passée sur un autre appareil de l'enfant (limite commune), null si aucune.
+ * passée sur un autre appareil de l'enfant (limite commune), null si aucune ;
+ * [earlierMinutes] = part passée aujourd'hui avant la nouvelle installation de l'appli.
  */
 data class TodayUi(
+    val localTime: java.time.LocalDateTime,
+    /** Heure du coucher même après le début de la pause, pour le ciel uniquement. */
+    val bedtime: Int?,
     val limitMinutes: Int? = null,
     val remainingMinutes: Int? = null,
     val nextPauseMinuteOfDay: Int? = null,
     val otherDevicesMinutes: Int? = null,
+    val earlierMinutes: Int? = null,
 )
 
 data class ParentMessageUi(

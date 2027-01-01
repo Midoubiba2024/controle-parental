@@ -11,5 +11,5 @@
 
     <!-- Notification discrète, une fois par version (canal « Mises à jour »). -->
     <string name="update_blocked_title">Mise à jour refusée par ton téléphone</string>
-    <string name="update_blocked_text">La protection de ton téléphone a refusé la nouvelle version de Supervision familiale. L\'application marche toujours et tu n\'as rien à faire : montre ce message à tes parents.</string>
+    <string name="update_blocked_text">La protection de ton téléphone a refusé la nouvelle version d’Amana. L\'application marche toujours et tu n\'as rien à faire : montre ce message à tes parents.</string>
 </resources>

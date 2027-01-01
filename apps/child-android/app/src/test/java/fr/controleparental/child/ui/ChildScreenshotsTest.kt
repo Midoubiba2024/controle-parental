@@ -1,6 +1,11 @@
 package fr.controleparental.child.ui
 
 import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -8,11 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -30,10 +38,13 @@ import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.mydata.CallConsentUi
+import fr.controleparental.child.ui.tabs.StylePage
+import fr.controleparental.child.ui.theme.ChildStyle
 import fr.controleparental.child.ui.tabs.CoranActions
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
 import fr.controleparental.child.ui.theme.ChildTheme
+import fr.controleparental.child.ui.theme.Look
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +67,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
     /** [scrollTo] : repère amené à l'écran avant la capture (carte plus bas que l'écran). */
     class Scenario(
         val name: String, val dark: Boolean, val fontScale: Float, val content: @Composable () -> Unit, val scrollTo: String? = null,
+        val showSources: Boolean = false,
     ) {
         override fun toString() = name
     }
@@ -68,20 +80,37 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
         compose.setContent {
             ChildTheme(darkTheme = scenario.dark) {
                 val d = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(d.density, scenario.fontScale)) {
+                // Les ressources XML du logo doivent suivre la même nuit que le thème Compose.
+                val context = LocalContext.current
+                val themed = remember(context, scenario.dark) {
+                    ContextThemeWrapper(context, context.theme).apply {
+                        applyOverrideConfiguration(Configuration().apply {
+                            uiMode = if (scenario.dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                        })
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalContext provides themed,
+                    LocalConfiguration provides themed.resources.configuration,
+                    LocalDensity provides Density(d.density, scenario.fontScale),
+                ) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { scenario.content() }
                 }
             }
         }
         compose.waitForIdle()
+        if (scenario.showSources) {
+            // En-tête, 114 sourates, puis sources et explication de la première écoute.
+            compose.onNodeWithTag("coran-liste").performScrollToIndex(115)
+        }
         scenario.scrollTo?.let { compose.onNodeWithTag(it).performScrollTo() }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/${scenario.name}.png")
     }
 
     companion object {
 
-        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab): @Composable () -> Unit = {
-            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {})
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, look: Look = Look.AMANA): @Composable () -> Unit = {
+            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {}, look = look)
         }
 
         /** Onglet « Coran » dans l'application entière ; [change] : ce que l'enfant a ouvert ou choisi. */
@@ -91,6 +120,32 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 ScreenFixtures.state(), ChildActions.NONE, ChildTab.CORAN, onTab = {}, onSosCardVisible = {},
                 coran = { CoranTab(ui, CoranActions.NONE) },
             )
+        }
+
+        /** Ressources du démarrage et du lanceur Android, avec une cellule de 80 dp sous l'icône. */
+        private fun identity(dark: Boolean): @Composable () -> Unit = {
+            AndroidView(factory = { ctx ->
+                val conf = Configuration(ctx.resources.configuration).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+                }
+                val themed = ctx.createConfigurationContext(conf)
+                fun dp(n: Int) = (n * themed.resources.displayMetrics.density).toInt()
+                LinearLayout(themed).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(themed.getColor(R.color.ic_launcher_background))
+                    addView(ImageView(themed).apply { setImageResource(R.drawable.ic_demarrage) }, dp(288), dp(288))
+                    addView(ImageView(themed).apply { setImageResource(R.mipmap.ic_launcher) }, dp(56), dp(56))
+                    addView(TextView(themed).apply {
+                        text = themed.getString(R.string.app_name)
+                        textSize = 12f
+                        gravity = Gravity.CENTER
+                        setTextColor(themed.getColor(R.color.amana_encre))
+                        check(android.text.Layout.getDesiredWidth(text, paint) <= dp(80)) { "Nom trop large sous l’icône" }
+                    }, dp(80), LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+            }, modifier = Modifier.fillMaxSize())
         }
 
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
@@ -153,6 +208,48 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
                 }
             }
+            for ((nom, heure) in listOf("matin" to 7, "jour" to 15, "coucher" to 18, "nuit" to 20)) {
+                for ((age, state) in listOf("petite" to petite, "preado" to preado)) {
+                    val today = state.today.copy(localTime = state.today.localTime.withHour(heure).withMinute(45))
+                    for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                        val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                        out += Scenario("ciel-$nom-$age-$suffix", dark, scale, app(state.copy(today = today), ChildTab.HOME), "horizon")
+                    }
+                }
+            }
+            for ((age, state) in listOf("petite" to petite, "preado" to preado)) {
+                for ((nom, restant) in listOf("pleine" to state.today.limitMinutes, "fermee" to 0, "inconnu" to null)) {
+                    val today = state.today.copy(remainingMinutes = restant)
+                    out += Scenario("fleur-$age-$nom", false, 1f, app(state.copy(today = today), ChildTab.HOME))
+                }
+                val unlimited = state.today.copy(limitMinutes = null, remainingMinutes = null)
+                out += Scenario("fleur-$age-sans-limite", false, 1f, app(state.copy(today = unlimited), ChildTab.HOME))
+            }
+            for ((age, state) in listOf("petite" to petite, "preado" to preado)) {
+                for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                    val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                    out += Scenario("cartes-$age-$suffix", dark, scale, app(state, ChildTab.HOME), "accueil-coran")
+                }
+            }
+            for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                val page: @Composable () -> Unit = { StylePage(ChildStyle(), {}, {}) }
+                out += Scenario("mon-style-$suffix", dark, scale, page)
+                out += Scenario("mon-style-texte-$suffix", dark, scale, page, "texte-grand")
+            }
+            out += Scenario("coran-confidentialite-clair-100", false, 1f, coran(), showSources = true)
+            out += Scenario("coran-confidentialite-sombre-200", true, 2f, coran(), showSources = true)
+            // Les deux accueils Amana figurent déjà dans la série de référence.
+            for (look in Look.entries) for (profile in AgeProfile.entries) {
+                if (look == Look.AMANA && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue
+                val home = app(ScreenFixtures.state(profile = profile), ChildTab.HOME, look)
+                for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                    val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                    out += Scenario("accueil-${look.name.lowercase()}-${profile.name.lowercase()}-$suffix", dark, scale, home)
+                }
+            }
+            out += Scenario("amana-demarrage-clair", false, 1f, identity(false))
+            out += Scenario("amana-demarrage-sombre", true, 1f, identity(true))
             // États du SOS (clair, 100 %).
             out += Scenario("accueil-sos-envoye-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME))
             out += Scenario("accueil-sos-echec-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEchoue), ChildTab.HOME))
@@ -171,6 +268,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             )
             out += Scenario("mon-journal-clair-100", false, 1f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
             out += Scenario("mon-journal-sombre-200", true, 2f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
+            out += Scenario("mes-demandes-sombre-200", true, 2f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("mes-demandes-clair-100", false, 1f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("partage-tes-droits-clair-100", false, 1f, app(c.with(preado, c.rights), ChildTab.SHARED))
             // LOT 38 — appels : écran d'accord dans ses états, et interrupteur de « Réglages ».

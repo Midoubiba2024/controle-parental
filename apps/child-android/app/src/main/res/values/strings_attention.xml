@@ -8,8 +8,8 @@
     <!-- Message des parents (niveau Important) -->
     <string name="attention_message_badge">Message important</string>
     <string name="attention_message_title">Message de tes parents</string>
-    <!-- Heure d'envoi, ex. « à 18:42 » (format d'heure du téléphone). -->
-    <string name="attention_message_time">à %1$s</string>
+    <!-- Date et heure de réception au format du téléphone. -->
+    <string name="attention_message_time">le %1$s à %2$s</string>
     <string name="attention_message_read">J\'ai lu</string>
     <string name="attention_message_read_hint">Tes parents verront que tu l\'as lu.</string>
     <string name="attention_message_read_hint_unseen">La supervision n\'est pas visible en ce moment : tes parents ne verront pas que tu l\'as lu.</string>

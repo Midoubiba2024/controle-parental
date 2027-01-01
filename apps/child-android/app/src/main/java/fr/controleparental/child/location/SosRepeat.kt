@@ -46,13 +46,18 @@ object SosRepeat {
     }
 
     /**
-     * Après le renvoi d'un SOS réutilisé et la lecture de son état : faut-il en créer un
-     * NOUVEAU tout de suite ? Oui s'il est clos côté serveur (le parent l'avait clos sans
-     * que l'écran le sache encore). Lecture impossible ou SOS inconnu : on garde le SOS
-     * en cours (son renvoi vient d'être tenté ; le suivi de l'écran dira la vérité).
+     * Après le renvoi ACCEPTÉ d'un SOS réutilisé et la lecture de son état : faut-il en créer
+     * un NOUVEAU tout de suite ? Oui s'il est clos côté serveur (le parent l'avait clos sans que
+     * l'écran le sache encore). Oui aussi si le serveur ne le connaît pas alors qu'il vient
+     * d'accepter son renvoi : ce SOS a été effacé de l'historique, et un identifiant effacé est
+     * ignoré en silence (0086) — garder l'ancien perdrait l'alerte à CHAQUE appui. Lecture
+     * impossible : on garde le SOS en cours (le suivi de l'écran dira la vérité).
      */
-    fun newAfterReuse(read: SosDelivery.Read): Boolean =
-        read is SosDelivery.Read.Ok && SosDelivery.stage(read.snapshot) == SosDelivery.Stage.RESOLVED
+    fun newAfterReuse(read: SosDelivery.Read): Boolean = when (read) {
+        is SosDelivery.Read.Ok -> SosDelivery.stage(read.snapshot) == SosDelivery.Stage.RESOLVED
+        SosDelivery.Read.Absent -> true
+        SosDelivery.Read.Error -> false
+    }
 
     /** Durée d'affichage de « Ton SOS est déjà lancé » après le dernier appui répété. */
     const val NOTICE_MS = 20_000L

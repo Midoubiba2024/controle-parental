@@ -6,13 +6,14 @@ import { motifAppli as M, estTexte } from "../lib/textes.mjs";
 
 const HEURE = 3_600_000;
 
-/** Limite de temps commune au téléphone et à la tablette de Léa (migration 0100). */
+/** Limite de temps commune au téléphone et à la tablette de Léa (migrations 0100 et 0119). */
 export default {
   id: "S36",
   titre: "Limite de temps commune au téléphone et à la tablette",
   fonctions: {
     "S36.1": "Temps du jour épuisé sur la tablette : le jeu se met en pause sur le téléphone, qui dit à l'enfant que l'autre appareil compte",
     "S36.2": "Le parent choisit une limite par appareil : le jeu s'ouvre de nouveau, et le temps de la tablette n'est plus gardé",
+    "S36.3": "Appareil retiré dans la journée (application réinstallée) : le temps déjà relevé ce jour-là compte encore, et l'enfant le lit sur son accueil",
   },
 
   async executer({ tel, base, reglages, verifier, etat }) {
@@ -59,7 +60,26 @@ export default {
         exiger(!(await tel.visible(M("home_other_devices"), { paquet: APPLI })), "L'accueil parle encore de l'autre appareil alors que chacun a sa limite.");
         return "Limite par appareil : le jeu s'ouvre de nouveau et plus aucun temps commun n'est gardé.";
       });
+
+      await verifier("S36.3", async () => {
+        exiger(tablette, "La tablette n'a pas pu être appairée.");
+        const ancien = tablette.resultat.device_id;
+        // Ce que le parent voit déjà dans sa console : 4 heures de jeu aujourd'hui, puis l'appareil est retiré.
+        await base.executer(`insert into public.usage_daily (family_id, child_id, device_id, day, package_name, category, total_foreground_ms)
+          values ('${lea.familleId}', '${lea.enfantId}', '${ancien}', '${await tel.jour()}', '${JEU}', 'game', ${4 * HEURE})`);
+        await etat.parent.retirerAppareil(ancien);
+        await etat.parent.politique(cible, { shared_limit: true });
+        await ouvrirEtAttendrePause(tel, { delai: 60_000 });
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel);
+        await jusqua(() => tel.visible(M("home_earlier_today"), { paquet: APPLI }), { delai: 40_000, quoi: "le temps d'avant la nouvelle installation, dit à l'enfant sur son accueil" });
+        await tel.capture("limite-apres-reinstallation", "Accueil de Léa : le temps déjà utilisé aujourd'hui avant la nouvelle installation compte aussi");
+        exiger(!(await tel.visible(M("home_other_devices"), { paquet: APPLI })), "L'accueil parle d'un autre appareil alors que Léa n'en a plus d'autre.");
+        exiger((await base.compter("app.device_day_usage", `child_id = '${lea.enfantId}'`)) === 0, "Un temps commun est gardé alors que Léa n'a qu'un appareil.");
+        return "Quatre heures relevées avant le retrait de l'appareil : la limite de 3 heures reste atteinte.";
+      });
     } finally {
+      if (tablette?.resultat?.device_id) await base.executer(`delete from public.usage_daily where device_id = '${tablette.resultat.device_id}'`).catch(() => {});
       await etat.parent.retirerRegleAppli(cible).catch(() => {});
       if (tablette?.resultat?.device_id) await etat.parent.retirerAppareil(tablette.resultat.device_id).catch(() => {});
       await etat.parent.politique(cible, { shared_limit: avant?.shared_limit ?? true, daily_limit_minutes: avant?.daily_limit_minutes ?? null }).catch(() => {});

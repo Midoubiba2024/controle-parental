@@ -7,7 +7,7 @@ le 9 décembre 2026 ([`maquettes/app-enfant/`](maquettes/app-enfant/)) — ticke
 
 | Onglet | Contenu |
 |---|---|
-| **Accueil** | Gros bouton **SOS** et **appel d'urgence 112** juste dessous ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents, avec « Ouvrir et répondre » ; « Demander du temps en plus » |
+| **Accueil** | Barre fixe **SOS** et **appel d'urgence 112** au-dessus des onglets ; état VRAI de l'alerte (LOT 14) ; « Aujourd'hui » (anneau du temps restant **seulement si une limite existe**, prochaine pause du soir) ; dernier message des parents, avec « Ouvrir et répondre » ; « Demander du temps en plus » |
 | **Messages** | Le dernier message des parents, en grand ; « Écrire à mes parents » (texte, ou réponse en un appui) ; toute la conversation depuis l'appairage, messages « En grand » compris. Pastille : nombre de nouveaux messages |
 | **Mes règles** | Temps d'écran (par jour), horaires, applications et catégories, toujours permis, autres règles, filtrage du web (avec l'écran dédié) |
 | **Mes données** | « Ce que voient tes parents » (nom repris des notices légales et de la console) : chaque donnée partagée (titre, résumé vrai, détail complet dépliable), la liste « Jamais », le **dernier envoi**, l'analyse de bien-être et son bouton de pause (préado / ado seulement) |
@@ -50,18 +50,19 @@ supervise dans la session (l'utilisateur Android) où l'appli est installée.
 
 ## 2. Invariants
 
-- **SOS et 112 sur l'accueil, une seule fois, jamais masqués ni recouverts** (demande du parent du
-  25/12/2026 : la barre qui les répétait en haut de toutes les pages cachait le bonjour, elle a été
-  retirée). Le 112 est juste sous le SOS, même pour le jeune enfant. L'accueil s'ouvre toujours en
-  haut, sur ces deux boutons entiers ; l'onglet « Accueil », présent partout, les ramène en un
-  appui, même quand la page est défilée. Texte très agrandi ou téléphone couché : ils passent
-  avant le bonjour (côte à côte si l'écran est bas). Sur l'écran de pause, l'appel d'urgence reste
-  fixé en haut, hors de la zone qui défile. Vérifié par assertions (`SosToujoursVisibleTest`,
-  `PagesDroitsSosVisibleTest`) : texte à 200 %, téléphone de 320 dp, paysage.
-  - Pendant l'envoi d'un SOS, « Envoi… » s'écrit à la place gardée par « SOS » : le 112 ne change
-    ni de place ni de taille (`UrgencePendantEnvoiTest`, 320 et 360 dp, texte de 100 à 200 %).
-  - La ligne de version ne recouvre jamais ces boutons : première ligne de chaque page, ou juste
-    après le SOS et le 112 quand ils passent avant le bonjour (`LigneVersionTest`).
+- **SOS et 112 sur l’accueil seulement** (décision du parent du 1er janvier 2027). Les deux
+  boutons rouges restent fixes côte à côte, au-dessus des onglets, avec au moins 12 dp vides
+  avant les onglets. Le SOS est plus large. Les deux mesurent au moins 60 dp de haut.
+  La page défile entièrement au-dessus de la barre, y compris les compléments du SOS.
+  Les boutons restent entiers à l’ouverture et en bas de page, aussi à 200 %, sur 320 dp et
+  en paysage. Depuis les autres pages, « Accueil » les ramène en un appui.
+  Sur l’écran de pause, l’appel d’urgence reste fixé en haut, hors de la zone qui défile.
+  - Un appui envoie le SOS immédiatement. « SOS » reste affiché. « Envoi… » remplace « Alerter mes parents » sans déplacer le 112,
+    qui ouvre toujours le composeur prérempli. La page remonte sur l’état ou l’échec.
+    Seule la visibilité de la carte d’état sert à confirmer sa lecture.
+  - La version reste en haut de page. Les essais de position couvrent le retour depuis les pages
+    de droits, l’envoi et l’échec (`SosToujoursVisibleTest`, `PagesDroitsSosVisibleTest`,
+    `UrgencePendantEnvoiTest`, `LigneVersionTest`).
 - **L'interface ne promet jamais ce que le code ne fait pas** : l’onglet « Mes données » est
   calculé d'après les réglages réels (`SharedItems`, mêmes conditions que l'ancien écran
   « Mes données ») ; l'anneau du temps restant vient du moteur de règles (`TodayStatus`,

@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -23,7 +24,7 @@ import java.time.ZoneId
  * C'est le numéro de l'appli de l'ENFANT, celui de son APK ; la console a son propre compteur.
  */
 @Composable
-fun ShortVersionLine(versionCode: Int, modifier: Modifier = Modifier) {
+fun ShortVersionLine(versionCode: Int, modifier: Modifier = Modifier, color: Color = ChildThemeColors.current.inkSecondary) {
     if (versionCode <= 0) return
     val style = MaterialTheme.typography.bodySmall
     val named = stringResource(R.string.app_version_named, versionCode)
@@ -33,7 +34,7 @@ fun ShortVersionLine(versionCode: Int, modifier: Modifier = Modifier) {
         Text(
             if (fits) named else stringResource(R.string.app_version_short, versionCode),
             style = style,
-            color = ChildThemeColors.current.inkSecondary,
+            color = color,
             maxLines = 1,
             modifier = Modifier.testTag("version-appli"),
         )

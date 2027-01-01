@@ -224,7 +224,7 @@ function Lire-Politique {
 }
 
 function Verifier-Application {
-    $chemin = Exiger-Adb @('shell', 'pm', 'path', $script:Paquet) 'L''application Supervision familiale n''est pas installée. Appairez-la en mode Standard avant cet assistant.'
+    $chemin = Exiger-Adb @('shell', 'pm', 'path', $script:Paquet) 'L''application Amana n''est pas installée. Appairez-la en mode Standard avant cet assistant.'
     $ligne = @($chemin -split "`r?`n" | Where-Object { $_ -match '^package:' }) | Select-Object -First 1
     if (-not $ligne) { Arreter 'Le chemin de l''application est illisible. Aucune modification n''a été faite.' }
     $distant = $ligne.Substring(8).Trim()
@@ -265,7 +265,7 @@ function Faire-Verifications {
     $dejaActif = $politique.DejaActif
     $adminActif = $politique.AdminActif
     if (-not $dejaActif -and -not $adminActif) {
-        Arreter 'L''administrateur de Supervision familiale n''est pas actif. Ouvrez l''application et activez l''administrateur de l''appareil, puis relancez l''assistant.'
+        Arreter 'L''administrateur d''Amana n''est pas actif. Ouvrez l''application et activez l''administrateur de l''appareil, puis relancez l''assistant.'
     }
     $comptes = @(Lire-Comptes)
     return [pscustomobject]@{ DejaActif = $dejaActif; AdminActif = $adminActif; Comptes = $comptes }
@@ -312,7 +312,7 @@ try {
     Afficher-Samsung
     Ecrire ''
     Ecrire 'Résumé : un seul téléphone, application publiée (vérifiez que l''appairage est terminé), un seul utilisateur, aucun autre propriétaire, aucun compte.'
-    Ecrire 'Android va nommer Supervision familiale propriétaire de l''appareil. Les appels, le 112, les SMS et Internet restent disponibles.'
+    Ecrire 'Android va nommer Amana propriétaire de l''appareil. Les appels, le 112, les SMS et Internet restent disponibles.'
     Ecrire 'Le mode sans échec et la réinitialisation ne sont jamais verrouillés par l''application.'
     Ecrire 'Après activation, vous avez 30 minutes pour remettre les comptes et couper le débogage USB avant le verrouillage éventuel des réglages.'
     $confirmation = Read-Host 'Pour continuer, écrivez ACTIVER ; tout autre texte annule'
@@ -327,7 +327,7 @@ try {
     if ($resultat.Code -ne 0) {
         $adminReste = (Lire-Politique).AdminActif
         if ($etat.AdminActif -and -not $adminReste) {
-            Ecrire 'Android a refusé l''activation et a retiré l''administrateur de l''application. Sur le téléphone, ouvrez Supervision familiale et réactivez l''administrateur de l''appareil.'
+            Ecrire 'Android a refusé l''activation et a retiré l''administrateur de l''application. Sur le téléphone, ouvrez Amana et réactivez l''administrateur de l''appareil.'
         } else {
             Ecrire 'Android a refusé l''activation. Le téléphone n''a pas reçu le mode Renforcé. Vérifiez les comptes, les utilisateurs et les autres propriétaires avant un nouvel essai.'
         }

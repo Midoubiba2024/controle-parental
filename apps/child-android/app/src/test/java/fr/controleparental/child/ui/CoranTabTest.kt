@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -16,6 +17,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -25,6 +28,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
 import fr.controleparental.child.R
 import fr.controleparental.child.coran.AyaRef
 import fr.controleparental.child.coran.ListeningStep
@@ -71,6 +75,47 @@ class CoranTabTest {
         override fun textSize(size: Int) { ui = ui!!.copy(textSize = size) }
         override fun listen() { faits += "écouter ${ui!!.open}:${ui!!.selection}" }
         override fun stop() { faits += "arrêter" }
+    }
+
+    private fun ouvrirDepuisAccueil(libelle: String, capture: String) {
+        var tab by mutableStateOf(ChildTab.HOME)
+        compose.setContent {
+            ChildTheme { ChildApp(ScreenFixtures.state(), ChildActions.NONE, tab, onTab = { tab = it }, onSosCardVisible = {}) }
+        }
+        val carte = compose.onNodeWithTag("accueil-coran")
+        carte.performScrollTo()
+        compose.onNodeWithText(libelle, useUnmergedTree = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/accueil-coran-$capture.png")
+        carte.performClick()
+        compose.waitForIdle()
+        assertEquals(ChildTab.CORAN, tab)
+        assertEquals(0, combien("coran-arreter"))
+    }
+
+    @Test fun sansMarquePageLaCarteProposeLesSourates() {
+        contexte.getSharedPreferences("coran", Context.MODE_PRIVATE).edit().remove("sura").remove("aya").apply()
+        ouvrirDepuisAccueil(contexte.getString(R.string.home_coran_choose), "choisir")
+        assertEquals(1, combien("coran-liste"))
+        assertEquals(0, combien("coran-reprendre"))
+        assertEquals(1, combien("coran-sourate-1"))
+    }
+
+    @Test fun uneAyaHorsDeLaSourateRameneAuChoixSansLancerLaLecture() {
+        contexte.getSharedPreferences("coran", Context.MODE_PRIVATE).edit().putInt("sura", 1).putInt("aya", 8).apply()
+        ouvrirDepuisAccueil(contexte.getString(R.string.home_coran_choose), "hors-limites")
+        assertEquals(1, combien("coran-liste"))
+        assertEquals(0, combien("coran-reprendre"))
+    }
+
+    @Test fun laCarteRouvreLaDerniereAyaEtLongletGardeLaListe() {
+        val library = CoranFixtures.ui().library!!
+        contexte.getSharedPreferences("coran", Context.MODE_PRIVATE).edit().putInt("sura", 1).putInt("aya", 3).apply()
+        ouvrirDepuisAccueil(contexte.getString(R.string.coran_resume, library.index.sura(1).french, 3), "reprendre")
+        compose.onNodeWithTag("coran-aya-3").assertIsSelected().assertTextEquals(library.text(AyaRef(1, 3)) + "\u00A0\u0663")
+        compose.onNodeWithTag("onglet-accueil").performClick()
+        compose.onNodeWithTag("onglet-coran").performClick()
+        assertEquals(1, combien("coran-liste"))
+        assertEquals(1, combien("coran-reprendre"))
     }
 
     private fun afficher(depart: CoranUi) {

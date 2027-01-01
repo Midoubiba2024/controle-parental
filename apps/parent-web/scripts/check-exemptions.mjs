@@ -6,13 +6,14 @@
    Lit apps/child-android/.../enforce/SystemExemptions.kt, extrait les ensembles
    TELEPHONY, EMERGENCY_FIXED et SYSTEM_CORE (littéraux "…" de chaque
    `val NOM = setOf(...)`), ajoute le paquet de l'appli enfant, puis compare à
-   NOT_COUNTED_SYSTEM_PACKAGES de src/lib/rules.ts (lu par expression régulière,
+   NOT_COUNTED_SYSTEM_PACKAGES de src/lib/rules.ts et à app.not_counted_package
+   du serveur (lus par expression régulière,
    sans importer de TypeScript). Échoue si un paquet manque d'un côté ou de
    l'autre. Les exclusions résolues sur l'appareil (composeur, lanceur par
    défaut, gestionnaires d'urgence du système) ne sont pas vérifiables ici.
    Sans dépendance.
    ============================================================================= */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +21,7 @@ const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = join(webRoot, "..", "..");
 const KOTLIN = join(repoRoot, "apps/child-android/app/src/main/java/fr/controleparental/child/enforce/SystemExemptions.kt");
 const TS = join(webRoot, "src/lib/rules.ts");
+const MIGRATIONS = join(repoRoot, "supabase/migrations");
 const SELF_PACKAGES = ["fr.controleparental.child", "fr.coconfamilial.enfant"];
 const KOTLIN_SETS = ["TELEPHONY", "EMERGENCY_FIXED", "SYSTEM_CORE"];
 
@@ -93,9 +95,22 @@ if (tm && phone.size > 0) {
   }
 }
 
+// --- Côté serveur (SQL, 0119) : temps relevé avant un nouvel appairage ------------
+// La DERNIÈRE migration qui définit la fonction fait foi.
+const sqlFile = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()
+  .filter((f) => readFileSync(join(MIGRATIONS, f), "utf8").includes("function app.not_counted_package(")).pop();
+const sql = sqlFile ? readFileSync(join(MIGRATIONS, sqlFile), "utf8") : "";
+const sm = sql.match(/function app\.not_counted_package\([^]*?array\[([^\]]*)\]/);
+if (!sm) errors.push("supabase/migrations : fonction app.not_counted_package introuvable");
+else {
+  const server = new Set([...sm[1].matchAll(/'([^']*)'/g)].map((m) => m[1]));
+  for (const p of web) if (!server.has(p)) errors.push(`« ${p} » manque dans app.not_counted_package (${sqlFile}) : après un nouvel appairage, le téléphone et la console ne compteraient pas pareil`);
+  for (const p of server) if (!web.has(p)) errors.push(`« ${p} » (app.not_counted_package, ${sqlFile}) n'est pas dans NOT_COUNTED_SYSTEM_PACKAGES`);
+}
+
 if (errors.length) {
   errors.forEach((e) => console.error(`✗ exemptions : ${e}`));
   console.error(`\n${errors.length} écart(s) entre ${rel(TS)} et ${rel(KOTLIN)}.`);
   process.exit(1);
 }
-console.log(`✓ exemptions : NOT_COUNTED_SYSTEM_PACKAGES = ${KOTLIN_SETS.join(" + ")} + appli enfant (${phone.size} paquets)`);
+console.log(`✓ exemptions : NOT_COUNTED_SYSTEM_PACKAGES = ${KOTLIN_SETS.join(" + ")} + appli enfant = serveur (${phone.size} paquets)`);

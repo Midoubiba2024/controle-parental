@@ -8,7 +8,10 @@
 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <!-- Application -->
-    <string name="app_name">Supervision familiale</string>
+    <!-- Le nom arabe est isolé (RLI/PDI), même dans les libellés système. -->
+    <string name="app_name">⁧أمانة⁩ Amana</string>
+    <string name="amana_name" translatable="false">Amana</string>
+    <string name="amana_supervision">Amana, supervision familiale</string>
 
     <!-- Notification de supervision (TRANSPARENCE : texte à conserver mot pour mot) -->
     <string name="supervision_channel">Supervision active</string>
@@ -24,7 +27,7 @@
     <string name="parent_message_default">Message de tes parents.</string>
 
     <!-- Filtrage du web (VPN local, notifications) -->
-    <string name="filter_vpn_session">Filtrage parental</string>
+    <string name="filter_vpn_session">Amana, supervision familiale · Filtrage du web</string>
     <string name="filter_channel">Filtrage du web</string>
     <string name="filter_channel_description">Indique que le filtrage web parental est actif.</string>
     <string name="filter_notification_title">Filtrage du web actif</string>
@@ -241,6 +244,8 @@
     <string name="sos_intro">Envoie une alerte à tes parents, avec ta position en direct si elle est autorisée. C\'est toi qui le déclenches, et tu vois ici si l\'alerte est bien partie. Les appels d\'urgence (%1$s) restent toujours possibles, séparément.</string>
     <!-- LOT 16 : libellé du gros bouton SOS (sous « SOS », maquettes validées). -->
     <string name="sos_button">Alerter mes parents</string>
+    <!-- Lu par un lecteur d'écran : le mot « SOS », puis ce que fait le bouton. -->
+    <string name="sos_button_spoken">%1$s, %2$s</string>
     <string name="sos_sending">Envoi…</string>
     <!-- LOT 14 — état VRAI du SOS : chaque phrase correspond à un fait confirmé par le serveur. Ne jamais promettre plus. -->
     <string name="sos_stage_checking">On vérifie que ton SOS est bien arrivé…</string>
@@ -277,6 +282,8 @@
     <string name="sos_quick_danger">Je me sens en danger</string>
     <string name="sos_quick_call_me">Appelle-moi</string>
     <string name="sos_quick_battery_low">Ma batterie est faible</string>
+    <string name="sos_reassurance">C\'était une erreur, tout va bien</string>
+    <string name="sos_reassurance_hint">Ce message ne ferme pas le SOS : ce sont tes parents qui le ferment.</string>
     <string name="sos_extras_text_label">Ou écris un message à tes parents</string>
     <string name="sos_extras_text_count">%1$d / %2$d caractères</string>
     <string name="sos_extras_send">Envoyer à mes parents</string>
@@ -466,14 +473,14 @@
          rester vrai dans chacun. Court : 200 caractères au plus (au-delà, Android
          peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
          dans l'écran système des applis d'administration de l'appareil. -->
-    <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
-    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation et son arrêt forcé, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112), les appels, les SMS et Internet restent toujours possibles. Le mode sans échec et la réinitialisation restent toujours disponibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
+    <string name="admin_support_short">Cette règle vient de tes parents. Ouvre ⁧أمانة⁩ Amana, supervision familiale, pour voir tes règles.</string>
+    <string name="admin_support_long">Tes parents ont installé ⁧أمانة⁩ Amana, supervision familiale, en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation et son arrêt forcé, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112), les appels, les SMS et Internet restent toujours possibles. Le mode sans échec et la réinitialisation restent toujours disponibles. Ouvre Amana pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
     <string name="device_admin_removed_title">Autorisation retirée</string>
     <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
     <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
     <string name="permission_device_admin_explanation">Permet à tes parents de verrouiller l\'écran de ce téléphone (« administrateur de l\'appareil »). Sans cette autorisation, « Verrouiller » affiche seulement l\'écran de pause. Elle ne donne accès à rien d\'autre : ni tes messages, ni tes photos, ni l\'effacement du téléphone.</string>
     <string name="permission_device_admin_action">Activer le verrouillage</string>
-    <string name="permission_device_admin_system_explanation">Supervision familiale demande seulement le droit de verrouiller l\'écran quand un parent le demande. L\'appel d\'urgence reste toujours possible.</string>
+    <string name="permission_device_admin_system_explanation">Amana, supervision familiale, demande seulement le droit de verrouiller l\'écran quand un parent le demande. L\'appel d\'urgence reste toujours possible.</string>
     <string name="permission_battery_title">Fonctionnement en arrière-plan</string>
     <string name="permission_battery_explanation">Permet à la supervision de redémarrer toute seule si le téléphone l\'arrête. Sans cette autorisation, il faudra parfois rouvrir l\'application pour la reprendre.</string>
     <string name="permission_battery_action">Autoriser en arrière-plan</string>
@@ -510,6 +517,8 @@
     <string name="nav_coran">Coran</string>
 
     <!-- Onglet Coran, étape 1 : lire, écouter, comprendre. Aucun micro (docs/28-CORAN.md). -->
+    <string name="home_coran_title">Mon Coran</string>
+    <string name="home_coran_choose">Choisir une sourate</string>
     <string name="coran_title">Le Coran</string>
     <string name="coran_subtitle">Lis, écoute et comprends, quand tu veux.</string>
     <string name="coran_resume">Reprendre : %1$s, aya %2$d</string>
@@ -547,7 +556,7 @@
     <string name="coran_source_text">Texte et police : Complexe du roi Fahd pour l\'impression du Coran, lecture Hafs (QuranEnc.com). Noms et découpage : Tanzil.net.</string>
     <string name="coran_source_voice">Récitation : Mahmoud Khalil Al-Husary (EveryAyah.com).</string>
     <string name="coran_source_meaning">Sens des mots : As-Sirâj, de Muhammad Al-Khudayri (Quranpedia.net).</string>
-    <string name="coran_private">Ce que tu lis et ce que tu écoutes ici reste sur ton téléphone.</string>
+    <string name="coran_private">Ta lecture reste sur ton téléphone. À la première écoute de chaque aya, EveryAyah.com reçoit le numéro de la sourate et de l\'aya demandée, ainsi que l\'adresse Internet de ton téléphone. Aucun nom n\'est envoyé.</string>
     <string name="coran_clear_sounds">Effacer les sons gardés (%1$s)</string>
     <string name="nav_rules">Règles</string>
     <string name="nav_settings">Appareil</string>
@@ -562,24 +571,35 @@
     <string name="home_greeting_name">Bonjour %1$s</string>
     <string name="home_greeting">Bonjour !</string>
     <!-- %1$s = niveau de supervision (Standard / Renforcé). -->
-    <string name="home_status">Supervision active · mode %1$s</string>
+    <string name="home_status">Mode %1$s</string>
+    <string name="home_status_unavailable">Notification de supervision absente</string>
+    <string name="home_date_format">EEEE d MMMM</string>
+    <string name="home_date_time">%1$s · %2$s</string>
+    <string name="home_date_time_stacked">%1$s\n%2$s</string>
+    <string name="home_evening_name">Bonsoir %1$s</string>
+    <string name="home_evening">Bonsoir !</string>
+    <string name="home_young_greeting_name">Coucou %1$s !</string>
     <string name="home_today_title">Aujourd\'hui</string>
     <!-- %1$s = durée (ex. « 2 h »). -->
     <string name="home_limit">Limite : %1$s</string>
-    <string name="home_remaining">restantes</string>
+    <string name="home_remaining">Encore %1$s</string>
     <string name="home_other_devices">Tu as déjà utilisé %1$s sur ton autre appareil : ce temps compte aussi.</string>
+    <!-- Application installée de nouveau dans la journée. %1$s = durée. -->
+    <string name="home_earlier_today">Tu avais déjà utilisé %1$s aujourd\'hui, avant la nouvelle installation de l\'application : ce temps compte aussi.</string>
     <!-- Lecteur d'écran : %1$s = temps restant, %2$s = limite du jour. -->
     <string name="home_remaining_a11y">%1$s restantes sur %2$s aujourd\'hui</string>
-    <string name="home_usage_unknown">Le temps déjà utilisé n\'est pas encore connu.</string>
+    <!-- Le temps déjà utilisé n'est pas encore connu : même place, même taille que le temps restant. -->
+    <string name="home_computing">Calcul du temps…</string>
+    <!-- Lecteur d'écran : %1$s = limite du jour. -->
+    <string name="home_computing_a11y">Calcul du temps restant. Limite : %1$s aujourd\'hui</string>
     <string name="home_no_limit">Pas de limite de temps aujourd\'hui.</string>
     <!-- %1$s = heure de début de la pause du soir. -->
     <string name="home_next_pause">Pause dès %1$s</string>
-    <!-- %1$s = heure du message. -->
-    <string name="home_message_header_time">Message de tes parents · %1$s</string>
     <string name="home_request_more_time">Demander du temps en plus</string>
     <string name="home_young_greeting">Coucou !</string>
-    <string name="home_young_status">Supervision active</string>
-    <string name="home_young_still">Encore</string>
+    <string name="home_young_status">Supervision active, visible par toi</string>
+    <string name="home_young_still">Il te reste %1$s</string>
+    <string name="home_total">sur %1$s aujourd\'hui</string>
     <!-- %1$s = heure de la pause du soir. -->
     <string name="home_young_bedtime">Dodo à %1$s</string>
     <string name="home_young_shared_link">Ce que voient mes parents</string>
@@ -721,7 +741,7 @@
 
     <!-- Réglages -->
     <string name="reinforced_title">Le mode Renforcé est actif</string>
-    <string name="reinforced_notice">Android peut mettre des applis en pause et protéger Supervision familiale contre la désinstallation et l’arrêt forcé. Tu gardes les appels, le 112, les SMS et Internet. Tes parents peuvent arrêter ce mode en retirant ce téléphone de leur application.</string>
+    <string name="reinforced_notice">Android peut mettre des applis en pause et protéger Amana, supervision familiale, contre la désinstallation et l’arrêt forcé. Tu gardes les appels, le 112, les SMS et Internet. Tes parents peuvent arrêter ce mode en retirant ce téléphone de leur application.</string>
     <string name="reinforced_setup">Pendant les 30 premières minutes, les réglages restent accessibles pour remettre les comptes et couper le débogage USB.</string>
     <string name="reinforced_suspended">Applis suspendues par Android · %1$d</string>
     <string name="reinforced_protection_uninstall">Blocage de la désinstallation</string>
@@ -776,6 +796,20 @@
     <string name="messages_attach_duration_sec">%1$d s</string>
     <string name="messages_attach_meta_with_duration">%1$s · %2$s</string>
     <string name="settings_version">Version</string>
+    <string name="style_title">Mon style</string>
+    <string name="style_done">Terminé</string>
+    <string name="style_colors">Mes couleurs</string>
+    <string name="style_image">Mon image</string>
+    <string name="style_avatar_button">Mon style, image %1$s</string>
+    <string name="style_unicorn">Licorne</string>
+    <string name="style_dolphin">Dauphin</string>
+    <string name="style_fox">Renard</string>
+    <string name="style_moon">Lune</string>
+    <string name="style_princess">Princesse</string>
+    <string name="style_ocean">Océan</string>
+    <string name="style_forest">Forêt</string>
+    <string name="style_night">Nuit étoilée</string>
+    <string name="style_large" formatted="false">Grand texte (au moins 125 %)</string>
     <string name="settings_display_title">Affichage</string>
     <string name="settings_text_size">Taille du texte</string>
     <string name="settings_text_size_value">Celle du téléphone</string>
@@ -787,14 +821,14 @@
     <!-- LOT 18 — Mises à jour automatiques de l'app (transparence : l'enfant sait que l'app
          s'est mise à jour toute seule, et pourquoi on lui demande parfois un appui). -->
     <string name="update_channel">Mises à jour</string>
-    <string name="update_channel_description">Indique que Supervision familiale s\'est mise à jour toute seule, ou que ton téléphone a refusé une mise à jour.</string>
+    <string name="update_channel_description">Indique qu’Amana s\'est mise à jour toute seule, ou que ton téléphone a refusé une mise à jour.</string>
     <string name="update_action_channel">Mise à jour à confirmer</string>
-    <string name="update_installed_title">Supervision familiale a été mise à jour</string>
+    <string name="update_installed_title">Amana a été mise à jour</string>
     <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Tu retrouves le numéro de version et la date de la mise à jour dans « Mes données ».</string>
     <string name="update_permission_title">Autoriser les mises à jour</string>
-    <string name="update_permission_text">Une nouvelle version de Supervision familiale est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
+    <string name="update_permission_text">Une nouvelle version d’Amana est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
     <string name="update_tap_title">Touche pour installer la mise à jour</string>
-    <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version de Supervision familiale. Touche ici puis « Mettre à jour ».</string>
+    <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version d’Amana. Touche ici puis « Mettre à jour ».</string>
     <!-- Valeur de la ligne « Version » de l'onglet Réglages : %1$s = version, %2$s = date. -->
     <string name="app_version_updated_value">%1$s · mise à jour le %2$s</string>
 </resources>

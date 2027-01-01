@@ -94,7 +94,12 @@ class TabletteTest {
                 assertEquals("$nom : $quoi", if (t == ChildTab.HOME) 1 else 0, vus.size)
                 assertTrue("$nom : $quoi n'est pas entier à l'écran", vus.all { it.size.height > 0 && it.boundsInRoot.height >= it.size.height - 1f })
             }
-            if (t == ChildTab.HOME) assertEquals("$nom : bouton SOS centré", ecran.width / 2, noeuds("sos-bouton").single().boundsInRoot.center.x, 2f)
+            if (t == ChildTab.HOME) {
+                val sos = noeuds("sos-bouton").single().boundsInRoot
+                val appel = noeuds("urgence-bouton").single().boundsInRoot
+                assertEquals("$nom : barre SOS centrée", ecran.width / 2, (sos.left + appel.right) / 2, 2f)
+                assertTrue(sos.left >= marge && appel.right <= ecran.width - marge && sos.right < appel.left)
+            }
         }
     }
 

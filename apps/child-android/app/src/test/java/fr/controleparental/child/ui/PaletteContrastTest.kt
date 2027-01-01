@@ -1,6 +1,10 @@
 package fr.controleparental.child.ui
 
+import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.theme.HomeSky
+import fr.controleparental.child.ui.theme.Look
 import fr.controleparental.child.ui.theme.Palette
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -11,6 +15,26 @@ class PaletteContrastTest {
     @Test fun clairAA() = verifier("clair", Palette.Clair)
 
     @Test fun sombreAA() = verifier("sombre", Palette.Sombre)
+
+    @Test fun toutesLesAmbiancesEtTousLesProfils() {
+        for (look in Look.entries) for (dark in listOf(false, true)) for (profile in AgeProfile.entries) {
+            val p = look.palette(dark, profile.simpleHome)
+            verifier("$look sombre=$dark profil=$profile", p)
+            for (sky in HomeSky.entries) {
+                val top = sky.top(dark)
+                val logo = if (sky.evening || dark) Palette.Sombre.encre else Palette.Clair.marque
+                for (ink in listOf(sky.ink(dark), logo)) {
+                    assertTrue("$look $profile $sky sombre=$dark : texte sur le ciel", Palette.contrast(ink, top) >= 4.5)
+                }
+            }
+            val reference = if (dark) Palette.Sombre else Palette.Clair
+            if (look == Look.AMANA) assertEquals(reference, p)
+            assertEquals(reference.sos, p.sos)
+            assertEquals(reference.surSos, p.surSos)
+            assertEquals(reference.sosTexte, p.sosTexte)
+            if (profile != AgeProfile.YOUNG_CHILD) assertEquals(look.palette(dark, false), p)
+        }
+    }
 
     private fun verifier(nom: String, p: Palette) {
         for ((texte, fond) in p.textPairs()) {
@@ -32,6 +56,7 @@ class PaletteContrastTest {
         for ((dossier, p) in listOf("values" to Palette.Clair, "values-night" to Palette.Sombre)) {
             val c = couleurs(dossier)
             val attendu = mapOf(
+                "charte_bordure" to p.bordure, "ic_launcher_background" to p.fond,
                 "charte_fond" to p.fond, "charte_carte" to p.carte, "charte_encre" to p.encre,
                 "charte_secondaire" to p.secondaire, "charte_marque" to p.marque, "charte_sur_marque" to p.surMarque,
                 "charte_sarcelle" to p.sarcelle, "charte_sur_sarcelle" to p.surSarcelle,
@@ -40,6 +65,7 @@ class PaletteContrastTest {
             for ((nom, valeur) in attendu) {
                 assertTrue("$dossier/colors.xml : $nom = ${c[nom]?.toString(16)} au lieu de ${valeur.toString(16)}", c[nom] == valeur)
             }
+            assertTrue("$dossier : signature du logo", Palette.contrast(c.getValue("amana_encre"), p.fond) >= 4.5)
             // Couples de l'écran de pause (vues classiques).
             for ((t, f) in listOf("charte_encre" to "charte_fond", "charte_secondaire" to "charte_fond",
                 "charte_sur_marque" to "charte_marque", "charte_sur_sarcelle" to "charte_sarcelle",

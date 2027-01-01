@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.AllGoodCard
+import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
@@ -66,7 +68,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
  * se déplie. Puis le téléphone (mode, version), l'affichage et l'aide.
  */
 @Composable
-fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions) {
+fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions, large: Boolean, onStyle: () -> Unit) {
     val c = ChildThemeColors.current
     val groups = PermissionGroups.of(settings.permissions)
     var detail by rememberSaveable { mutableStateOf(false) }
@@ -74,7 +76,10 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        ScreenHeader(stringResource(R.string.settings_screen_title), stringResource(R.string.settings_subtitle))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            AppLogo(64.dp)
+            ScreenHeader(stringResource(R.string.settings_screen_title), stringResource(R.string.settings_subtitle))
+        }
 
         val status = settings.reinforcedStatus
         if (status.isDeviceOwner) {
@@ -186,7 +191,10 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
 
         ChildCard {
             CardTitle(stringResource(R.string.settings_display_title), ChildIcons.Text, iconBg = c.neutralBg, iconTint = c.neutralInk)
-            LabelValueRow(stringResource(R.string.settings_text_size), stringResource(R.string.settings_text_size_value))
+            LabelValueRow(stringResource(R.string.settings_text_size), stringResource(if (large) R.string.style_large else R.string.settings_text_size_value))
+            TextButton(onClick = onStyle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("appareil-style")) {
+                Text(stringResource(R.string.style_title))
+            }
         }
 
         HelpCard()

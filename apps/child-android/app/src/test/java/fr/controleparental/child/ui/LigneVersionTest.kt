@@ -143,14 +143,14 @@ class LigneVersionTest {
     fun `téléphone ordinaire - la version en première ligne`() = premiereLigne(1f)
 
     /** Accueil : la version ne touche jamais le SOS ni le 112, et un vrai appui les atteint. */
-    private fun accueil(tailleTexte: Float, versionDAbord: Boolean) {
+    private fun accueil(tailleTexte: Float) {
         etat = ScreenFixtures.state().version(345)
         afficher(tailleTexte)
         compose.waitForIdle()
         val version = cadre("version-appli")
         for (repere in listOf("sos-bouton", "urgence-bouton")) {
             val bouton = cadre(repere)
-            assertTrue("$repere $bouton, version $version", if (versionDAbord) version.bottom <= bouton.top else version.top >= bouton.bottom)
+            assertTrue("$repere $bouton, version $version", version.bottom <= bouton.top)
         }
         compose.onNodeWithTag("sos-bouton").performClick()
         compose.onNodeWithTag("urgence-bouton").performClick()
@@ -158,13 +158,13 @@ class LigneVersionTest {
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp")
-    fun `accueil - la version en première ligne, puis le bonjour, le SOS et le 112`() = accueil(1f, versionDAbord = true)
+    fun `accueil - la version en première ligne, puis le bonjour, le SOS et le 112`() = accueil(1f)
 
     @Test @Config(qualifiers = "w320dp-h640dp")
-    fun `accueil étroit, texte deux fois plus grand - le SOS et le 112 d'abord`() = accueil(2f, versionDAbord = false)
+    fun `accueil étroit, texte deux fois plus grand - la version au-dessus des secours fixes`() = accueil(2f)
 
     @Test @Config(qualifiers = "w720dp-h360dp-land")
-    fun `accueil en paysage - le SOS et le 112 d'abord`() = accueil(1f, versionDAbord = false)
+    fun `accueil en paysage - la version au-dessus des secours fixes`() = accueil(1f)
 
     /**
      * Accueil : la ligne courte prend la place de l'ancienne ligne, au même endroit de la page que

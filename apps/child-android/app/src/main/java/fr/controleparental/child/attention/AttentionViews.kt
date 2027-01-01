@@ -105,8 +105,9 @@ object AttentionViews {
             setPadding(0, dp(context, 12), 0, 0)
             ViewCompat.setAccessibilityHeading(this, true)
         }, matchWrap())
+        val received = Date(receivedWallMs)
         card.addView(label(context, context.getString(R.string.attention_message_time,
-            DateFormat.getTimeFormat(context).format(Date(receivedWallMs))), 15f, c(context, R.color.charte_secondaire)), matchWrap())
+            DateFormat.getMediumDateFormat(context).format(received), DateFormat.getTimeFormat(context).format(received)), 15f, c(context, R.color.charte_secondaire)), matchWrap())
         if (onUnlock != null) {
             card.addView(label(context, context.getString(R.string.attention_locked_hint), 20f, c(context, R.color.charte_encre), bold = true).apply {
                 setPadding(0, dp(context, 16), 0, 0)

@@ -145,9 +145,19 @@ interface CoranActions {
     companion object { val NONE = object : CoranActions {} }
 }
 
+/** Une seule validation du marque-page local pour la carte, la liste et la lecture. */
+internal fun Context.bookmark(index: SuraIndex? = null): Pair<Sura, Int>? {
+    val prefs = getSharedPreferences("coran", Context.MODE_PRIVATE)
+    val number = prefs.getInt("sura", 0)
+    if (number == 0) return null
+    val sura = (index ?: SuraIndex.load(this)).suras.getOrNull(number - 1) ?: return null
+    val aya = prefs.getInt("aya", 1)
+    return if (aya in 1..sura.ayas) sura to aya else null
+}
+
 /** Branche l'onglet : texte de l'application, sons, réglages gardés sur le téléphone. */
 @Composable
-fun CoranHost() {
+fun CoranHost(resumeReading: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val index = remember { SuraIndex.load(context) }
@@ -155,16 +165,17 @@ fun CoranHost() {
     val player = remember { CoranPlayer(context, scope, store) }
     val prefs = remember { context.getSharedPreferences("coran", Context.MODE_PRIVATE) }
     var library by remember { mutableStateOf(CoranLibrary.ready) }
-    var open by rememberSaveable { mutableStateOf<Int?>(null) }
-    var first by rememberSaveable { mutableIntStateOf(0) }   // 0 : aucune aya choisie
-    var last by rememberSaveable { mutableIntStateOf(0) }
+    var lastRead by remember {
+        mutableStateOf(context.bookmark(index)?.let { (sura, aya) -> AyaRef(sura.number, aya) })
+    }
+    val start = lastRead.takeIf { resumeReading }
+    var open by rememberSaveable { mutableStateOf(start?.sura) }
+    var first by rememberSaveable { mutableIntStateOf(start?.aya ?: 0) }   // 0 : aucune aya choisie
+    var last by rememberSaveable { mutableIntStateOf(start?.aya ?: 0) }
     var showMeanings by rememberSaveable { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(prefs.getBoolean("repeat", false)) }
     var smallFirst by remember { mutableStateOf(prefs.getBoolean("small_first", false)) }
     var textSize by remember { mutableIntStateOf(prefs.getInt("text_size", DEFAULT_TEXT_SIZE).coerceIn(TEXT_SIZES.first(), TEXT_SIZES.last())) }
-    var lastRead by remember {
-        mutableStateOf(AyaRef(prefs.getInt("sura", 0), prefs.getInt("aya", 1)).takeIf { r -> index.suras.any { it.number == r.sura && r.aya in 1..it.ayas } })
-    }
     var storedBytes by remember { mutableStateOf(0L) }
     val listening by player.ui.collectAsState()
 

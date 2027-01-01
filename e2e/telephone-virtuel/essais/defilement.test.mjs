@@ -51,3 +51,32 @@ test("bouton déjà visible : ni déplacement ni journal de rattrapage", async (
   assert.deepEqual(gestes, []);
   assert.deepEqual(journal, []);
 });
+
+test("ligne qui dépasse à peine au-dessus des onglets : on défile encore avant de la rendre", async () => {
+  const tel = Object.create(Telephone.prototype);
+  let glissements = 0;
+  tel.journal = () => {};
+  tel.taille = async () => ({ largeur: 720, hauteur: 1600 });
+  // Les bornes relevées sous Android 14 : 2 px visibles, puis la ligne entière.
+  tel.lectureDuRobot = async () => ({
+    xml: `<node package="${APPLI}" bounds="${glissements ? "[126,273][327,314]" : "[126,1414][327,1416]"}" text="${T("rights_requests_title")}" />`
+      + `<node package="${APPLI}" resource-id="onglet-accueil" bounds="[0,1418][132,1558]" text="" />`,
+  });
+  tel.glisserPage = async () => { glissements += 1; };
+  const vu = await tel.defilerJusqua(T("rights_requests_title"), { paquet: APPLI });
+  assert.equal(glissements, 1);
+  assert.equal(vu.haut, 273);
+});
+
+test("bouton posé DANS la barre des secours : rendu sans défiler", async () => {
+  const tel = Object.create(Telephone.prototype);
+  tel.journal = () => {};
+  tel.taille = async () => ({ largeur: 720, hauteur: 1600 });
+  tel.lectureDuRobot = async () => ({
+    xml: `<node package="${APPLI}" resource-id="barre-secours" bounds="[0,1276][720,1416]" text="" />`
+      + `<node package="${APPLI}" bounds="[34,1310][364,1375]" text="${T("sos_button")}" />`
+      + `<node package="${APPLI}" resource-id="onglet-accueil" bounds="[0,1418][132,1558]" text="" />`,
+  });
+  tel.glisserPage = async () => assert.fail("rien à faire défiler");
+  assert.equal((await tel.defilerJusqua(T("sos_button"), { paquet: APPLI })).haut, 1310);
+});

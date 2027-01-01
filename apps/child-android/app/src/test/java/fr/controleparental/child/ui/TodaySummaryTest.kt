@@ -7,6 +7,8 @@ import fr.controleparental.child.enforce.ScheduleWindowData
 import fr.controleparental.child.enforce.TimeGrantData
 import fr.controleparental.child.enforce.TodayStatus
 import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.theme.HomeSky
+import fr.controleparental.child.ui.components.litPetals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,6 +42,26 @@ class TodaySummaryTest {
     private fun snapshot(usedMinutes: Int, limit: Int?, at: Long = now - 60_000L, day: Long = dayStart) =
         TodayStatus.Snapshot(usedMs = usedMinutes * 60_000L, limitMinutes = limit, atWallMs = at, dayStartMs = day)
 
+    @Test fun quatreCielsEtCoucherDuParent() {
+        val early = rules(null, ScheduleWindowData(tousLesJours, 20 * 60, 23 * 60))
+        fun sky(h: Int, m: Int = 0, r: RuleSet? = early) =
+            HomeSky.of(TodaySummary.of(r, null, dayStart + (60 * h + m) * 60_000L, zone))
+        assertEquals(HomeSky.NIGHT, sky(5, 59))
+        assertEquals(HomeSky.MORNING, sky(6))
+        assertEquals(HomeSky.DAY, sky(10))
+        assertEquals(HomeSky.SUNSET, sky(17, 30))
+        assertEquals(HomeSky.NIGHT, sky(19, 15))
+        assertEquals(HomeSky.NIGHT, sky(20, 1))
+        assertEquals(HomeSky.SUNSET, sky(19, 15, null))
+        assertEquals(HomeSky.NIGHT, sky(20, 15, null))
+    }
+
+    @Test fun douziemesDeLaRosace() {
+        for (i in 0..12) assertEquals(i, litPetals(i / 12f))
+        assertEquals(1, litPetals(1f / 120f))
+        assertEquals(8, litPetals(75f / 120f))
+    }
+
     @Test fun sansLimitePasDAnneau() {
         val t = TodaySummary.of(rules(null), snapshot(30, null), now, zone)
         assertNull(t.limitMinutes)
@@ -66,6 +88,7 @@ class TodaySummaryTest {
         assertEquals("vacances finies", 2, regles(false).forVacation("2026-12-09").schedules.size)
         assertEquals("pas encore commencées", 2, regles(false).forVacation("2026-11-30").schedules.size)
         assertEquals(21 * 60, TodaySummary.of(regles(true), null, now, zone).nextPauseMinuteOfDay)
+        assertNull(TodaySummary.of(regles(false), null, now, zone).bedtime)
         assertNull("coucher suspendu : pas annoncé", TodaySummary.of(regles(false), null, now, zone).nextPauseMinuteOfDay)
     }
 
@@ -87,6 +110,26 @@ class TodaySummaryTest {
         val rien = TodaySummary.of(rules(120), null, now, zone)
         assertEquals(120, rien.limitMinutes)
         assertNull(rien.remainingMinutes)
+    }
+
+    @Test fun calculPlusRecentQueLHeureDeLEcranResteAffiche() {
+        // L'écran relit l'heure toutes les 20 s, le moteur publie toutes les 15 s : pendant ce décalage,
+        // le temps restant disparaissait puis revenait (signalé par un parent le 01/01/2027).
+        for (avance in listOf(1L, 5_000L, 20_000L, TodaySummary.CLOCK_LAG_MS)) {
+            val t = TodaySummary.of(rules(90), snapshot(32, 90, at = now + avance), now, zone)
+            assertEquals("calcul en avance de $avance ms", 58, t.remainingMinutes)
+        }
+        val recule = TodaySummary.of(rules(90), snapshot(32, 90, at = now + TodaySummary.CLOCK_LAG_MS + 1), now, zone)
+        assertNull("heure du téléphone reculée : rien de supposé", recule.remainingMinutes)
+    }
+
+    @Test fun tempsDAvantLaNouvelleInstallationDitAPart() {
+        val t = TodaySummary.of(rules(120), snapshot(100, 120).copy(othersMs = 90 * 60_000L, earlierMs = 84 * 60_000L), now, zone)
+        assertEquals(20, t.remainingMinutes)
+        assertEquals(84, t.earlierMinutes)
+        assertEquals("seulement la tablette", 6, t.otherDevicesMinutes)
+        val seul = TodaySummary.of(rules(120), snapshot(100, 120).copy(othersMs = 84 * 60_000L, earlierMs = 84 * 60_000L), now, zone)
+        assertNull("aucun autre appareil", seul.otherDevicesMinutes)
     }
 
     @Test fun limiteDuMoteurBonusCompris() {

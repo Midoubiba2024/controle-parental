@@ -25,6 +25,28 @@ async function verifierRangee(page, selector) {
   assert.ok(mesure.actifVisible, `${selector} garde le choix actif visible`);
 }
 
+/** Contraste (WCAG) de chaque texte d'un bloc, sur les couleurs réellement superposées. */
+const contrastes = (bloc) => bloc.evaluate((racine) => {
+  const toile = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  const pixel = (couleurs) => {
+    toile.clearRect(0, 0, 1, 1);
+    for (const c of couleurs) { toile.fillStyle = c; toile.fillRect(0, 0, 1, 1); }
+    return toile.getImageData(0, 0, 1, 1).data;
+  };
+  const clarte = ([r, v, b]) => {
+    const [x, y, z] = [r, v, b].map((n) => n / 255).map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+  };
+  return [racine, ...racine.querySelectorAll("*")]
+    .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && el.checkVisibility())
+    .map((el) => {
+      const fonds = [];
+      for (let p = el; p; p = p.parentElement) fonds.unshift(getComputedStyle(p).backgroundColor);
+      const [min, max] = [pixel(["white", ...fonds]), pixel(["white", ...fonds, getComputedStyle(el).color])].map(clarte).sort((a, b) => a - b);
+      return { texte: el.textContent.trim(), rapport: (max + 0.05) / (min + 0.05) };
+    });
+});
+
 try {
   {
     const s = creerServeur((tables) => {
@@ -134,7 +156,16 @@ try {
     const tuile = page.locator(".overview .tile").first();
     const texte = (await tuile.innerText()).replace(/\s+/g, " ");
     assert.match(texte, limite ? /30 min \/ 1 h 15/ : /30 min.*Aucune limite/);
-    assert.match(texte, /9 min hors limite/);
+    assert.match(texte, /9 min non comptées/);
+    // Carte foncée dans les deux thèmes : chaque ligne doit s'y lire (rapport de contraste WCAG AA).
+    for (const palette of ["clarte", "cocon", "jardin"]) for (const theme of ["light", "dark"]) {
+      await page.evaluate((choix) => Object.assign(document.documentElement.dataset, choix), { palette, theme });
+      await page.waitForTimeout(250); // Fin des transitions de couleur.
+      for (const c of await contrastes(tuile)) {
+        assert.ok(c.rapport >= 4.5, `${palette} ${theme} : « ${c.texte} » illisible sur la carte (${c.rapport.toFixed(2)})`);
+      }
+      if (limite) await tuile.screenshot({ path: join(app.captures, `temps-du-jour-${palette}-${theme}.png`) });
+    }
     if (limite) assert.equal(await tuile.locator(".meter span").evaluate((el) => el.style.width), "40%");
     console.log("✓ Accueil avec temps hors limite et bonus", limite);
     await fermer();

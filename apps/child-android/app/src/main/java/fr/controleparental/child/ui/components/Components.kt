@@ -32,8 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import android.content.res.Configuration
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,20 +63,20 @@ val ContentMaxWidth = 640.dp
 fun Modifier.readableWidth(): Modifier =
     fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/** Carte de la charte : fond carte, bordure fine, coins arrondis (20 dp), léger relief. */
+/** Carte de la charte : fond carte, bordure fine, coins arrondis selon l’âge, léger relief. */
 @Composable
 fun ChildCard(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color? = ChildThemeColors.current.border,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    radius: Dp = 20.dp,
+    radius: Dp? = null,
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(radius),
+        shape = radius?.let { RoundedCornerShape(it) } ?: MaterialTheme.shapes.large,
         color = color,
         contentColor = contentColor,
         shadowElevation = if (borderColor != null) 1.dp else 0.dp,
@@ -91,7 +96,7 @@ fun IconBadge(
     iconSize: Dp = 20.dp,
 ) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(11.dp)).background(bg),
+        Modifier.size(size).clip(MaterialTheme.shapes.small).background(bg),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
@@ -192,21 +197,37 @@ fun NeutralChip(text: String) {
     }
 }
 
-/** Logo de l'application (carré arrondi terracotta, bouclier + cœur). */
+/** Le nom latin sous la calligraphie est aussi son unique libellé pour TalkBack. */
 @Composable
-fun AppLogo(size: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(size / 4))
-            .background(colorResource(R.color.ic_launcher_background)),
-        contentAlignment = Alignment.Center,
+fun AppLogo(size: Dp, modifier: Modifier = Modifier, lightLetters: Boolean = ChildThemeColors.current.dark) {
+    // Le ciel du soir demande la variante nuit même si le téléphone reste en mode clair.
+    val context = LocalContext.current
+    val resources = remember(context, lightLetters) {
+        context.createConfigurationContext(Configuration().apply {
+            uiMode = if (lightLetters) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }).resources
+    }
+    val pixels = with(LocalDensity.current) { (size * 1.92f).roundToPx() }
+    val logo = remember(resources, pixels) {
+        resources.getDrawable(R.drawable.ic_launcher_foreground, null).toBitmap(pixels, pixels).asImageBitmap()
+    }
+    val labelSize = with(LocalDensity.current) { (size / 4).coerceIn(12.dp, 20.dp).toSp() }
+    Column(
+        modifier = modifier
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            // Le dessin occupe la moitié du premier plan (108) : agrandi pour 56 % du carré, comme le logo.
-            modifier = Modifier.requiredSize(size * 1.125f),
+        // La marge de sécurité de l'icône adaptative est inutile dans l'application.
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            Image(
+                bitmap = logo,
+                contentDescription = null,
+                modifier = Modifier.requiredSize(size * 1.92f),
+            )
+        }
+        Text(
+            stringResource(R.string.amana_name), color = Color(resources.getColor(R.color.amana_encre, null)),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize, lineHeight = labelSize * 1.25f),
         )
     }
 }
@@ -221,13 +242,13 @@ fun PrimaryButton(
     container: Color = MaterialTheme.colorScheme.primary,
     content: Color = MaterialTheme.colorScheme.onPrimary,
     enabled: Boolean = true,
-    minHeight: Dp = 56.dp,
+    minHeight: Dp = if (ChildThemeColors.current.young) 64.dp else 56.dp,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = minHeight),
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
     ) {
         if (icon != null) {
@@ -244,8 +265,8 @@ fun CardButton(text: String, onClick: () -> Unit, enabled: Boolean = true, modif
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.heightIn(min = if (ChildThemeColors.current.young) 56.dp else 48.dp),
+        shape = MaterialTheme.shapes.medium,
     ) { Text(text, style = MaterialTheme.typography.labelMedium) }
 }
 

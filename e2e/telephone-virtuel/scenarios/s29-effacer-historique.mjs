@@ -8,10 +8,13 @@
 //   S29.3 Après la synchro de l'appareil (appli relancée, règles relues, demande de
 //         position) : rien d'effacé ne revient.
 //   S29.4 « Mon journal » de Léa affiche la ligne d'effacement (sans contenu).
+//   S29.5 L'enfant rappuie sur SOS peu après : une NOUVELLE alerte part (le téléphone se
+//         souvient encore du SOS effacé, et son identifiant est ignoré par le serveur).
 import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua } from "../lib/outils.mjs";
 import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 import { exiger, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet, commander } from "./commun.mjs";
+import { cloreSos } from "./s10-sos.mjs";
 
 export default {
   id: "S29",
@@ -21,6 +24,7 @@ export default {
     "S29.2": "Console → Localisation : toutes les positions de Léa sont effacées (sélection des jours, confirmation)",
     "S29.3": "Après la synchro de l'appareil (appli relancée, règles relues, demande de position), rien d'effacé ne revient",
     "S29.4": "« Mon journal » de Léa affiche « Ton parent a effacé des éléments de l'historique », avec le nombre et le type",
+    "S29.5": "Le SOS que le téléphone suivait vient d'être effacé : un nouvel appui sur SOS envoie bien une nouvelle alerte",
   },
 
   async executer({ tel, base, verifier, etat, journal, console: consoleParent, ...ctx }) {
@@ -159,5 +163,26 @@ export default {
       await tel.accueil().catch(() => {});
       return `« ${ligne.texte} » affiché dans « ${T("journal_title")} », avec le nombre, le type et l'auteur.`;
     });
+
+    try {
+      await verifier("S29.5", async () => {
+        exiger(sosEffaces.length, "Aucun SOS effacé (S29.1).");
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel, { delai: 20_000 });
+        await ouvrirOnglet(tel, "nav_home");
+        const t0 = await base.maintenant();
+        const bouton = await tel.defilerJusqua(M("sos_button"), { paquet: APPLI });
+        await tel.toucherPoint(bouton.x, bouton.y);
+        const nouveau = await jusqua(async () => (await base.lignes(`select id, status from public.sos_events
+            where device_id = '${cible.appareilId}' and created_at > '${t0}'`)).find((e) => e.status === "active"),
+          { delai: 20_000, quoi: "une NOUVELLE alerte SOS après l'effacement de la précédente" });
+        await tel.capture("sos-apres-effacement", "Historique des SOS effacé par le parent : un nouvel appui envoie bien une nouvelle alerte");
+        exiger(!sosEffaces.includes(nouveau.id), "Le SOS effacé est revenu au lieu d'une nouvelle alerte.");
+        return `Après l'effacement des SOS, un nouvel appui crée l'alerte ${nouveau.id.slice(0, 8)}… (active).`;
+      });
+    } finally {
+      await cloreSos(etat, base, cible.appareilId).catch((e) => journal(`      ⚠ ${e.message}`));
+      await tel.accueil().catch(() => {});
+    }
   },
 };

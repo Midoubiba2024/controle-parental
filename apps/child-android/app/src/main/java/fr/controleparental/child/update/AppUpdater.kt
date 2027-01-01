@@ -724,6 +724,7 @@ object AppUpdater {
     private fun information(context: Context, title: String, text: String): Notification {
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(context, CHANNEL_INFO)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -743,6 +744,7 @@ object AppUpdater {
             val tap = PendingIntent.getActivity(context, 1, settings, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val text = context.getString(R.string.update_permission_text)
             val n = NotificationCompat.Builder(context, CHANNEL_ACTION)
+                .setSubText(context.getString(R.string.amana_supervision))
                 .setContentTitle(context.getString(R.string.update_permission_title))
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -768,6 +770,7 @@ object AppUpdater {
             )
             val text = context.getString(R.string.update_tap_text)
             val n = NotificationCompat.Builder(context, CHANNEL_ACTION)
+                .setSubText(context.getString(R.string.amana_supervision))
                 .setContentTitle(context.getString(R.string.update_tap_title))
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))

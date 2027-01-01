@@ -61,9 +61,11 @@ class SosRepeatTest {
         assertTrue(SosRepeat.newAfterReuse(snap("active", ended = true)))
         assertFalse(SosRepeat.newAfterReuse(snap("active")))
         assertFalse(SosRepeat.newAfterReuse(snap("acked")))
-        // Lecture impossible ou SOS inconnu : on garde le SOS en cours (son renvoi vient d'être tenté).
+        // Lecture impossible : on garde le SOS en cours (son renvoi vient d'être accepté).
         assertFalse(SosRepeat.newAfterReuse(SosDelivery.Read.Error))
-        assertFalse(SosRepeat.newAfterReuse(SosDelivery.Read.Absent))
+        // Renvoi accepté mais SOS inconnu : effacé de l'historique par un parent, le serveur ignore
+        // son identifiant. Garder l'ancien perdait l'alerte à chaque appui (vu le 01/01/2027, S20.3).
+        assertTrue(SosRepeat.newAfterReuse(SosDelivery.Read.Absent))
     }
 
     @Test

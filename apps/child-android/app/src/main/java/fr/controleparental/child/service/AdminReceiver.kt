@@ -118,6 +118,7 @@ class AdminReceiver : DeviceAdminReceiver() {
                 app, id, intent, PendingIntent.FLAG_IMMUTABLE,
             )
             val n = NotificationCompat.Builder(app, CHANNEL_ID)
+                .setSubText(app.getString(R.string.amana_supervision))
                 .setContentTitle(app.getString(if (activated) R.string.reinforced_title else R.string.device_admin_removed_title))
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
