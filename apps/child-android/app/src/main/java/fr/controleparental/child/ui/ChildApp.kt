@@ -65,7 +65,6 @@ import fr.controleparental.child.ui.tabs.MessagesTab
 import fr.controleparental.child.ui.tabs.RulesTab
 import fr.controleparental.child.ui.tabs.SettingsTab
 import fr.controleparental.child.ui.tabs.SharedTab
-import fr.controleparental.child.ui.tabs.YoungHomeTab
 import fr.controleparental.child.ui.theme.ChildTheme
 import fr.controleparental.child.ui.theme.Look
 import fr.controleparental.child.ui.theme.ChildIcons
@@ -212,11 +211,11 @@ private fun ChildTabs(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            topBanner()
             // LOT 21 — page ouverte depuis « Mes données » (accord, journal, demandes).
             val page = state.compliance.page
             // Hors de l'accueil (ou page ouverte) : le numéro de version et la roue « Appareil ».
             if (tab != ChildTab.HOME || page != MyDataPage.NONE) {
+                topBanner()
                 Row(
                     Modifier.readableWidth().padding(start = ScreenPadding, end = 12.dp, top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -227,12 +226,10 @@ private fun ChildTabs(
             }
             Box(Modifier.weight(1f)) {
                 if (page != MyDataPage.NONE) CompliancePage(state.compliance, actions) else when (tab) {
-                    ChildTab.HOME ->
-                        if (state.profile.simpleHome) {
-                            YoungHomeTab(state, actions, homeScroll, onSosCardVisible, onOpenShared = { onTab(ChildTab.SHARED) }, deviceButton = deviceButton)
-                        } else {
-                            HomeTab(state, actions, homeScroll, onSosCardVisible, deviceButton)
-                        }
+                    ChildTab.HOME -> HomeTab(
+                        state, actions, homeScroll, onSosCardVisible, deviceButton, topBanner,
+                        onOpenShared = { onTab(ChildTab.SHARED) },
+                    )
                     ChildTab.MESSAGES -> MessagesTab(state.chat, actions)
                     ChildTab.CORAN -> coran()
                     ChildTab.RULES -> RulesTab(state.rules, actions)

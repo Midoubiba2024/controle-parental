@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui
 
 import android.app.Activity
+import com.github.takahirom.roborazzi.captureRoboImage
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Looper
@@ -119,6 +120,45 @@ class SosToujoursVisibleTest {
         entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112", uneSeuleLigne = false)
     }
 
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h640dp-xhdpi")
+    fun amanaEtroitDeuxTailles() {
+        var scale by mutableStateOf(1f)
+        val state = ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD)
+        compose.setContent {
+            ChildTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                    ChildApp(state, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {})
+                }
+            }
+        }
+        for (size in listOf(1f, 2f)) {
+            scale = size
+            compose.waitForIdle()
+            verifierSosEt112()
+            val urgence = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot
+            assertTrue(cadreSos().bottom < urgence.top)
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/accueil-amana-320dp-${(size * 100).toInt()}.png")
+        }
+    }
+
+    @Test @Config(qualifiers = "w360dp-h740dp")
+    fun secoursCoteACoteDeMemeHauteurMemeLeSoir() {
+        var etat by mutableStateOf(ScreenFixtures.state())
+        compose.setContent { ChildTheme { ChildApp(etat, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) } }
+        for (profil in AgeProfile.entries) {
+            etat = ScreenFixtures.state(profile = profil).copy(childName = null, today = etat.today.copy(localTime = etat.today.localTime.withHour(22)))
+            compose.waitForIdle()
+            verifierSosEt112()
+            val urgence = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot
+            val sos = cadreSos()
+            assertTrue(sos.right < urgence.left && sos.width > urgence.width)
+            assertEquals(sos.height, urgence.height, 1f)
+            assertTrue(sos.height >= (if (profil.simpleHome) 88 else 72) * compose.density.density - 1f)
+            val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+            assertEquals(1, compose.onAllNodesWithText(ctx.getString(R.string.home_evening)).fetchSemanticsNodes().size)
+        }
+    }
+
     // --- Téléphone étroit (320 dp), texte à 200 % ------------------------------------
 
     @Test @Config(qualifiers = "w320dp-h640dp")
@@ -177,7 +217,8 @@ class SosToujoursVisibleTest {
             etat = ScreenFixtures.state(profile = profil)
             compose.waitForIdle()
             verifierSosEt112()
-            val bonjour = if (profil == AgeProfile.YOUNG_CHILD) ctx.getString(R.string.home_young_greeting)
+            val bonjour = if (profil == AgeProfile.YOUNG_CHILD)
+                etat.childName?.let { ctx.getString(R.string.home_young_greeting_name, it) } ?: ctx.getString(R.string.home_young_greeting)
                 else etat.childName?.let { ctx.getString(R.string.home_greeting_name, it) } ?: ctx.getString(R.string.home_greeting)
             val n = compose.onAllNodesWithText(bonjour, useUnmergedTree = true).fetchSemanticsNodes().single()
             assertTrue("$profil : « $bonjour » est caché (${n.boundsInRoot}, ${n.size})", n.size.height > 0 && n.boundsInRoot.height >= n.size.height - 1f)

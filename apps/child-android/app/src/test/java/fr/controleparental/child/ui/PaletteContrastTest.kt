@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui
 
 import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.theme.HomeSky
 import fr.controleparental.child.ui.theme.Look
 import fr.controleparental.child.ui.theme.Palette
 import org.junit.Assert.assertEquals
@@ -19,6 +20,13 @@ class PaletteContrastTest {
         for (look in Look.entries) for (dark in listOf(false, true)) for (profile in AgeProfile.entries) {
             val p = look.palette(dark, profile.simpleHome)
             verifier("$look sombre=$dark profil=$profile", p)
+            for (sky in HomeSky.entries) {
+                val top = sky.top(dark)
+                val logo = if (sky.evening || dark) Palette.Sombre.encre else Palette.Clair.marque
+                for (ink in listOf(sky.ink(dark), logo)) {
+                    assertTrue("$look $profile $sky sombre=$dark : texte sur le ciel", Palette.contrast(ink, top) >= 4.5)
+                }
+            }
             val reference = if (dark) Palette.Sombre else Palette.Clair
             if (look == Look.AMANA) assertEquals(reference, p)
             assertEquals(reference.sos, p.sos)

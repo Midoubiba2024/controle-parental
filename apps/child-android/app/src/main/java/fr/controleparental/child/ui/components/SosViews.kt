@@ -2,6 +2,11 @@ package fr.controleparental.child.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,18 +50,20 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 
 /**
  * LOT 16 — Bloc SOS de l'accueil (préado / ado, ou [young] pour le jeune enfant) : le
- * gros bouton SOS, l'appel d'urgence (112) JUSTE dessous (à côté si l'écran est bas) — jamais masqué, quel que soit
+ * gros bouton SOS, l'appel d'urgence (112) à côté ou juste dessous — jamais masqué, quel que soit
  * l'état du réseau —, puis l'état VRAI de l'alerte (LOT 14) et les conseils d'appel.
  */
 @Composable
 fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modifier = Modifier) {
     val c = ChildThemeColors.current
     val sosTitle = stringResource(R.string.sos_title)
+    val minimum = if (young) 88.dp else 76.dp
     val sosButton: @Composable (Modifier) -> Unit = { place ->
         Button(
             onClick = { actions.sos() },
             enabled = !sos.busy,
-            modifier = place.heightIn(min = if (young && !lowScreen()) 150.dp else 76.dp).testTag("sos-bouton"),
+            modifier = place.heightIn(min = minimum).testTag("sos-bouton"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             shape = RoundedCornerShape(if (young) 28.dp else 18.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = c.sos, contentColor = c.onSos,
@@ -64,9 +71,9 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
             ),
         ) {
             // Texte du téléphone très agrandi : le mot « SOS » garde toute la largeur (jamais coupé).
-            if (LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
-                Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(if (young) 56.dp else 34.dp))
-                Spacer(Modifier.width(14.dp))
+            if (LocalDensity.current.fontScale <= 1f) {
+                Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(if (young) 32.dp else 26.dp))
+                Spacer(Modifier.width(6.dp))
             }
             Column {
                 Text(
@@ -76,7 +83,7 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
                         fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
                     ),
                 )
-                val style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 20.sp else 16.sp)
+                val style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 17.sp else 16.sp)
                 SteadyContent(
                     sos.busy, Alignment.TopStart,
                     idle = { Text(stringResource(R.string.sos_button), style = style) },
@@ -85,16 +92,21 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
             }
         }
     }
-    ChildCard(modifier = modifier.semantics { contentDescription = sosTitle }, radius = if (young) 28.dp else 22.dp) {
-        if (lowScreen()) {
-            // Téléphone couché : côte à côte, pour tenir en entier sans défiler.
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                sosButton(Modifier.weight(1f))
-                EmergencyButton(actions, Modifier.weight(1f))
+    ChildCard(modifier = modifier.semantics { contentDescription = sosTitle }, padding = 8.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // En paysage bas, empiler les urgences les ferait sortir de l'écran à 200 %.
+            // Sur tablette, chaque bouton reste centré dans la colonne de lecture.
+            if (lowScreen() || (maxWidth in 300.dp..540.dp && LocalDensity.current.fontScale <= 1f)) {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    sosButton(Modifier.weight(0.56f).fillMaxHeight())
+                    EmergencyButton(actions, Modifier.weight(0.44f).fillMaxHeight().heightIn(min = minimum))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    sosButton(Modifier.fillMaxWidth())
+                    EmergencyButton(actions, Modifier.fillMaxWidth().heightIn(min = minimum))
+                }
             }
-        } else {
-            sosButton(Modifier.fillMaxWidth())
-            EmergencyButton(actions, Modifier.fillMaxWidth())
         }
         SosStatus(sos, actions)
         // LOT 20 — message, photos, « Appeler papa / maman » : APRÈS le SOS et le 112,
@@ -109,7 +121,8 @@ fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier) {
     val c = ChildThemeColors.current
     OutlinedButton(
         onClick = { actions.dial(Config.EMERGENCY_NUMBER) },
-        modifier = modifier.heightIn(min = 52.dp).testTag("urgence-bouton"),
+        modifier = modifier.testTag("urgence-bouton"),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(2.dp, c.sos),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = c.sosText),

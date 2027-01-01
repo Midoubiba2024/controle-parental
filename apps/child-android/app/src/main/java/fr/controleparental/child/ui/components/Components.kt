@@ -34,8 +34,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
+import android.content.res.Configuration
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -196,23 +199,34 @@ fun NeutralChip(text: String) {
 
 /** Le nom latin sous la calligraphie est aussi son unique libellé pour TalkBack. */
 @Composable
-fun AppLogo(size: Dp, modifier: Modifier = Modifier) {
+fun AppLogo(size: Dp, modifier: Modifier = Modifier, lightLetters: Boolean = ChildThemeColors.current.dark) {
+    // Le ciel du soir demande la variante nuit même si le téléphone reste en mode clair.
+    val context = LocalContext.current
+    val resources = remember(context, lightLetters) {
+        context.createConfigurationContext(Configuration().apply {
+            uiMode = if (lightLetters) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }).resources
+    }
+    val pixels = with(LocalDensity.current) { (size * 1.92f).roundToPx() }
+    val logo = remember(resources, pixels) {
+        resources.getDrawable(R.drawable.ic_launcher_foreground, null).toBitmap(pixels, pixels).asImageBitmap()
+    }
     val labelSize = with(LocalDensity.current) { (size / 4).coerceIn(12.dp, 20.dp).toSp() }
     Column(
-        modifier = modifier.clip(RoundedCornerShape(size / 4)).background(colorResource(R.color.ic_launcher_background))
+        modifier = modifier
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // La marge de sécurité de l'icône adaptative est inutile dans l'application.
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
+                bitmap = logo,
                 contentDescription = null,
                 modifier = Modifier.requiredSize(size * 1.92f),
             )
         }
         Text(
-            stringResource(R.string.amana_name), color = colorResource(R.color.amana_encre),
+            stringResource(R.string.amana_name), color = Color(resources.getColor(R.color.amana_encre, null)),
             style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize, lineHeight = labelSize * 1.25f),
         )
     }

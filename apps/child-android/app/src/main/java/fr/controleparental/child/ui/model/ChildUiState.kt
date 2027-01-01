@@ -20,6 +20,7 @@ data class ChildUiState(
     val profile: AgeProfile,
     val childName: String?,
     val reinforced: Boolean,
+    val supervisionVisible: Boolean,
     val sos: SosUi,
     val today: TodayUi,
     val messages: List<ParentMessageUi>,
@@ -80,6 +81,9 @@ data class SosUi(
  * passée sur un autre appareil de l'enfant (limite commune), null si aucune.
  */
 data class TodayUi(
+    val localTime: java.time.LocalDateTime,
+    /** Heure du coucher même après le début de la pause, pour le ciel uniquement. */
+    val bedtime: Int?,
     val limitMinutes: Int? = null,
     val remainingMinutes: Int? = null,
     val nextPauseMinuteOfDay: Int? = null,

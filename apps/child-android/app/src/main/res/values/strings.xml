@@ -565,7 +565,13 @@
     <string name="home_greeting_name">Bonjour %1$s</string>
     <string name="home_greeting">Bonjour !</string>
     <!-- %1$s = niveau de supervision (Standard / Renforcé). -->
-    <string name="home_status">Supervision active · mode %1$s</string>
+    <string name="home_status">Mode %1$s</string>
+    <string name="home_status_unavailable">Notification de supervision absente</string>
+    <string name="home_date_format">EEEE d MMMM</string>
+    <string name="home_date_time">%1$s · %2$s</string>
+    <string name="home_evening_name">Bonsoir %1$s</string>
+    <string name="home_evening">Bonsoir !</string>
+    <string name="home_young_greeting_name">Coucou %1$s !</string>
     <string name="home_today_title">Aujourd\'hui</string>
     <!-- %1$s = durée (ex. « 2 h »). -->
     <string name="home_limit">Limite : %1$s</string>
@@ -581,7 +587,7 @@
     <string name="home_message_header_time">Message de tes parents · %1$s</string>
     <string name="home_request_more_time">Demander du temps en plus</string>
     <string name="home_young_greeting">Coucou !</string>
-    <string name="home_young_status">Supervision active</string>
+    <string name="home_young_status">Supervision active, visible par toi</string>
     <string name="home_young_still">Encore</string>
     <!-- %1$s = heure de la pause du soir. -->
     <string name="home_young_bedtime">Dodo à %1$s</string>

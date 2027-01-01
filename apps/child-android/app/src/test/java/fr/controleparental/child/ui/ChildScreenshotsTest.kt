@@ -200,6 +200,15 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
                 }
             }
+            for ((nom, heure) in listOf("matin" to 7, "jour" to 15, "coucher" to 18, "nuit" to 20)) {
+                for ((age, state) in listOf("petite" to petite, "preado" to preado)) {
+                    val today = state.today.copy(localTime = state.today.localTime.withHour(heure).withMinute(45))
+                    for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                        val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                        out += Scenario("ciel-$nom-$age-$suffix", dark, scale, app(state.copy(today = today), ChildTab.HOME), "horizon")
+                    }
+                }
+            }
             // Les deux accueils Amana figurent déjà dans la série de référence.
             for (look in Look.entries) for (profile in AgeProfile.entries) {
                 if (look == Look.AMANA && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue

@@ -7,6 +7,7 @@ import fr.controleparental.child.enforce.ScheduleWindowData
 import fr.controleparental.child.enforce.TimeGrantData
 import fr.controleparental.child.enforce.TodayStatus
 import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.theme.HomeSky
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,6 +41,20 @@ class TodaySummaryTest {
     private fun snapshot(usedMinutes: Int, limit: Int?, at: Long = now - 60_000L, day: Long = dayStart) =
         TodayStatus.Snapshot(usedMs = usedMinutes * 60_000L, limitMinutes = limit, atWallMs = at, dayStartMs = day)
 
+    @Test fun quatreCielsEtCoucherDuParent() {
+        val early = rules(null, ScheduleWindowData(tousLesJours, 20 * 60, 23 * 60))
+        fun sky(h: Int, m: Int = 0, r: RuleSet? = early) =
+            HomeSky.of(TodaySummary.of(r, null, dayStart + (60 * h + m) * 60_000L, zone))
+        assertEquals(HomeSky.NIGHT, sky(5, 59))
+        assertEquals(HomeSky.MORNING, sky(6))
+        assertEquals(HomeSky.DAY, sky(10))
+        assertEquals(HomeSky.SUNSET, sky(17, 30))
+        assertEquals(HomeSky.NIGHT, sky(19, 15))
+        assertEquals(HomeSky.NIGHT, sky(20, 1))
+        assertEquals(HomeSky.SUNSET, sky(19, 15, null))
+        assertEquals(HomeSky.NIGHT, sky(20, 15, null))
+    }
+
     @Test fun sansLimitePasDAnneau() {
         val t = TodaySummary.of(rules(null), snapshot(30, null), now, zone)
         assertNull(t.limitMinutes)
@@ -66,6 +81,7 @@ class TodaySummaryTest {
         assertEquals("vacances finies", 2, regles(false).forVacation("2026-12-09").schedules.size)
         assertEquals("pas encore commencées", 2, regles(false).forVacation("2026-11-30").schedules.size)
         assertEquals(21 * 60, TodaySummary.of(regles(true), null, now, zone).nextPauseMinuteOfDay)
+        assertNull(TodaySummary.of(regles(false), null, now, zone).bedtime)
         assertNull("coucher suspendu : pas annoncé", TodaySummary.of(regles(false), null, now, zone).nextPauseMinuteOfDay)
     }
 

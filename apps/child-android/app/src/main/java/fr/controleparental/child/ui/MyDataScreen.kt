@@ -601,7 +601,7 @@ fun MyDataScreen(
     LaunchedEffect(resumeTick) {
         while (true) {
             nowMs = System.currentTimeMillis()
-            delay(HOME_REFRESH_MS)
+            delay(minOf(HOME_REFRESH_MS, 60_000L - nowMs % 60_000L))
         }
     }
     val todaySnapshot by TodayStatus.state.collectAsState()
@@ -613,9 +613,10 @@ fun MyDataScreen(
     val reportIntervalMin = remember(nowMs, reportWritten) { reportPrefs.intervalMin(enrollment.deviceId) }
     // LOT 30 — console d'un parent ouverte en ce moment (échéance en mémoire, horloge monotone).
     val directWindow by DirectMode.window.collectAsState()
-    val directNow = remember(nowMs, directWindow) {
+    val supervisionVisible = remember(nowMs, directWindow, resumeTick) { SupervisionService.supervisionVisible(context) }
+    val directNow = remember(nowMs, directWindow, supervisionVisible) {
         DirectMode.showsLiveLine(
-            directWindow, enrollment.deviceId, BootClock.elapsedMs(), SupervisionService.supervisionVisible(context),
+            directWindow, enrollment.deviceId, BootClock.elapsedMs(), supervisionVisible,
         )
     }
 
@@ -808,6 +809,7 @@ fun MyDataScreen(
 
     val state = ChildUiState(
         profile = AgeProfile.fromWire(profile.ageProfile),
+        supervisionVisible = supervisionVisible,
         childName = profile.displayName,
         reinforced = protections.isDeviceOwner,
         sos = sosUi,

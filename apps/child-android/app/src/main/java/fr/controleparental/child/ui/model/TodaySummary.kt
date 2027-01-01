@@ -31,8 +31,11 @@ object TodaySummary {
             ((leftMs + 59_999L) / 60_000L).toInt().coerceIn(0, limit)
         } else null
         val others = if (remaining == null) 0 else (snapshot!!.othersMs / 60_000L).toInt()
+        val effective = rules?.forVacation(local.toLocalDate().toString())
         return TodayUi(
-            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(rules?.forVacation(local.toLocalDate().toString()), dow, minute),
+            localTime = local.toLocalDateTime(),
+            bedtime = nextPause(effective, dow, 12 * 60 - 1),
+            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
             otherDevicesMinutes = others.takeIf { it > 0 },
         )
     }

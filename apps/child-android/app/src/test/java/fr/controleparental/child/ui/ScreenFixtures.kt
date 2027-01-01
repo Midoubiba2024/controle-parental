@@ -140,9 +140,15 @@ object ScreenFixtures {
         return ChildUiState(
             profile = profile,
             childName = "Léa",
+            supervisionVisible = true,
             reinforced = false,
             sos = sos,
-            today = if (young) TodayUi(60, 30, 20 * 60) else TodayUi(120, 75, 21 * 60),
+            today = TodayUi(
+                localTime = java.time.LocalDateTime.of(2027, 1, 1, 15, 10),
+                bedtime = if (young) 20 * 60 else 21 * 60,
+                limitMinutes = if (young) 60 else 120, remainingMinutes = if (young) 30 else 75,
+                nextPauseMinuteOfDay = if (young) 20 * 60 else 21 * 60,
+            ),
             messages = listOf(ParentMessageUi("m1", "Pense à finir tes devoirs avant de jouer.", 18 * 60 + 42,
                 sentAtMs = 1L, sentWhen = fr.controleparental.child.ui.model.ParentMessages.When(
                     fr.controleparental.child.ui.model.ParentMessages.Day.TODAY, 10, 12, 18 * 60 + 42))),
