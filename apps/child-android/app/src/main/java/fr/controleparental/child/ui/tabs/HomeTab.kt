@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.testTag
@@ -118,7 +119,7 @@ fun HomeTab(
                     if (older > 0) OlderMessages(older, actions)
                 }
             }
-            Spacer(Modifier.fillMaxWidth().heightIn(min = 1.dp).testTag("fin-accueil"))
+            Spacer(Modifier.fillMaxWidth().height(1.dp).testTag("fin-accueil"))
         }
         SosSection(sos, actions, young, onReturnToTop = { scope.launch { scroll.scrollTo(0) } })
     }

@@ -16,9 +16,9 @@ export async function declencherSos(tel) {
   await tel.lancerAppli();
   await refuserSiDemande(tel);
   await attendreEcranPrincipal(tel, { delai: 20_000 });
-  // LOT 16 : le gros bouton SOS est en tête de l'accueil (premier onglet).
+  // Les deux secours sont fixes au bas de l'accueil, juste au-dessus des onglets.
   await ouvrirOnglet(tel, "nav_home");
-  const bouton = await tel.defilerJusqua(M("sos_button"), { paquet: APPLI });
+  const bouton = await tel.attendreTexte(M("sos_button"), { paquet: APPLI, delai: 20_000 });
   // LOT 14 : l'appel d'urgence est proposé en permanence à côté du SOS, jamais masqué
   // (vérifié avant ET après l'envoi ; aucun appel n'est passé ici).
   const boutonUrgence = async (quand) => {

@@ -371,7 +371,14 @@ class SosToujoursVisibleTest {
                 assertEquals(origine, cadreSos())
                 assertEquals(avant, compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot)
                 val fin = compose.onNodeWithTag("fin-accueil").fetchSemanticsNode().boundsInRoot
-                assertTrue(fin.height > 0f && fin.bottom <= compose.onNodeWithTag("barre-secours").fetchSemanticsNode().boundsInRoot.top + 1f)
+                val barre = compose.onNodeWithTag("barre-secours").fetchSemanticsNode().boundsInRoot
+                val defilement = compose.onNodeWithTag("page-accueil").fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                val cas = "$format $profil zoom=$zoom nuit=$nuit $nom, hauteur fin=${fin.height}, " +
+                    "bas fin=${fin.bottom}, haut barre=${barre.top}"
+                assertTrue("Repère de fin invisible, $cas", fin.height > 0f)
+                assertTrue("La page dépasse sous la barre, $cas", fin.bottom <= barre.top + 1f)
+                assertEquals("Défilement incomplet, $cas", defilement.maxValue(), defilement.value(), 1f)
                 if (sos.failed) assertEquals("les boutons ne prouvent pas la lecture", 0f, visible)
                 if (capture && sos.failed) compose.onRoot().captureRoboImage("build/outputs/roborazzi/barre-$format-defile-200.png")
             }

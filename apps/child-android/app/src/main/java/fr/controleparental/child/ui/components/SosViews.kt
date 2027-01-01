@@ -47,6 +47,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.controleparental.child.Config
@@ -95,7 +96,8 @@ fun SosSection(
         fun style(base: TextStyle, size: Float) = base.copy(fontSize = size.sp, lineHeight = (size * 1.18f).sp)
         fun needed(title: String, detail: String, big: TextStyle, small: TextStyle): Int {
             val word = width(title, big)
-            val text = if (landscape) width(detail, small) else detail.split(' ').maxOf { width(it, small) }
+            // Au plus deux lignes en portrait, en gardant les mots entiers.
+            val text = if (landscape) width(detail, small) else twoLineWidth(detail) { width(it, small) }
             return padding + if (stacked) maxOf(word, text) else word + gap + text
         }
         var factor = 1f
@@ -112,7 +114,7 @@ fun SosSection(
         }
         val sosWidth = maxOf(room / 2 + 1, left, minOf((room * 0.54f).toInt(), room - right))
         val reserved = if (stacked) sosWidth - padding else sosWidth - padding - gap -
-            (if (landscape) width(alert, small) else alert.split(' ').maxOf { width(it, small) })
+            (if (landscape) width(alert, small) else twoLineWidth(alert) { width(it, small) })
         var sendingStyle = big
         while (width(sending, sendingStyle) > reserved && sendingStyle.fontSize.value > 6f) {
             sendingStyle = style(heading, sendingStyle.fontSize.value - 0.5f)
@@ -142,7 +144,7 @@ fun SosSection(
                                 style = if (sos.busy) sendingStyle else big)
                         }
                     },
-                    detail = { Text(alert, Modifier.testTag("explication-sos"), style = small) },
+                    detail = { Text(alert, Modifier.testTag("explication-sos"), style = small, textAlign = if (stacked) TextAlign.Center else TextAlign.Start) },
                 )
             }
             OutlinedButton(
@@ -154,12 +156,17 @@ fun SosSection(
                 // Le numéro vient en premier à l'écran. TalkBack garde la phrase entière dans l'ordre habituel.
                 RescueLabel(stacked, Modifier.clearAndSetSemantics { text = AnnotatedString(call) },
                     title = { Text(Config.EMERGENCY_NUMBER, Modifier.testTag(TAG_EMERGENCY_TEXT), style = big) },
-                    detail = { Text(explanation, Modifier.testTag("explication-urgence"), style = small) },
+                    detail = { Text(explanation, Modifier.testTag("explication-urgence"), style = small, textAlign = if (stacked) TextAlign.Center else TextAlign.Start) },
                 )
             }
         }
     }
 }
+
+private fun twoLineWidth(label: String, width: (String) -> Int): Int =
+    label.indices.filter { label[it] == ' ' }.minOfOrNull {
+        maxOf(width(label.substring(0, it)), width(label.substring(it + 1)))
+    } ?: width(label)
 
 @Composable
 private fun RescueLabel(stacked: Boolean, modifier: Modifier, title: @Composable () -> Unit, detail: @Composable () -> Unit) {
