@@ -21,7 +21,8 @@ comprendre le Coran dans l'application enfant, à tout moment.
 - **Toujours accessible.** L'écran de pause ne recouvre jamais notre application ; il propose en
   plus « Lire le Coran ». L'appel d'urgence (112) reste le premier bouton, hors de la zone qui défile.
 - **Lire** : les 114 sourates, dans l'ordre du livre ou les petites d'abord ; reprise à la
-  dernière aya ; cinq tailles de texte. Tout le texte est dans l'application : lisible sans Internet.
+  dernière aya ; taille du texte par A− et A+, ou par zoom à deux doigts (le texte passe à la ligne,
+  rien ne sort de l'écran). Tout le texte est dans l'application : lisible sans Internet.
 - **Écouter** : une aya, plusieurs, ou la sourate. « Pause pour répéter » laisse, après chaque
   aya, un silence un peu plus long qu'elle. Le son s'arrête quand on quitte l'onglet, à un appel,
   à une sonnerie.

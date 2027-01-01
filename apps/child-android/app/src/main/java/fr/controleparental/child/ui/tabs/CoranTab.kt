@@ -5,6 +5,9 @@ import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,12 +45,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -90,12 +96,15 @@ import fr.controleparental.child.ui.components.SectionDivider
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Police du Complexe du roi Fahd : faite pour CE texte, elle dessine aussi le numéro de l'aya. */
 private val HafsFont = FontFamily(Font(R.font.coran_hafs))
-private val TEXT_SIZES = listOf(26, 30, 36, 42, 50)
+/** Tailles des boutons A− et A+ ; le zoom à deux doigts prend aussi toutes celles d'entre elles. */
+private val TEXT_SIZES = listOf(22, 26, 30, 36, 42, 50, 60, 72)
+private const val DEFAULT_TEXT_SIZE = 30
 
 /** Ce que montre l'onglet « Coran ». Aucun micro, rien n'est envoyé (docs/28-CORAN.md). */
 data class CoranUi(
@@ -108,7 +117,7 @@ data class CoranUi(
     val selection: IntRange? = null,
     val showMeanings: Boolean = false,
     val repeat: Boolean = false,
-    val textSize: Int = TEXT_SIZES[1],
+    val textSize: Int = DEFAULT_TEXT_SIZE,
     val listening: ListeningUi = ListeningUi(),
     val storedBytes: Long = 0L,
 )
@@ -144,7 +153,7 @@ fun CoranHost() {
     var showMeanings by rememberSaveable { mutableStateOf(false) }
     var repeat by remember { mutableStateOf(prefs.getBoolean("repeat", false)) }
     var smallFirst by remember { mutableStateOf(prefs.getBoolean("small_first", false)) }
-    var textSize by remember { mutableIntStateOf(prefs.getInt("text_size", TEXT_SIZES[1]).takeIf { it in TEXT_SIZES } ?: TEXT_SIZES[1]) }
+    var textSize by remember { mutableIntStateOf(prefs.getInt("text_size", DEFAULT_TEXT_SIZE).coerceIn(TEXT_SIZES.first(), TEXT_SIZES.last())) }
     var lastRead by remember {
         mutableStateOf(AyaRef(prefs.getInt("sura", 0), prefs.getInt("aya", 1)).takeIf { r -> index.suras.any { it.number == r.sura && r.aya in 1..it.ayas } })
     }
@@ -331,11 +340,14 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
                 Text(stringResource(R.string.coran_back), style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.weight(1f))
-            val at = TEXT_SIZES.indexOf(ui.textSize)
-            SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, at > 0) { actions.textSize(TEXT_SIZES[at - 1]) }
-            SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, at < TEXT_SIZES.lastIndex) { actions.textSize(TEXT_SIZES[at + 1]) }
+            val smaller = TEXT_SIZES.lastOrNull { it < ui.textSize }
+            val bigger = TEXT_SIZES.firstOrNull { it > ui.textSize }
+            SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
+            SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
         }
-        LazyColumn(Modifier.weight(1f).testTag("coran-lecture"), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(
+            Modifier.weight(1f).pinchToZoom(ui.textSize, actions::textSize).testTag("coran-lecture"), state = list, contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
             item {
                 Column(
                     Modifier.readableWidth().padding(horizontal = ScreenPadding, vertical = 8.dp),
@@ -370,6 +382,30 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
             }
         }
         ListeningPanel(ui, sura, actions)
+    }
+}
+
+/**
+ * Zoom à deux doigts : le texte grandit ou rétrécit sous les doigts et passe à la ligne, donc rien
+ * ne sort de l'écran. Un seul doigt défile ou choisit une aya, comme avant.
+ */
+@Composable
+private fun Modifier.pinchToZoom(size: Int, onSize: (Int) -> Unit): Modifier {
+    val current by rememberUpdatedState(size)
+    val change by rememberUpdatedState(onSize)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var wanted = current.toFloat()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.count { it.pressed } >= 2) {
+                    wanted = (wanted * event.calculateZoom()).coerceIn(TEXT_SIZES.first().toFloat(), TEXT_SIZES.last().toFloat())
+                    if (wanted.roundToInt() != current) change(wanted.roundToInt())
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
     }
 }
 

@@ -527,7 +527,7 @@
     <string name="coran_text_bigger">A+</string>
     <string name="coran_text_smaller_description">Écrire plus petit</string>
     <string name="coran_text_bigger_description">Écrire plus grand</string>
-    <string name="coran_choose_hint">Touche une aya pour la choisir.</string>
+    <string name="coran_choose_hint">Touche une aya pour la choisir. Écarte deux doigts pour agrandir.</string>
     <string name="coran_chosen_one">Aya %1$d choisie</string>
     <string name="coran_chosen_many">Ayas %1$d à %2$d choisies</string>
     <string name="coran_until">Jusqu\'à l\'aya</string>

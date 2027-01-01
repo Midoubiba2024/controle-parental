@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -16,6 +17,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.R
 import fr.controleparental.child.coran.AyaRef
@@ -60,6 +64,7 @@ class CoranTabTest {
         override fun select(ayas: IntRange?) { ui = ui!!.copy(selection = ayas) }
         override fun showMeanings(on: Boolean) { ui = ui!!.copy(showMeanings = on) }
         override fun repeat(on: Boolean) { ui = ui!!.copy(repeat = on) }
+        override fun textSize(size: Int) { ui = ui!!.copy(textSize = size) }
         override fun listen() { faits += "écouter ${ui!!.open}:${ui!!.selection}" }
         override fun stop() { faits += "arrêter" }
     }
@@ -98,6 +103,31 @@ class CoranTabTest {
         compose.waitForIdle()
         assertEquals(1, combien("coran-sens-1"))
         assertEquals(0, combien("coran-sens-2"))
+    }
+
+    @Test
+    fun `zoom à deux doigts - écarter agrandit, rapprocher rétrécit, un doigt ne change rien`() {
+        afficher(CoranFixtures.ui().copy(open = 2))
+        val depart = ui!!.textSize
+        val page = compose.onNodeWithTag("coran-lecture")
+        page.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertEquals("un seul doigt fait défiler", depart, ui!!.textSize)
+
+        fun pincer(de: Float, a: Float) {
+            page.performTouchInput {
+                pinch(center - Offset(0f, de), center - Offset(0f, a), center + Offset(0f, de), center + Offset(0f, a))
+            }
+            compose.waitForIdle()
+        }
+        pincer(de = 60f, a = 120f)
+        val agrandi = ui!!.textSize
+        assertTrue("écarter : $depart puis $agrandi", agrandi > depart)
+        assertEquals("aucune aya choisie par erreur", null, ui!!.selection)
+        pincer(de = 120f, a = 60f)
+        assertTrue("rapprocher : $agrandi puis ${ui!!.textSize}", ui!!.textSize < agrandi)
+        repeat(4) { pincer(de = 40f, a = 200f) }
+        assertEquals("jamais au-delà de la plus grande taille", 72, ui!!.textSize)
     }
 
     @Test
