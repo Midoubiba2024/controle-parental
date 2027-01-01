@@ -159,6 +159,7 @@ class PauseScreenController(
      */
     private fun warn(w: UpcomingWarning) {
         val text = warningText(w)
+        val hint = context.getString(if (manager.young) R.string.warning_gentle else R.string.warning_save)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) { toast(text); return }
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -175,7 +176,7 @@ class PauseScreenController(
                 .setSubText(context.getString(R.string.amana_supervision))
                 .setContentTitle(context.getString(R.string.warning_title))
                 .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$hint"))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)

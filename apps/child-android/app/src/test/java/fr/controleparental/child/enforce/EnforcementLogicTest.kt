@@ -261,6 +261,17 @@ class EnforcementLogicTest {
         assertNull(at(0.5))
     }
 
+    @Test fun consultationSansConsommerLesDeuxSeuils() {
+        val app = "fr.exemple.jeu"
+        fun due(ms: Long) = UpcomingWarning.due(app, Decision(false, BlockReason.ALLOWED,
+            remainingMs = ms, remainingReason = BlockReason.LIMIT_APP), emptySet())
+        assertNull(due(5 * MIN + 1))
+        assertEquals(5, due(5 * MIN)?.minutes)
+        assertEquals(1, due(MIN)?.minutes)
+        assertEquals(1, due(MIN)?.minutes)
+        assertNull(due(0))
+    }
+
     @Test fun warningShowsTheTimeActuallyLeftNotTheThreshold() {
         // Avant : « il te reste 5 minutes » alors qu'il en restait 2 min 30.
         fun due(ms: Long) = UpcomingWarning.due(

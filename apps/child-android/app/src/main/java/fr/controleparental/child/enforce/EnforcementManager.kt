@@ -119,6 +119,7 @@ class EnforcementManager(private val context: Context) {
     private var approvedSnapshot: Set<String>? = null
     private var approvedLoaded = false
 
+    @Volatile var young = false
     @Volatile private var apps = emptyList<TodayStatus.App>()
 
     fun setApps(rows: List<AppInventoryCollector.AppRow>) {
@@ -290,7 +291,7 @@ class EnforcementManager(private val context: Context) {
             val decision = decide(pkg, now, today, rules, clock, exemptions, usage, others, totals)
             warned.entries.removeAll { (key, w) -> key == w.key(pkg) && w.rearmed(pkg, decision) }
             val warning = if (mayWarn) UpcomingWarning.due(pkg, decision, warned.keys)?.also { warned[it.key(pkg)] = it } else null
-            return Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now), warning, failedDismiss)
+            return Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now)?.copy(young = young), warning, failedDismiss)
         }
 
         val front = evaluate(pkg, mayWarn = true)

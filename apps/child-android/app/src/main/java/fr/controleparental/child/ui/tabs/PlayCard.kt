@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.enforce.UpcomingWarning
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.model.TodayUi
@@ -53,6 +54,12 @@ internal fun PlayCard(today: TodayUi, actions: ChildActions) {
                         else stringResource(if (d.pauseEndMinute != null) R.string.play_pause_end else R.string.block_until,
                             UiText.TimeOfDay(end).text()))
                 } else {
+                    UpcomingWarning.due(play.app.pkg, d, emptySet())?.let { warning ->
+                        val start = warning.startMinuteOfDay
+                        Text(if (start == null) stringResource(R.string.warning_title)
+                            else stringResource(R.string.warning_schedule_at, UiText.TimeOfDay(start).text()))
+                        Text(stringResource(if (young) R.string.warning_gentle else R.string.warning_save))
+                    }
                     if (d.inGrace) Text(stringResource(R.string.play_grace))
                     d.remainingMs?.let {
                         Text(stringResource(R.string.play_budget, durationText(((it + 59_999) / 60_000).toInt()).text()))

@@ -1,6 +1,10 @@
 package fr.controleparental.child.enforce
 
 import android.content.Context
+import android.content.res.Configuration
+import fr.controleparental.child.ui.theme.ChildStyle
+import fr.controleparental.child.ui.theme.Palette
+import fr.controleparental.child.ui.theme.StylePreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -32,7 +36,10 @@ import java.util.Calendar
  * seulement si elle peut avoir un effet, retour à l'accueil, et l'APPEL D'URGENCE
  * toujours présent.
  */
-class PauseScreenView(private val context: Context) {
+class PauseScreenView(private val context: Context, private val preview: ChildStyle? = null) {
+    private var palette = Palette.Clair
+    private var round = false
+    private var scale = 1f
 
     private enum class Style { PRIMARY, TEAL, NEUTRAL, EMERGENCY }
 
@@ -69,9 +76,14 @@ class PauseScreenView(private val context: Context) {
         actions: BlockOverlay.Actions,
     ) {
         root.removeAllViews()
-        root.setBackgroundColor(color(R.color.charte_fond))
-        val ink = color(R.color.charte_encre)
-        val secondary = color(R.color.charte_secondaire)
+        val style = preview ?: runCatching { StylePreferences(context).read() }.getOrDefault(ChildStyle())
+        val config = context.resources.configuration
+        round = model.young
+        scale = style.scale(config.fontScale) / config.fontScale
+        palette = style.look.palette(config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES, round)
+        root.setBackgroundColor(palette.fond.toInt())
+        val ink = palette.encre.toInt()
+        val secondary = palette.secondaire.toInt()
         val pad = dp(24)
 
         // URGENCE — toujours disponible, FIXÉE en haut (hors de la zone qui défile).
@@ -102,7 +114,12 @@ class PauseScreenView(private val context: Context) {
                 layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { bottomMargin = dp(8) }
             },
         )
-        column.addView(text(context.getString(R.string.block_icon), 40f, color(R.color.charte_marque), extraBold).apply {
+        column.addView(text(context.getString(R.string.block_icon), 28f, palette.marque.toInt(), extraBold).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(if (round) 32 else 15).toFloat()
+                setColor(palette.marqueDoux.toInt())
+            }
+            setPadding(dp(24), dp(4), dp(24), dp(4))
             // Pictogramme décoratif : le titre « Pause » porte déjà le sens.
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
@@ -115,6 +132,12 @@ class PauseScreenView(private val context: Context) {
             setPaddingRelative(0, dp(8), 0, 0)
         })
         detail(model)?.let { column.addView(text(it, 18f, secondary, regular).apply { setPaddingRelative(0, dp(4), 0, 0) }) }
+        if (model.timeFinished) {
+            val cue = if (round) R.string.pause_breathe_young else R.string.pause_breathe
+            column.addView(text(context.getString(cue), 17f, palette.marque.toInt(), bold).apply {
+                setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
+            })
+        }
         notice?.let {
             column.addView(text(it, 17f, ink, bold).apply {
                 setPaddingRelative(0, dp(12), 0, 0)
@@ -183,7 +206,7 @@ class PauseScreenView(private val context: Context) {
 
     private fun text(value: String, sizeSp: Float, color: Int, face: Typeface?) = TextView(context).apply {
         text = value
-        textSize = sizeSp
+        textSize = sizeSp * scale
         setTextColor(color)
         if (face != null) typeface = face
         gravity = Gravity.CENTER
@@ -192,20 +215,20 @@ class PauseScreenView(private val context: Context) {
     private fun button(label: String, style: Style, onClick: Button.() -> Unit) = Button(context).apply {
         text = label
         isAllCaps = false
-        textSize = 18f
+        textSize = if (style == Style.EMERGENCY) 18f else 18f * scale
         bold?.let { typeface = it }
         minHeight = dp(56)
         minimumHeight = dp(56)
         stateListAnimator = null
         setPadding(dp(16), dp(10), dp(16), dp(10))
         val (fill, ink, stroke) = when (style) {
-            Style.PRIMARY -> Triple(color(R.color.charte_marque), color(R.color.charte_sur_marque), null)
+            Style.PRIMARY -> Triple(palette.marque.toInt(), palette.surMarque.toInt(), null)
             Style.TEAL -> Triple(color(R.color.charte_sarcelle), color(R.color.charte_sur_sarcelle), null)
-            Style.NEUTRAL -> Triple(color(R.color.charte_carte), color(R.color.charte_encre), color(R.color.charte_bordure))
+            Style.NEUTRAL -> Triple(palette.carte.toInt(), palette.encre.toInt(), palette.bordure.toInt())
             Style.EMERGENCY -> Triple(color(R.color.charte_carte), color(R.color.charte_sos_texte), color(R.color.charte_sos))
         }
         val shape = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat()
+            cornerRadius = dp(if (style == Style.EMERGENCY) 16 else if (round) 24 else 15).toFloat()
             setColor(fill)
             if (stroke != null) setStroke(dp(2), stroke)
         }
