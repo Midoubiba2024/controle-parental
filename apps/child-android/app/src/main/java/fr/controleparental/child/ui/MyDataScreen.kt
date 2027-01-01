@@ -240,6 +240,7 @@ fun MyDataScreen(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { runCatching { DeviceWakeClient.register(context) } }
     }
+    val wakeStatus by DeviceWakeClient.statuses(context).collectAsState()
     val locationRepo = remember { LocationRepository(store) }
     val locationClient = remember { LocationClient(context) }
 
@@ -867,7 +868,7 @@ fun MyDataScreen(
             versionCode = BuildConfig.VERSION_CODE,
             buildTime = BuildConfig.BUILD_TIME.takeIf { it.isNotEmpty() },
             reinforcedStatus = protections,
-            wakeStatus = DeviceWakeClient.status(context),
+            wakeStatus = wakeStatus,
         ),
         compliance = compliance.ui(AgeProfile.fromWire(profile.ageProfile), calls),
     )

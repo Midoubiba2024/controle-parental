@@ -10,6 +10,7 @@ import fr.controleparental.child.service.SupervisionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -105,6 +106,9 @@ object DeviceWakeClient {
 
     /** Le relevé normal reste toujours en secours. */
     fun status(context: Context): WakeStatus = registration(context).status()
+
+    /** Pour l'écran : suit l'état sans rien écrire pendant le dessin. */
+    fun statuses(context: Context): StateFlow<WakeStatus> = registration(context).statuses
 
     fun mapFailedReason(reason: FailedReason): UnavailableReason = when (reason) {
         FailedReason.NETWORK -> UnavailableReason.NETWORK

@@ -3,9 +3,11 @@ package fr.controleparental.child.sync
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.runtime.mutableStateOf
 import fr.controleparental.child.sync.DeviceWakeClient.UnavailableReason
 import fr.controleparental.child.sync.DeviceWakeClient.WakeStatus
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Une inscription à la fois, y compris si le démarrage du service, l'écran et la mise
@@ -19,7 +21,11 @@ internal class WakeRegistration(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val timer = Runnable { onTimer() }
-    private val state = mutableStateOf(readStatus())
+
+    // Un flux, jamais un état Compose : le service crée cet objet sur un autre fil, et un état
+    // Compose né pendant que l'écran se dessine y est illisible (l'application s'arrêtait).
+    private val state = MutableStateFlow(readStatus())
+    val statuses: StateFlow<WakeStatus> = state.asStateFlow()
 
     init {
         schedule()

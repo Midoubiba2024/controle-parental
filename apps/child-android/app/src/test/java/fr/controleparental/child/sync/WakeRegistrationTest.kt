@@ -2,6 +2,7 @@ package fr.controleparental.child.sync
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.sync.DeviceWakeClient.UnavailableReason
 import fr.controleparental.child.sync.DeviceWakeClient.WakeStatus
@@ -25,6 +26,26 @@ class WakeRegistrationTest {
     private var now = 1_800_000_000_000L
     private var retries = 0
     private val wake by lazy { WakeRegistration(prefs, { now }) { retries++ } }
+
+    /**
+     * Plantage vu sur le téléphone virtuel Android 16, juste après l'appairage : le service
+     * créait l'inscription pendant que l'écran se dessinait, et la lecture arrêtait l'application.
+     */
+    @Test
+    fun inscriptionCreeeParLeServicePendantQueLEcranSeDessine() {
+        val dessin = Snapshot.takeMutableSnapshot()
+        try {
+            val created = wake
+            dessin.enter {
+                assertEquals(WakeStatus.Pending, created.status())
+                assertEquals(WakeStatus.Pending, created.statuses.value)
+            }
+            created.fail(UnavailableReason.NETWORK)
+            dessin.enter { assertEquals(WakeStatus.Unavailable(UnavailableReason.NETWORK), created.statuses.value) }
+        } finally {
+            dessin.dispose()
+        }
+    }
 
     private fun advance(ms: Long) {
         now += ms
