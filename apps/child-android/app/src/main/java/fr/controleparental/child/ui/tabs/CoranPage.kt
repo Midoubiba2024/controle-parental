@@ -1,5 +1,11 @@
 package fr.controleparental.child.ui.tabs
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +20,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -59,7 +69,7 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
     }
 
     fun display(
-        colors: Boolean, dark: Boolean, selection: IntRange?, playing: Int?,
+        ink: Brush?, selection: IntRange?, playing: Int?,
         chosen: Color, heard: Color,
     ): AnnotatedString = buildAnnotatedString {
         append(plain)
@@ -71,13 +81,32 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
             }
             addStyle(SpanStyle(background = bg), aya.start, aya.end)
         }
-        // Aucune variation de police ou de métrique entre deux lettres liées.
-        if (colors) for (span in rules) {
-            addStyle(SpanStyle(color = Color(span.rule.ink(dark))), span.start, span.end)
-        }
+        if (ink != null) addStyle(SpanStyle(brush = ink), 0, length)
     }
 
     fun rulesAt(index: Int) = rules.filter { index in it.start until it.end }.map { it.rule }.distinct()
+}
+
+/**
+ * Android peut changer les ligatures si une couleur commence au milieu du mot.
+ * Un seul pinceau pour le paragraphe entier, aux coordonnées du texte sans couleurs.
+ * La texture ne contient que les encres, jamais les glyphes. Huit rangées par ligne
+ * suffisent pour les plages rectangulaires, même sur une très grande page zoomée.
+ */
+private fun CoranPage.tajwidBrush(layout: TextLayoutResult, base: Color, dark: Boolean): Brush {
+    val mask = Bitmap.createBitmap(layout.size.width, layout.lineCount * 8, Bitmap.Config.ARGB_8888)
+    val scale = mask.height.toFloat() / layout.size.height
+    val canvas = Canvas(mask)
+    canvas.drawColor(base.toArgb())
+    canvas.scale(1f, scale)
+    val paint = Paint()
+    for (span in rules) {
+        paint.color = span.rule.ink(dark).toInt()
+        canvas.drawPath(layout.getPathForRange(span.start, span.end).asAndroidPath(), paint)
+    }
+    val shader = BitmapShader(mask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    shader.setLocalMatrix(Matrix().apply { setScale(1f, 1f / scale) })
+    return ShaderBrush(shader)
 }
 
 /** getOffsetForPosition renvoie le curseur le plus proche, parfois APRÈS la lettre touchée. */
@@ -104,13 +133,21 @@ internal fun PageParagraph(
     val c = ChildThemeColors.current
     val selection = ui.selection.takeUnless { basmala }
     val playing = ui.listening.aya.takeIf { ui.listening.active && !basmala }
-    val display = remember(page, ui.colors, c, selection, playing) {
-        page.display(ui.colors, c.dark, selection, playing, c.tealSoft, c.warningBg)
-    }
     val size = fittingSize(page.plain, ui.textSize, width)
-    var layout by remember(page) { mutableStateOf<TextLayoutResult?>(null) }
+    val style = arabic(size).copy(textAlign = if (basmala) TextAlign.Center else TextAlign.Justify)
+    var layout by remember(page, width, style, LocalDensity.current) { mutableStateOf<TextLayoutResult?>(null) }
+    val result = layout
+    val ink = remember(page, ui.colors, c.dark, style, result?.size) {
+        if (ui.colors && result != null && result.size.width > 0 && result.size.height > 0 && page.rules.isNotEmpty()) {
+            page.tajwidBrush(result, style.color, c.dark)
+        } else null
+    }
+    val display = remember(page, ink, selection, playing, c) {
+        page.display(ink, selection, playing, c.tealSoft, c.warningBg)
+    }
     val tap by rememberUpdatedState(onTap)
-    Box(Modifier.fillMaxWidth().pointerInput(page, ui.colors) {
+    val paragraph = if (basmala) Modifier else Modifier.testTag("coran-paragraphe-" + page.ayas.first().number)
+    Box(paragraph.fillMaxWidth().pointerInput(page, ui.colors, width, style, LocalDensity.current) {
         detectTapGestures { point ->
             val at = layout?.letterAt(point) ?: return@detectTapGestures
             val aya = page.ayas.firstOrNull { at in it.start until it.end } ?: return@detectTapGestures
@@ -118,7 +155,7 @@ internal fun PageParagraph(
         }
     }) {
         Text(
-            display, style = arabic(size).copy(textAlign = if (basmala) TextAlign.Center else TextAlign.Justify),
+            display, style = style,
             modifier = Modifier.fillMaxWidth().then(
                 if (basmala) Modifier.testTag("coran-basmala") else Modifier.clearAndSetSemantics {}
             ),
@@ -126,7 +163,6 @@ internal fun PageParagraph(
         )
         // Un point de navigation par aya pour TalkBack. La zone correspond au début de l'aya
         // sur sa première ligne. Le toucher direct utilise tout le paragraphe, numéro inclus.
-        val result = layout
         if (!basmala && result != null) for (aya in page.ayas) {
             val line = result.getLineForOffset(aya.start)
             val last = minOf(aya.end, result.getLineEnd(line, visibleEnd = true))

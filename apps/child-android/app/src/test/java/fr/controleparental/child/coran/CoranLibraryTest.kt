@@ -1,6 +1,7 @@
 package fr.controleparental.child.coran
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import fr.controleparental.child.ui.tabs.CoranPage
 import fr.controleparental.child.ui.theme.Look
 import fr.controleparental.child.ui.theme.Palette
@@ -86,8 +87,8 @@ class CoranLibraryTest {
         val pages = mutableSetOf<Int>()
         for (s in index.suras) for (portion in coran.pages(s)) {
             val page = CoranPage(coran, s.number, portion)
-            val affiche = page.display(true, false, portion, portion.first, Color.White, Color.Yellow)
-            assertEquals(affiche.text, page.display(false, true, null, null, Color.Black, Color.Gray).text)
+            val affiche = page.display(SolidColor(Color.Blue), portion, portion.first, Color.White, Color.Yellow)
+            assertEquals(affiche.text, page.display(null, null, null, Color.Black, Color.Gray).text)
             for (aya in page.ayas) {
                 val ref = AyaRef(s.number, aya.number)
                 assertEquals(rang, index.position(ref))

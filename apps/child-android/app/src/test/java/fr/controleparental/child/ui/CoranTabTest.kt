@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -135,6 +136,7 @@ class CoranTabTest {
         }
         val avant = page()
         assertTrue(avant.layoutInput.text.spanStyles.isNotEmpty())
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-fatiha-avec-couleurs.png")
         compose.onNodeWithTag("coran-tajwid").performClick()
         compose.onNodeWithTag("coran-legende").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-legende.png")
@@ -146,6 +148,19 @@ class CoranTabTest {
         assertEquals(avant.lineCount, apres.lineCount)
         for (i in avant.layoutInput.text.indices) assertEquals(avant.getBoundingBox(i), apres.getBoundingBox(i))
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-fatiha-sans-couleurs.png")
+    }
+
+    @Test
+    fun toucherLaLettreColoreeChoisitSonAyaEtExpliqueLaRegle() {
+        val depart = CoranFixtures.ui().copy(open = 1)
+        afficher(depart)
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-aya-1").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+        val allongement = depart.library!!.marks(AyaRef(1, 1)).spans.first { it.rule.code == '2' }
+        val point = mises.single().getBoundingBox(allongement.start).center
+        compose.onNodeWithTag("coran-paragraphe-1").performTouchInput { click(point) }
+        compose.onNodeWithTag("coran-aya-1").assertIsSelected()
+        compose.onNodeWithText(contexte.getString(R.string.coran_madd2)).assertIsDisplayed()
     }
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size
