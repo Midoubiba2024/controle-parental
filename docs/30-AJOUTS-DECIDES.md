@@ -47,6 +47,8 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 - ✅ Étape 1 : Coran complet avec tashkil (Hafs), choix de la sourate et des ayas, Al-Husary en récitation normale, silence pour répéter, sens des mots écrit, zoom à deux doigts, toujours accessible
 
 Sans micro :
+- 🔨 « Mon Coran » partout, arabe puis phonétique simple, tajwid désactivable et ayas en continu
+- ⬜ Compteur de lecture local facultatif, éteint par défaut, sourate ouverte et écran allumé seulement
 - ⬜ n° 19 : garder une sourate pour l'écouter en voyage
 - ⬜ n° 20 : répéter quelques ayas en boucle
 - ⬜ n° 21 : marque-pages, et aller directement à une aya

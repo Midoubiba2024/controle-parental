@@ -1,4 +1,4 @@
-# 28 — Onglet « Coran » de l'application enfant
+# 28 — Onglet « Mon Coran » de l'application enfant
 
 Demande du parent (31/12/2026, ordre confirmé le 1er janvier 2027) : lire, écouter, réciter et
 comprendre le Coran dans l'application enfant, à tout moment.
@@ -45,13 +45,37 @@ l'empreinte du texte et de la police, et qu'aucune aya ne manque ni ne change de
 Chaque son est comparé à l'empreinte publiée par EveryAyah avant d'être joué : un fichier coupé ou
 modifié n'est ni récité ni gardé.
 
+## Mon Coran — première relecture du 1er janvier 2027
+
+Le texte Hafs reste intact. [Le générateur](../outils/coran/tajwid.py) place dans un fichier
+séparé la page et les plages de couleurs. Pour chaque aya il vérifie la référence, isole la
+basmala initiale de Tanzil puis compare **dans l’ordre** les lettres, espaces et signes avec
+une liste fermée de correspondances de codage. Chaque unité conserve son indice d’origine.
+Aucun décalage deviné. Les plages englobent la lettre et ses signes. En cas de chevauchement,
+la dernière couleur est visible et le toucher donne les deux règles.
+
+- **6 204 / 6 236 alignées (99,49 %)** sur le [Tanzil de 2017 utilisé par cpfair](https://github.com/cpfair/quran-tajweed/files/7281388/quran-uthmani.txt).
+  Ce texte sert au contrôle uniquement.
+- Recoupe avec [Quran.com](https://api.quran.com/api/v4/quran/verses/uthmani_tajweed) sur la suite
+  des règles par aya, sans réutiliser son texte ni ses positions. Ce contrôle ne certifie pas
+  chaque position et l’indépendance des deux jeux d’annotations est inconnue.
+- **5 953 ayas colorées**. [Les 283 sans couleur](28-AYAS-SANS-COULEUR.md) comprennent 32
+  alignements refusés, 188 désaccords supplémentaires et 63 ayas sans annotation. Le jeu
+  cpfair, désormais non maintenu, ne marque pas tous les allongements naturels.
+- Une portion de page par élément de liste dans la sourate ouverte. La navigation entre
+  pages, le plein écran et le compteur restent pour la suite.
+
+Relancer `python -B outils/coran/tajwid.py` pour reproduire les repères et le rapport.
+Le script vérifie les empreintes des quatre sources et du CSV. Les couleurs, activées par
+défaut, se coupent dans « Tajwid ». Le choix reste sur le téléphone.
+
 ## Sources et droits
 
 | Élément | Source | Conditions lues à la source (1er janvier 2027) |
 |---|---|---|
 | Texte et police Hafs v20 | Complexe du roi Fahd, par [QuranEnc.com](https://quranenc.com/en/home/api) | police et texte prévus l'un pour l'autre, proposés aux applications ; rien n'est modifié ; source citée dans l'écran |
-| Noms, nombre d'ayas, lieu | [Tanzil.net](https://tanzil.net/docs/text_license) | CC BY 3.0 : source et lien |
-| Noms français | [QuranEnc.com](https://quranenc.com/en/home/api) | source citée |
+| Noms, transcription simplifiée, nombre d’ayas, lieu et 604 pages de Médine | [Tanzil Project](https://tanzil.net/docs/quran_metadata), [XML v1.0](https://tanzil.net/res/text/metadata/quran-data.xml) | CC BY selon le XML, source et adaptation citées |
+| Tajwid Hafs | [cpfair, annotations JSON](https://github.com/cpfair/quran-tajweed/tree/496f71cd191da00fa2a37ded79dbbddb033bb0ad#using-the-tajweed-json-file) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), attribution, positions adaptées à Hafs, règles regroupées, écarts exclus |
 | Sens des mots | « السراج في بيان غريب القرآن », Muhammad Al-Khudayri, par [Quranpedia.net](https://quranpedia.net), version 2026-12-26 | gratuit dans les applications ; republier les données exige de citer Quranpedia.net, avec le lien et la version |
 | Récitation | Mahmoud Khalil Al-Husary, murattal, 64 kbit/s, [EveryAyah.com](https://everyayah.com) | selon [QUL](https://qul.tarteel.ai/resources/recitation/mahmoud-khalil-al-husary-murattal?tab=licence) : écoute personnelle permise, **vente interdite**, copie sur un autre serveur à demander |
 

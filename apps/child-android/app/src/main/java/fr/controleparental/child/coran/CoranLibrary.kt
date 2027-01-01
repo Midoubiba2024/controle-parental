@@ -26,6 +26,7 @@ data class CoranEdition(
             audioUrl = "https://everyayah.com/data/Husary_64kbps/",
             checksumsAsset = "coran/husary-64.md5",
         )
+        const val MARKS_ASSET = "coran/hafs-reperes.txt"
         const val SURAS_ASSET = "coran/sourates.txt"
     }
 }
@@ -36,7 +37,7 @@ data class AyaRef(val sura: Int, val aya: Int) {
     val audioName: String get() = String.format(Locale.ROOT, "%03d%03d", sura, aya)
 }
 
-data class Sura(val number: Int, val ayas: Int, val arabic: String, val french: String, val meccan: Boolean) {
+data class Sura(val number: Int, val ayas: Int, val arabic: String, val phonetic: String, val meccan: Boolean) {
     /** La basmala s'affiche au-dessus : déjà l'aya 1 d'Al-Fatiha, absente d'At-Tawba. */
     val showsBasmala: Boolean get() = number != 1 && number != 9
 }
@@ -59,8 +60,8 @@ class SuraIndex(val suras: List<Sura>) {
     companion object {
         fun parse(lines: Sequence<String>): SuraIndex = SuraIndex(
             lines.filter { it.isNotBlank() }.map { line ->
-                val (number, ayas, arabic, french, place) = line.split('|')
-                Sura(number.toInt(), ayas.toInt(), arabic, french, meccan = place == "M")
+                val (number, ayas, arabic, phonetic, place) = line.split('|')
+                Sura(number.toInt(), ayas.toInt(), arabic, phonetic, meccan = place == "M")
             }.toList(),
         )
 
@@ -77,10 +78,17 @@ class CoranLibrary(
     val index: SuraIndex,
     private val texts: List<String>,
     private val meanings: Map<AyaRef, List<WordMeaning>>,
+    private val marks: List<AyaMarks>,
 ) {
     init {
         require(texts.size == index.ayaCount) { "texte incomplet : ${texts.size} ayas sur ${index.ayaCount}" }
     }
+
+    fun marks(ref: AyaRef): AyaMarks = marks[index.position(ref)]
+
+    /** Un seul paragraphe par portion de page, même pour les 286 ayas d’Al-Baqara. */
+    fun pages(sura: Sura): List<IntRange> = (1..sura.ayas)
+        .groupBy { marks(AyaRef(sura.number, it)).page }.values.map { it.first()..it.last() }
 
     val basmala: String get() = texts[0]
 
@@ -91,7 +99,7 @@ class CoranLibrary(
     companion object {
         private val ROW = Regex("^\"(\\d+)\",\"(\\d+)\",\"(\\d+)\",\"([^\"]+)\"$")
 
-        fun parse(index: SuraIndex, text: Sequence<String>, meanings: Sequence<String>): CoranLibrary {
+        fun parse(index: SuraIndex, text: Sequence<String>, meanings: Sequence<String>, marks: Sequence<String>? = null): CoranLibrary {
             val texts = ArrayList<String>(index.ayaCount)
             text.drop(1).filter { it.isNotBlank() }.forEach { line ->
                 val (_, sura, aya, words) = requireNotNull(ROW.matchEntire(line.trimEnd())) { "ligne illisible" }.destructured
@@ -102,7 +110,10 @@ class CoranLibrary(
                 val (sura, aya, word, meaning) = line.split('|')
                 AyaRef(sura.toInt(), aya.toInt()) to WordMeaning(word, meaning)
             }.groupBy({ it.first }, { it.second })
-            return CoranLibrary(index, texts, words)
+            val layer = marks?.mapIndexed { i, line -> AyaMarks.parse(line, texts[i]) }?.toList()
+                ?: List(texts.size) { AyaMarks(1, emptyList()) }
+            require(layer.size == texts.size)
+            return CoranLibrary(index, texts, words, layer)
         }
 
         @Volatile private var loaded: CoranLibrary? = null
@@ -114,7 +125,11 @@ class CoranLibrary(
             loaded ?: withContext(Dispatchers.IO) {
                 val assets = context.applicationContext.assets
                 assets.open(edition.textAsset).bufferedReader().useLines { text ->
-                    assets.open(edition.meaningsAsset).bufferedReader().useLines { words -> parse(index, text, words) }
+                    assets.open(edition.meaningsAsset).bufferedReader().useLines { words ->
+                        assets.open(CoranEdition.MARKS_ASSET).bufferedReader().useLines { marks ->
+                            parse(index, text, words, marks)
+                        }
+                    }
                 }
             }.also { loaded = it }
     }

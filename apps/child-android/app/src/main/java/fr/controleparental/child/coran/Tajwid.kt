@@ -1,0 +1,29 @@
+package fr.controleparental.child.coran
+
+/** Codes de la couche de repères produite par outils/coran/tajwid.py. */
+enum class Tajwid(val code: Char) {
+    MADD_2('2'), MADD_45('4'), MADD_6('6'), STOP('A'), GHUNNA('G'),
+    IDGHAM('D'), IKHFA('K'), IQLAB('I'), QALQALA('Q'), SILENT('S'),
+}
+
+data class RuleSpan(val rule: Tajwid, val start: Int, val end: Int)
+
+data class AyaMarks(val page: Int, val spans: List<RuleSpan>) {
+    companion object {
+        private val codes = Tajwid.entries.associateBy { it.code }
+
+        fun parse(line: String, text: String): AyaMarks {
+            fun boundary(at: Int) = at == text.length ||
+                (text[at].type != CharCategory.NON_SPACING_MARK && text[at] !in "ۥۦ")
+            val fields = line.split(' ')
+            val page = fields.first().toInt()
+            require(page in 1..604)
+            return AyaMarks(page, fields.drop(1).map { token ->
+                val from = token.substring(1, token.indexOf(':')).toInt()
+                val to = token.substringAfter(':').toInt()
+                require(from >= 0 && from < to && to <= text.length && boundary(from) && boundary(to))
+                RuleSpan(codes.getValue(token.first()), from, to)
+            })
+        }
+    }
+}

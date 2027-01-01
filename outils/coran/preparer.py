@@ -18,9 +18,10 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 
+import tajwid
+
 RACINE = pathlib.Path(__file__).resolve().parents[2] / "apps/child-android/app/src/main"
 COMPLEXE = "https://quranenc.com/downloads/assets/Hafs_20.zip"
-NOMS = "https://quranenc.com/api/v1/translations/sowar_names?iso_code=fr"
 TANZIL = "https://tanzil.net/pub/download/index.php?quranType=uthmani&outType=txt-2&agree=true"
 DECOUPAGE = "https://tanzil.net/res/text/metadata/quran-data.xml"
 SENS = "https://api.quranpedia.net/dumps/meanings.json.gz"
@@ -29,7 +30,8 @@ SONS = "https://everyayah.com/data/Husary_64kbps/000_checksum.md5"
 
 
 def lire(url):
-    return subprocess.run(["curl", "-fsSL", "--max-time", "120", url], check=True, capture_output=True).stdout
+    return subprocess.run(["curl", "-fsSL", "--max-time", "120", url], check=True, capture_output=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
 
 
 def squelette(texte):
@@ -64,11 +66,9 @@ def main():
             autre = autre[len(basmala):]
         assert squelette(textes[cle]) == autre, f"texte différent en {cle}"
 
-    noms = json.loads(lire(NOMS))
     (coran / "hafs-texte.csv").write_bytes(officiel)
     (RACINE / "res/font/coran_hafs.ttf").write_bytes(archive.read("Hafs_20.ttf"))
-    (coran / "sourates.txt").write_text("".join(
-        f"{n}|{total}|{arabe}|{noms[str(n)]}|{'M' if lieu == 'Meccan' else 'D'}\n" for n, total, arabe, lieu in sourates), "utf-8")
+    tajwid.produire()
 
     sens = json.loads(gzip.decompress(lire(SENS)))
     sortie = [f"# Quranpedia.net, version {sens['license']['version']} - https://quranpedia.net\n"]
