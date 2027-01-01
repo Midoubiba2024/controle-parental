@@ -39,9 +39,23 @@ et du 112, ainsi que les couleurs d'état, ne changent dans aucune palette.
 - **Zelliges** : étoile à huit branches au trait, au bord droit du bandeau de supervision et de quelques
   cartes, en fondu, jamais sous un texte.
 
+## SOS et 112 en bas (demande du parent du 1er janvier 2027)
+
+Les deux boutons quittent le haut de la page pour une barre **fixe, juste au-dessus des onglets**, sur
+l'accueil seulement (la barre répétée sur toutes les pages a été retirée à sa demande le 25 décembre).
+
+- Toujours visibles en entier sur l'accueil : à l'ouverture, page défilée, pendant l'envoi, après un échec. La
+  page se termine au-dessus de la barre, rien n'est caché dessous.
+- SOS plus large, 112 à côté, même hauteur (60 dp au moins). « SOS » et « 112 » en grand, l'explication à côté.
+  Texte agrandi : explication sous le grand mot, toujours entière. Téléphone couché : une seule ligne.
+- Un appui suffit toujours : ni confirmation ni attente. Contre un appui par erreur, 12 dp vides au moins
+  entre la barre et les onglets, et rien à toucher dans cet espace.
+- Pendant l'envoi, « Envoi… » prend la place de « SOS » sans rien déplacer. L'état du SOS, l'échec et les
+  messages à ajouter s'affichent en haut de la page, qui y remonte toute seule.
+
 ## Ce qui reste vrai
 
-SOS et 112 : deux boutons séparés, grands, rouges, entiers à l'ouverture, jamais animés ni recouverts, même à
-200 % et sur 320 dp. « Supervision active, visible par toi » reste toujours visible. Les cinq onglets restent.
+SOS et 112 : deux boutons séparés, rouges, jamais animés ni recouverts, même à 200 % et sur 320 dp (section
+« SOS et 112 en bas »). « Supervision active, visible par toi » reste toujours visible. Les cinq onglets restent.
 Le logo est celui de `docs/maquettes/logo-amana/`, sans le redessiner. Aucune image extérieure : tout est
 dessiné dans l'application. Léger : aucune animation continue, rien quand l'accueil n'est pas affiché.
