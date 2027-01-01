@@ -1,6 +1,6 @@
 # Assistant Windows du mode Renforcé
 
-L’appairage en mode Standard doit être terminé avant l’activation. Dans Supervision familiale, activez « Verrouillage de l’écran à distance ». Activez le débogage USB dans les options pour les développeurs. Branchez ensuite **un seul téléphone** en USB et double-cliquez sur `Activer-ModeRenforce.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », choisissez « Informations complémentaires », puis « Exécuter quand même ».
+L’appairage en mode Standard doit être terminé avant l’activation. Dans **⁧أمانة⁩ Amana** (supervision familiale), activez « Verrouillage de l’écran à distance ». Activez le débogage USB dans les options pour les développeurs. Branchez ensuite **un seul téléphone** en USB et double-cliquez sur `Activer-ModeRenforce.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », choisissez « Informations complémentaires », puis « Exécuter quand même ».
 
 L’assistant fonctionne sans droits d’administrateur. Il cherche `adb` dans le PATH et le SDK Android. S’il est absent, il télécharge les platform-tools officiels depuis `dl.google.com` dans ce dossier et vérifie la signature Authenticode de Google avant de les utiliser.
 

@@ -172,6 +172,7 @@ class PauseScreenController(
                 }
             }
             val n = NotificationCompat.Builder(context, CHANNEL)
+                .setSubText(context.getString(R.string.amana_supervision))
                 .setContentTitle(context.getString(R.string.warning_title))
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))

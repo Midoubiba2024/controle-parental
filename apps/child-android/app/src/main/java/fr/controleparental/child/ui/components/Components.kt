@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -192,21 +194,26 @@ fun NeutralChip(text: String) {
     }
 }
 
-/** Logo de l'application (carré arrondi terracotta, bouclier + cœur). */
+/** Le nom latin sous la calligraphie est aussi son unique libellé pour TalkBack. */
 @Composable
 fun AppLogo(size: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(size / 4))
-            .background(colorResource(R.color.ic_launcher_background)),
-        contentAlignment = Alignment.Center,
+    val labelSize = with(LocalDensity.current) { (size / 4).coerceIn(12.dp, 20.dp).toSp() }
+    Column(
+        modifier = modifier.clip(RoundedCornerShape(size / 4)).background(colorResource(R.color.ic_launcher_background))
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
-            contentDescription = null,
-            // Le dessin occupe la moitié du premier plan (108) : agrandi pour 56 % du carré, comme le logo.
-            modifier = Modifier.requiredSize(size * 1.125f),
+        // La marge de sécurité de l'icône adaptative est inutile dans l'application.
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.requiredSize(size * 1.92f),
+            )
+        }
+        Text(
+            stringResource(R.string.amana_name), color = colorResource(R.color.amana_encre),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize, lineHeight = labelSize * 1.25f),
         )
     }
 }

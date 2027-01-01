@@ -18,7 +18,7 @@ export async function boutonDemande(tel, accepter) {
 
 /**
  * À la première ouverture (et après un retrait de l'autorisation), Android demande :
- * « Autoriser Supervision familiale à envoyer des notifications ? ». `accepter` : on
+ * « Autoriser Amana à envoyer des notifications ? ». `accepter` : on
  * touche « Autoriser » ; sinon « Ne pas autoriser ». Rend vrai si la question a été posée.
  */
 export async function repondreDemandeNotifications(tel, accepter, { delai = 8_000 } = {}) {

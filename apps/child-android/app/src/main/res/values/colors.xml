@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  LOT 16 — Charte « Supervision familiale » (docs/maquettes/app-enfant/README.md).
+  Charte Amana.
   Couleurs lues par les vues classiques (écran de pause, écran de démarrage, icône).
   Les écrans Compose utilisent les mêmes valeurs (ui/theme/Palette.kt) ; contrastes AA
   vérifiés par PaletteContrastTest.
@@ -19,7 +19,8 @@
     <color name="charte_sos_texte">#A21F1F</color>
     <color name="charte_attention_fond">#FCEBD9</color>
     <color name="charte_attention_encre">#7A3E06</color>
-    <!-- Icône de l'application : fond terracotta, trait crème. -->
-    <color name="ic_launcher_background">#B5472F</color>
-    <color name="ic_launcher_trait">#FFFDF9</color>
+    <color name="ic_launcher_background">#FBF3E5</color>
+    <color name="amana_encre">#2D4956</color>
+    <color name="amana_terre">#BE6C54</color>
+    <color name="amana_or">#CF9C66</color>
 </resources>

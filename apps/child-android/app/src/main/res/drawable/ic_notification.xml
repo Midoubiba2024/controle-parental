@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- LOT 16 — Petite icône de TOUTES les notifications de l'application (supervision,
-     SOS, sonnerie, messages, filtre…) : silhouette du logo, blanche (Android la teinte). -->
+     SOS, sonnerie, messages, filtre…) : bouclier de supervision, lisible à 24 dp (Android le teinte). -->
 <!-- Tracé du bouclier repris de Feather (MIT) : apps/child-android/licences/. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"

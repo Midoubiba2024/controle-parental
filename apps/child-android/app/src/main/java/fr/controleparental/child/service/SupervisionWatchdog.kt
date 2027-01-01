@@ -247,6 +247,7 @@ object SupervisionWatchdog {
             },
         )
         val n = NotificationCompat.Builder(app, CHANNEL_ID)
+            .setSubText(app.getString(R.string.amana_supervision))
             .setContentTitle(app.getString(R.string.supervision_stopped_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

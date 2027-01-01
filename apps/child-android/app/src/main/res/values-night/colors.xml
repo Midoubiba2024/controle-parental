@@ -14,5 +14,8 @@
     <color name="charte_sos_texte">#FF8A80</color>
     <color name="charte_attention_fond">#3D2A1C</color>
     <color name="charte_attention_encre">#F5C9A8</color>
-    <color name="ic_launcher_background">#C9604A</color>
+    <color name="ic_launcher_background">#1D3542</color>
+    <color name="amana_encre">#FBF3E5</color>
+    <color name="amana_terre">#F29D82</color>
+    <color name="amana_or">#F6C788</color>
 </resources>

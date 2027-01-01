@@ -179,10 +179,10 @@ export default {
           .catch(async (e) => { throw new Error(`${e.message} — dernier état : ${JSON.stringify(await etatServeur())} — traces : ${await tracesMiseAJour(tel)}`); });
         exiger(ligne.previous_version_code === N && ligne.installed_at, `Installation non datée ou version précédente perdue : ${JSON.stringify(ligne)}`);
         const n = (await tel.notifications(APPLI)).find((x) => x.numero === NOTIF_MISE_A_JOUR);
-        exiger(n, "L'enfant n'est pas prévenu : aucune notification « Supervision familiale a été mise à jour ».");
+        exiger(n, `L'enfant n'est pas prévenu : aucune notification « ${T("update_installed_title")} ».`);
         exiger(M("update_installed_title").test(n.titre), `Notification inattendue : « ${n.titre} »`);
         await tel.ouvrirVolet();
-        await tel.capture("maj-notification", "L'enfant est prévenu : « Supervision familiale a été mise à jour »");
+        await tel.capture("maj-notification", `L'enfant est prévenu : « ${T("update_installed_title")} »`);
         await tel.fermerVolet();
         return `Parent : version ${ligne.version_name} « à jour », installée à ${String(ligne.installed_at).slice(11, 19)} (précédente : ${ligne.previous_version_code}). Enfant : « ${n.titre} » — « ${n.texte.slice(0, 90)} ».`;
       });

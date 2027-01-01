@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 /**
  * LOT 16 — Pictogrammes au trait arrondi des maquettes (docs/maquettes/app-enfant).
  * Tracés repris des jeux d'icônes libres Feather (licence MIT) et Lucide (licence ISC),
- * y compris le bouclier du logo, et redessinés en vectoriel dans l'APK (aucune
+ * y compris le bouclier de supervision, et redessinés en vectoriel dans l'APK (aucune
  * dépendance ajoutée) ; leurs licences sont jointes dans apps/child-android/licences/.
  * Chaque pictogramme est décoratif : le texte voisin ou la description portent le sens.
  */
@@ -38,10 +38,6 @@ object ChildIcons {
     }
 
     private const val SHIELD = "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-    private const val HEART_SMALL =
-        "M12 15.5s-3.2-1.9-3.2-4.1a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1c0 2.2-3.2 4.1-3.2 4.1z"
-
-    val Logo by lazy { icon("logo", SHIELD, HEART_SMALL, stroke = 1.9f) }
     val Sos by lazy { icon("sos", SHIELD, "M12 8v5M12 16.5v.01", stroke = 2.2f) }
     val Phone by lazy {
         icon(

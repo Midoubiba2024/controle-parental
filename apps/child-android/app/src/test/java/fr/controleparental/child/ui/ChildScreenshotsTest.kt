@@ -1,6 +1,10 @@
 package fr.controleparental.child.ui
 
 import android.content.res.Configuration
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -94,6 +98,32 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             )
         }
 
+        /** Ressources du démarrage et du lanceur Android, avec une cellule de 80 dp sous l'icône. */
+        private fun identity(dark: Boolean): @Composable () -> Unit = {
+            AndroidView(factory = { ctx ->
+                val conf = Configuration(ctx.resources.configuration).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+                }
+                val themed = ctx.createConfigurationContext(conf)
+                fun dp(n: Int) = (n * themed.resources.displayMetrics.density).toInt()
+                LinearLayout(themed).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(themed.getColor(R.color.ic_launcher_background))
+                    addView(ImageView(themed).apply { setImageResource(R.drawable.ic_demarrage) }, dp(288), dp(288))
+                    addView(ImageView(themed).apply { setImageResource(R.mipmap.ic_launcher) }, dp(56), dp(56))
+                    addView(TextView(themed).apply {
+                        text = themed.getString(R.string.app_name)
+                        textSize = 12f
+                        gravity = Gravity.CENTER
+                        setTextColor(themed.getColor(R.color.amana_encre))
+                        check(android.text.Layout.getDesiredWidth(text, paint) <= dp(80)) { "Nom trop large sous l’icône" }
+                    }, dp(80), LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+            }, modifier = Modifier.fillMaxSize())
+        }
+
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
         private fun pause(dark: Boolean, fontScale: Float): @Composable () -> Unit = {
             AndroidView(factory = { ctx ->
@@ -163,6 +193,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("accueil-${look.name.lowercase()}-${profile.name.lowercase()}-$suffix", dark, scale, home)
                 }
             }
+            out += Scenario("amana-demarrage-clair", false, 1f, identity(false))
+            out += Scenario("amana-demarrage-sombre", true, 1f, identity(true))
             // États du SOS (clair, 100 %).
             out += Scenario("accueil-sos-envoye-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME))
             out += Scenario("accueil-sos-echec-clair-100", false, 1f, app(ScreenFixtures.state(sos = ScreenFixtures.sosEchoue), ChildTab.HOME))

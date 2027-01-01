@@ -249,6 +249,7 @@ object Unenrollment {
             context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(context.getString(R.string.unenroll_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

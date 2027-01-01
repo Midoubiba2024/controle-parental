@@ -36,6 +36,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.AllGoodCard
+import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
@@ -74,7 +75,10 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
-        ScreenHeader(stringResource(R.string.settings_screen_title), stringResource(R.string.settings_subtitle))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            AppLogo(64.dp)
+            ScreenHeader(stringResource(R.string.settings_screen_title), stringResource(R.string.settings_subtitle))
+        }
 
         val status = settings.reinforcedStatus
         if (status.isDeviceOwner) {

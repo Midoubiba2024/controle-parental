@@ -36,6 +36,7 @@ object CallConsentNotice {
             Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(context.getString(R.string.calls_notice_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

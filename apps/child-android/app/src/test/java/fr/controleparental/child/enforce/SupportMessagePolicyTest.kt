@@ -45,6 +45,7 @@ class SupportMessagePolicyTest {
         for (key in listOf("admin_support_short", "admin_support_long")) {
             val text = s.getValue(key)
             assertTrue("$key doit nommer l'app ($appName)", appName in text)
+            assertTrue("$key doit préciser la supervision", s.getValue("amana_supervision") in text)
             assertTrue("$key doit dire que c'est une règle des parents", "tes parents" in text.lowercase())
             // Tutoiement pour l'enfant ; jamais le vocabulaire d'entreprise du texte système.
             for (word in listOf(" vous ", " votre ", " vos ", "administrateur informatique", "entreprise", "IT admin")) {

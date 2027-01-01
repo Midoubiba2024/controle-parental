@@ -8,7 +8,10 @@
 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <!-- Application -->
-    <string name="app_name">Supervision familiale</string>
+    <!-- Le nom arabe est isolé (RLI/PDI), même dans les libellés système. -->
+    <string name="app_name">⁧أمانة⁩ Amana</string>
+    <string name="amana_name" translatable="false">Amana</string>
+    <string name="amana_supervision">Amana, supervision familiale</string>
 
     <!-- Notification de supervision (TRANSPARENCE : texte à conserver mot pour mot) -->
     <string name="supervision_channel">Supervision active</string>
@@ -24,7 +27,7 @@
     <string name="parent_message_default">Message de tes parents.</string>
 
     <!-- Filtrage du web (VPN local, notifications) -->
-    <string name="filter_vpn_session">Filtrage parental</string>
+    <string name="filter_vpn_session">Amana, supervision familiale · Filtrage du web</string>
     <string name="filter_channel">Filtrage du web</string>
     <string name="filter_channel_description">Indique que le filtrage web parental est actif.</string>
     <string name="filter_notification_title">Filtrage du web actif</string>
@@ -466,14 +469,14 @@
          rester vrai dans chacun. Court : 200 caractères au plus (au-delà, Android
          peut le tronquer ; vérifié par SupportMessagePolicyTest). Le long s'affiche
          dans l'écran système des applis d'administration de l'appareil. -->
-    <string name="admin_support_short">C\'est une règle de tes parents, posée avec Supervision familiale. Ouvre l\'appli Supervision familiale pour voir tes règles.</string>
-    <string name="admin_support_long">Tes parents ont installé Supervision familiale en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation et son arrêt forcé, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112), les appels, les SMS et Internet restent toujours possibles. Le mode sans échec et la réinitialisation restent toujours disponibles. Ouvre Supervision familiale pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
+    <string name="admin_support_short">Cette règle vient de tes parents. Ouvre ⁧أمانة⁩ Amana, supervision familiale, pour voir tes règles.</string>
+    <string name="admin_support_long">Tes parents ont installé ⁧أمانة⁩ Amana, supervision familiale, en mode Renforcé. Elle peut mettre des applis en pause, bloquer sa propre désinstallation et son arrêt forcé, verrouiller l\'écran quand ils le demandent et, s\'ils l\'ont choisi, verrouiller la date et l\'heure, les comptes, l\'ajout d\'utilisateur, le VPN, le DNS privé et les options pour les développeurs. Les appels d\'urgence (112), les appels, les SMS et Internet restent toujours possibles. Le mode sans échec et la réinitialisation restent toujours disponibles. Ouvre Amana pour voir tes règles et ce qui est partagé avec tes parents. Le mode Renforcé s\'arrête quand tes parents retirent ce téléphone depuis leur application parent, s\'il est allumé et connecté à Internet.</string>
     <string name="device_admin_removed_title">Autorisation retirée</string>
     <string name="device_admin_removed_text">L\'autorisation « administrateur de l\'appareil » a été retirée. Tes parents ne peuvent plus verrouiller l\'écran à distance. Ils sont prévenus.</string>
     <string name="permission_device_admin_title">Verrouillage de l\'écran à distance</string>
     <string name="permission_device_admin_explanation">Permet à tes parents de verrouiller l\'écran de ce téléphone (« administrateur de l\'appareil »). Sans cette autorisation, « Verrouiller » affiche seulement l\'écran de pause. Elle ne donne accès à rien d\'autre : ni tes messages, ni tes photos, ni l\'effacement du téléphone.</string>
     <string name="permission_device_admin_action">Activer le verrouillage</string>
-    <string name="permission_device_admin_system_explanation">Supervision familiale demande seulement le droit de verrouiller l\'écran quand un parent le demande. L\'appel d\'urgence reste toujours possible.</string>
+    <string name="permission_device_admin_system_explanation">Amana, supervision familiale, demande seulement le droit de verrouiller l\'écran quand un parent le demande. L\'appel d\'urgence reste toujours possible.</string>
     <string name="permission_battery_title">Fonctionnement en arrière-plan</string>
     <string name="permission_battery_explanation">Permet à la supervision de redémarrer toute seule si le téléphone l\'arrête. Sans cette autorisation, il faudra parfois rouvrir l\'application pour la reprendre.</string>
     <string name="permission_battery_action">Autoriser en arrière-plan</string>
@@ -721,7 +724,7 @@
 
     <!-- Réglages -->
     <string name="reinforced_title">Le mode Renforcé est actif</string>
-    <string name="reinforced_notice">Android peut mettre des applis en pause et protéger Supervision familiale contre la désinstallation et l’arrêt forcé. Tu gardes les appels, le 112, les SMS et Internet. Tes parents peuvent arrêter ce mode en retirant ce téléphone de leur application.</string>
+    <string name="reinforced_notice">Android peut mettre des applis en pause et protéger Amana, supervision familiale, contre la désinstallation et l’arrêt forcé. Tu gardes les appels, le 112, les SMS et Internet. Tes parents peuvent arrêter ce mode en retirant ce téléphone de leur application.</string>
     <string name="reinforced_setup">Pendant les 30 premières minutes, les réglages restent accessibles pour remettre les comptes et couper le débogage USB.</string>
     <string name="reinforced_suspended">Applis suspendues par Android · %1$d</string>
     <string name="reinforced_protection_uninstall">Blocage de la désinstallation</string>
@@ -787,14 +790,14 @@
     <!-- LOT 18 — Mises à jour automatiques de l'app (transparence : l'enfant sait que l'app
          s'est mise à jour toute seule, et pourquoi on lui demande parfois un appui). -->
     <string name="update_channel">Mises à jour</string>
-    <string name="update_channel_description">Indique que Supervision familiale s\'est mise à jour toute seule, ou que ton téléphone a refusé une mise à jour.</string>
+    <string name="update_channel_description">Indique qu’Amana s\'est mise à jour toute seule, ou que ton téléphone a refusé une mise à jour.</string>
     <string name="update_action_channel">Mise à jour à confirmer</string>
-    <string name="update_installed_title">Supervision familiale a été mise à jour</string>
+    <string name="update_installed_title">Amana a été mise à jour</string>
     <string name="update_installed_text">Nouvelle version installée automatiquement : %1$s. Tu retrouves le numéro de version et la date de la mise à jour dans « Mes données ».</string>
     <string name="update_permission_title">Autoriser les mises à jour</string>
-    <string name="update_permission_text">Une nouvelle version de Supervision familiale est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
+    <string name="update_permission_text">Une nouvelle version d’Amana est prête. Touche ici, puis active « Autoriser cette source » pour qu\'elle s\'installe toute seule maintenant et la prochaine fois.</string>
     <string name="update_tap_title">Touche pour installer la mise à jour</string>
-    <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version de Supervision familiale. Touche ici puis « Mettre à jour ».</string>
+    <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version d’Amana. Touche ici puis « Mettre à jour ».</string>
     <!-- Valeur de la ligne « Version » de l'onglet Réglages : %1$s = version, %2$s = date. -->
     <string name="app_version_updated_value">%1$s · mise à jour le %2$s</string>
 </resources>
