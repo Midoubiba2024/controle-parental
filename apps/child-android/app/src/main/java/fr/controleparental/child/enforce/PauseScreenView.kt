@@ -144,6 +144,8 @@ class PauseScreenView(private val context: Context) {
                 })
             }
         }
+        // Le Coran reste toujours lisible (décision du parent) : il s'ouvre dans cette application.
+        column.addView(button(context.getString(R.string.block_open_coran), Style.NEUTRAL) { actions.onCoran(model) }.apply { tag = TAG_CORAN })
         // Accès à l'accueil (ne piège pas l'enfant).
         column.addView(button(context.getString(R.string.block_go_home), Style.NEUTRAL) { actions.onHome(model) })
 
@@ -222,5 +224,6 @@ class PauseScreenView(private val context: Context) {
     companion object {
         /** Repère (View.tag) du bouton d'appel d'urgence, pour les tests. */
         const val TAG_EMERGENCY = "pause-urgence"
+        const val TAG_CORAN = "pause-coran"
     }
 }

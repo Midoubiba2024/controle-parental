@@ -57,6 +57,7 @@ fun YoungHomeTab(
     scroll: ScrollState,
     onSosCardVisible: (Float?) -> Unit,
     onOpenShared: () -> Unit,
+    deviceButton: @Composable () -> Unit = {},
 ) {
     val c = ChildThemeColors.current
     Column(
@@ -64,9 +65,9 @@ fun YoungHomeTab(
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         val sosFirst = sosBeforeGreeting()
-        if (!sosFirst) YoungGreeting(state)
+        if (!sosFirst) YoungGreeting(state, deviceButton)
         SosSection(state.sos, actions, young = true, modifier = Modifier.trackSosCard(onSosCardVisible))
-        if (sosFirst) YoungGreeting(state)
+        if (sosFirst) YoungGreeting(state, deviceButton)
 
         val today = state.today
         val fraction = TodaySummary.ringFraction(today)
@@ -131,14 +132,14 @@ fun YoungHomeTab(
 
 /** Numéro de version, puis le bonjour du jeune enfant. */
 @Composable
-private fun YoungGreeting(state: ChildUiState) {
+private fun YoungGreeting(state: ChildUiState, deviceButton: @Composable () -> Unit) {
     val c = ChildThemeColors.current
     // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
     ShortVersionLine(state.settings.versionCode)
     Row(verticalAlignment = Alignment.CenterVertically) {
         AppLogo(52.dp)
         Spacer(Modifier.width(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.home_young_greeting), style = MaterialTheme.typography.displaySmall)
             Box(
                 Modifier
@@ -153,5 +154,6 @@ private fun YoungGreeting(state: ChildUiState) {
                 )
             }
         }
+        deviceButton()
     }
 }

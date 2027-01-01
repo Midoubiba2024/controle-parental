@@ -314,7 +314,7 @@ private fun RequestRow(r: RequestRowUi, cancelling: Boolean, actions: ChildActio
  * réponse), « Mon journal », « Mes demandes » ; puis les notes sur l'âge.
  */
 @Composable
-fun RightsSection(compliance: ComplianceUi, actions: ChildActions) {
+fun RightsSection(compliance: ComplianceUi, actions: ChildActions, onOpenDevice: () -> Unit = {}) {
     val c = ChildThemeColors.current
     if (compliance.notices.isNotEmpty()) {
         ChildCard(color = c.neutralBg, contentColor = c.neutralInk, borderColor = null, radius = 18.dp) {
@@ -358,6 +358,8 @@ fun RightsSection(compliance: ComplianceUi, actions: ChildActions) {
             stringResource(if (compliance.requests.anyPending) R.string.rights_requests_pending else R.string.rights_requests_summary),
             tag = "droits-demandes",
         ) { actions.openPage(MyDataPage.REQUESTS) }
+        // Les notices renvoient à « Appareil » pour arrêter un partage : la roue du haut ne dit pas son nom.
+        EntryRow(ChildIcons.Settings, stringResource(R.string.nav_settings), stringResource(R.string.rights_device_summary), tag = "droits-appareil", onClick = onOpenDevice)
     }
 }
 

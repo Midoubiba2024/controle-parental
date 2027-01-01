@@ -63,7 +63,12 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val ACTION_MESSAGES = "fr.controleparental.child.OUVRIR_MESSAGES"
+        private const val ACTION_CORAN = "fr.controleparental.child.OUVRIR_CORAN"
         const val ACTION_PROTECTIONS = "fr.controleparental.child.OUVRIR_PROTECTIONS"
+
+        /** Ouvre l'application sur l'onglet « Coran » (bouton de l'écran de pause). */
+        fun coranIntent(context: Context): Intent = Intent(context, MainActivity::class.java).setAction(ACTION_CORAN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Ouvre l'application sur l'onglet « Messages », sans empiler un second écran. */
         fun openMessages(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -86,11 +91,13 @@ class MainActivity : ComponentActivity() {
     /** Notification d'un message touchée : instant de l'appui (0 : aucun) ; l'onglet « Messages » s'ouvre. */
     private var messagesAskedAt by mutableLongStateOf(0L)
     private var protectionsAskedAt by mutableLongStateOf(0L)
+    private var coranAskedAt by mutableLongStateOf(0L)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
         if (intent.action == ACTION_PROTECTIONS) protectionsAskedAt = SystemClock.elapsedRealtime()
+        if (intent.action == ACTION_CORAN) coranAskedAt = SystemClock.elapsedRealtime()
     }
 
     override fun onResume() {
@@ -129,6 +136,7 @@ class MainActivity : ComponentActivity() {
         // Écran recréé (rotation) : l'onglet affiché est déjà gardé, la demande ne compte qu'une fois.
         if (savedInstanceState == null && intent?.action == ACTION_MESSAGES) messagesAskedAt = SystemClock.elapsedRealtime()
         if (savedInstanceState == null && intent?.action == ACTION_PROTECTIONS) protectionsAskedAt = SystemClock.elapsedRealtime()
+        if (savedInstanceState == null && intent?.action == ACTION_CORAN) coranAskedAt = SystemClock.elapsedRealtime()
 
         legacyAppInstalled = LegacyAppGuard.isLegacyInstalled(this)
         val store = SupervisionStore(this)
@@ -163,6 +171,7 @@ class MainActivity : ComponentActivity() {
                             resumeTick = resumeTick,
                             messagesAskedAt = messagesAskedAt,
                             protectionsAskedAt = protectionsAskedAt,
+                            coranAskedAt = coranAskedAt,
                             topBanner = {
                                 if (legacyAppInstalled) LegacyAppBanner { openLegacyUninstall() }
                                 // Transparence (LOT 12b) : sans notification, la supervision

@@ -113,10 +113,10 @@ class MessagesTabTest {
     @Test @Config(qualifiers = "fr-w320dp-h640dp")
     fun `petit téléphone - les cinq onglets restent entiers, sans se toucher`() {
         afficher(ChildTab.HOME)
-        val libelles = listOf("Accueil", "Échanges", "Règles", "Mes données", "Appareil").map { nom ->
+        val libelles = listOf("Accueil", "Échanges", "Coran", "Mes données", "Règles").map { nom ->
             compose.onNodeWithText(nom, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         }
         libelles.zipWithNext().forEach { (gauche, droite) -> assertEquals("$gauche | $droite", true, gauche.right <= droite.left) }
-        assertEquals(true, libelles.first().left >= 0f && libelles.last().right <= compose.onNodeWithTag("onglet-reglages").fetchSemanticsNode().boundsInRoot.right + 3f)
+        assertEquals(true, libelles.first().left >= 0f && libelles.last().right <= compose.onNodeWithTag("onglet-regles").fetchSemanticsNode().boundsInRoot.right + 3f)
     }
 }

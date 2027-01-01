@@ -32,6 +32,21 @@ export async function repondreDemandeNotifications(tel, accepter, { delai = 8_00
 }
 
 /**
+ * Appli neuve : l'enfant répond « Autoriser ». Vu le 1er janvier 2027 sur Android 16 : juste après
+ * l'effacement des données de l'appli, Android retire parfois sa question au bout d'une seconde, sans
+ * réponse. L'enfant rouvre alors l'appli, qui la repose. S01.10 juge ensuite le résultat.
+ */
+export async function autoriserNotificationsAuDepart(tel, options) {
+  if (await repondreDemandeNotifications(tel, true, options)) return;
+  const accordee = /POST_NOTIFICATIONS: granted=true/.test(await tel.shell(`dumpsys package ${APPLI} | grep POST_NOTIFICATIONS`, { tolere: true }));
+  if (accordee) return;
+  tel.journal?.("      question d'Android « envoyer des notifications ? » retirée sans réponse : l'appli est rouverte, elle la repose");
+  await tel.arreterAppli();
+  await tel.lancerAppli();
+  await repondreDemandeNotifications(tel, true, options);
+}
+
+/**
  * Attend `motif` dans l'appli en répondant « Autoriser » à la question d'Android sur les
  * notifications si elle arrive PENDANT l'attente (émulateur lent : elle peut venir après
  * les 8 s de repondreDemandeNotifications et rester au premier plan). Ni le délai ni ce qui
@@ -181,18 +196,18 @@ export async function ecouteurRelie(tel) {
 
 // --- LOT 16 : interface en onglets (Accueil, Messages, Mes règles, Mes données, Réglages) -----------
 
-/** Noms (strings.xml) des cinq onglets de l'appli enfant. */
-export const ONGLETS = ["nav_home", "nav_messages", "nav_rules", "mydata_title", "nav_settings"];
+/** Noms (strings.xml) des pages de l'appli enfant : cinq onglets, et « Appareil », ouvert par la roue du haut. */
+export const ONGLETS = ["nav_home", "nav_messages", "nav_coran", "nav_rules", "mydata_title", "nav_settings"];
 
 /** L'écran principal de l'appli (après l'appairage) est affiché : sa barre d'onglets est là. */
 export function attendreEcranPrincipal(tel, { delai = 30_000 } = {}) {
   return tel.attendreTexte(M("nav_home"), { paquet: APPLI, delai });
 }
 
-/** L'onglet `nom` dans la barre du bas (élément de l'appli dont le texte est EXACTEMENT son libellé). */
+/** L'onglet `nom` (élément de l'appli dont le texte, ou la description pour la roue, est EXACTEMENT son libellé). */
 async function onglet(tel, nom) {
-  return jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, nom)),
-    { delai: 15_000, quoi: `l'onglet « ${T(nom)} » dans la barre du bas` });
+  return jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && (egal(e.texte, nom) || egal(e.description, nom))),
+    { delai: 15_000, quoi: `l'onglet « ${T(nom)} » à l'écran` });
 }
 
 /**

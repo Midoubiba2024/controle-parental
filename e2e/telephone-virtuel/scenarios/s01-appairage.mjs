@@ -3,7 +3,7 @@ import { ConsoleParent } from "../lib/console.mjs";
 import { Parent, appairerParApi } from "../lib/parent.mjs";
 import { avecFenetreInscription } from "../lib/inscriptions.mjs";
 import { codeInvente, jusqua, dormir } from "../lib/outils.mjs";
-import { exiger, repondreDemandeNotifications, saisirCode, notificationSupervision, supervisionLisibleDansLeVolet, attendreEcranPrincipal } from "./commun.mjs";
+import { exiger, autoriserNotificationsAuDepart, saisirCode, notificationSupervision, supervisionLisibleDansLeVolet, attendreEcranPrincipal } from "./commun.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
 /** Date de naissance (AAAA-MM-JJ) d'un enfant qui a `ans` ans aujourd'hui. */
@@ -155,7 +155,7 @@ export default {
       etape("le parent efface les données de l'appli (comme une réinstallation) pour repartir d'un téléphone neuf");
       await tel.effacerDonneesAppli();
       await tel.lancerAppli();
-      await repondreDemandeNotifications(tel, true);
+      await autoriserNotificationsAuDepart(tel);
       await tel.attendreTexte(M("pairing_title"), { paquet: APPLI, delai: 30_000 });
       const code = await ctx.console.genererCode("Léa");
       await ctx.console.capture("code-final", "Console parent : le code que l'enfant va saisir", "S01");

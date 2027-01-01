@@ -1,7 +1,7 @@
 // LOT 36 — Ce que l'enfant voit et entend, sur le téléphone de Léa (6 ans) :
 //  - le message des parents « En grand » ou « En petit », « Avec son » ou « Sans son » : deux choix
 //    indépendants, et un compte rendu qui dit ce que le téléphone a décidé (jamais pourquoi) ;
-//  - le numéro de version de l'appli sur les cinq onglets, sans gêner le SOS ni le 112.
+//  - le numéro de version de l'appli sur chaque page, sans gêner le SOS ni le 112.
 // Joué juste après S27. Les messages d'abord, téléphone sur l'accueil d'Android ; le composeur
 // ensuite : il fait attendre les messages « En grand » 2 minutes. Le 112 n'est JAMAIS appelé.
 // Un message SANS choix du son (console d'avant) reste vérifié par S23.
@@ -42,7 +42,7 @@ async function lireLaCarte(tel, texte, capture, legende) {
  * dure une seconde, il passe facilement entre deux lectures de `tel.sonnerie()`. Rend, pour chaque
  * lecteur de l'appli mis en marche, « alarme » (il s'entend en silencieux) ou « autre ».
  */
-async function sonsLances(tel) {
+export async function sonsLances(tel) {
   const { lecteurs } = await tel.sonnerie();   // retient aussi le numéro de l'appli (tel.uidAppli)
   const lignes = (await tel.shell("dumpsys audio", { tolere: true })).split("\n");
   const sons = new Map(lecteurs.map((l) => [/piid:(\d+)/.exec(l)?.[1], /USAGE_ALARM/.test(l) ? "alarme" : "autre"]));
@@ -134,7 +134,7 @@ export default {
     "S30.3": "Message « En grand », « Avec son » : la carte s'affiche en grand et un son se lance, que le mode silencieux ne coupe pas",
     "S30.4": "Deux messages « En petit », « Avec son » envoyés ensemble : un seul sonne (au plus un son toutes les 15 secondes) ; l'autre s'affiche quand même, sans bruit, et aucun ne remplace l'autre dans le volet",
     "S30.5": "« En petit », « Avec son », sans autre son récent : la notification arrive avec son, comme avant",
-    "S30.6": "Chez une enfant de 6 ans : le SOS et l'appel d'urgence (112) sont sur l'accueil, une seule fois, à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; sur les cinq onglets, le numéro de version de l'appli est écrit une fois, en haut à gauche, sans les toucher",
+    "S30.6": "Chez une enfant de 6 ans : le SOS et l'appel d'urgence (112) sont sur l'accueil, une seule fois, à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; sur chaque page, le numéro de version de l'appli est écrit une fois, en haut à gauche, sans les toucher",
     "S30.7": "Composeur ouvert sur le 112 (jamais appelé) : un message « En petit » arrive sans son, sans vibration et sans bandeau, même envoyé « Avec son » ou sans choix du son",
   },
 
@@ -222,7 +222,7 @@ export default {
         await attendreEcranPrincipal(tel);
         const lus = [];
         for (const nom of ONGLETS) lus.push(await verifierOnglet(tel, nom, version, "interface-lea"));
-        return `Sur les 5 onglets de Léa : ${lus.join(" ; ")}.`;
+        return `Sur chaque page de Léa : ${lus.join(" ; ")}.`;
       });
 
       await verifier("S30.7", async () => {
