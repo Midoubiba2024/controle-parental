@@ -69,7 +69,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi = ComplianceUi()) {
+fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi = ComplianceUi(), onOpenDevice: () -> Unit = {}) {
     val c = ChildThemeColors.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
@@ -144,7 +144,7 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
 
         // LOT 21 — ton avis, « Mon journal », « Mes demandes », notes sur l'âge. Avant la carte
         // bien-être, qui reste la dernière de l'onglet (comme avant ce lot).
-        RightsSection(compliance, actions)
+        RightsSection(compliance, actions, onOpenDevice)
 
         shared.safety?.let { SafetySection(it, actions) }
 

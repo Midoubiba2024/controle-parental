@@ -19,7 +19,7 @@ relus par la synchro existante des réglages (`SafetyClient.syncSettings`), sans
 tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
 
 **Coran et « Appareil » (01/01/2027)** : la barre du bas a cinq onglets, Accueil, Messages, Coran
-(docs/28-CORAN.md), Règles et Mes données. « Appareil » (les « Réglages » ci-dessus) s'ouvre par la
+(docs/28-CORAN.md), Mes données et Règles. « Appareil » (les « Réglages » ci-dessus) s'ouvre par la
 roue en haut de chaque page, avec la même pastille.
 
 **Numéro de version (LOT 36)** : une ligne courte en haut à gauche des onglets, « Appli

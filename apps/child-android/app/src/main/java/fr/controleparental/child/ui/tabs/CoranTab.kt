@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -55,6 +56,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -66,6 +69,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.MultiParagraphIntrinsics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -75,6 +80,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -89,6 +95,7 @@ import fr.controleparental.child.coran.RecitationStore
 import fr.controleparental.child.coran.Sura
 import fr.controleparental.child.coran.SuraIndex
 import fr.controleparental.child.ui.components.ChildCard
+import fr.controleparental.child.ui.components.ContentMaxWidth
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenHeader
 import fr.controleparental.child.ui.components.ScreenPadding
@@ -105,6 +112,7 @@ private val HafsFont = FontFamily(Font(R.font.coran_hafs))
 /** Tailles des boutons A− et A+ ; le zoom à deux doigts prend aussi toutes celles d'entre elles. */
 private val TEXT_SIZES = listOf(22, 26, 30, 36, 42, 50, 60, 72)
 private const val DEFAULT_TEXT_SIZE = 30
+private const val SMALLEST_FIT = 16
 
 /** Ce que montre l'onglet « Coran ». Aucun micro, rien n'est envoyé (docs/28-CORAN.md). */
 data class CoranUi(
@@ -253,7 +261,7 @@ private fun SuraList(ui: CoranUi, actions: CoranActions) {
                         modifier = Modifier.fillMaxWidth().testTag("coran-reprendre"),
                     )
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CoranChip(stringResource(R.string.coran_order_book), !ui.smallFirst) { actions.orderSmallFirst(false) }
                     CoranChip(stringResource(R.string.coran_order_small), ui.smallFirst) { actions.orderSmallFirst(true) }
                 }
@@ -345,39 +353,44 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
             SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
             SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
         }
-        LazyColumn(
-            Modifier.weight(1f).pinchToZoom(ui.textSize, actions::textSize).testTag("coran-lecture"), state = list, contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            item {
-                Column(
-                    Modifier.readableWidth().padding(horizontal = ScreenPadding, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(sura.arabic, style = arabic(34).copy(textAlign = TextAlign.Center), modifier = Modifier.semantics { heading() })
-                    Text(sura.french, style = MaterialTheme.typography.titleMedium, color = c.inkSecondary)
-                    if (library != null && sura.showsBasmala) {
-                        Text(library.basmala, style = arabic(ui.textSize).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp).testTag("coran-basmala"))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // Place d'une ligne : la page, moins les marges de l'aya (12 + 10 dp de chaque côté).
+            val lineWidth = with(LocalDensity.current) { (minOf(maxWidth, ContentMaxWidth) - 44.dp).toPx() }
+            LazyColumn(
+                Modifier.fillMaxSize().pinchToZoom(ui.textSize, actions::textSize).testTag("coran-lecture"), state = list, contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                item {
+                    Column(
+                        Modifier.readableWidth().padding(horizontal = ScreenPadding, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(sura.arabic, style = arabic(34).copy(textAlign = TextAlign.Center), modifier = Modifier.semantics { heading() })
+                        Text(sura.french, style = MaterialTheme.typography.titleMedium, color = c.inkSecondary)
+                        if (library != null && sura.showsBasmala) {
+                            Text(library.basmala, style = arabic(ui.textSize).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp).testTag("coran-basmala"))
+                        }
                     }
                 }
-            }
-            if (library != null) itemsIndexed((1..sura.ayas).toList(), key = { _, aya -> aya }) { _, aya ->
-                val ref = AyaRef(sura.number, aya)
-                val chosen = ui.selection?.contains(aya) == true
-                val heard = ui.listening.active && ui.listening.aya == aya
-                Column(Modifier.readableWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-                    Text(
-                        "${library.text(ref)}\u00A0${ayaMark(aya)}",
-                        style = arabic(ui.textSize),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (heard) c.warningBg else if (chosen) c.tealSoft else MaterialTheme.colorScheme.background)
-                            .clickable { actions.select(if (chosen && ui.selection?.first == ui.selection?.last) null else aya..aya) }
-                            .semantics { selected = chosen }
-                            .testTag("coran-aya-$aya")
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                    if (ui.showMeanings && chosen) Meanings(library, ref)
+                if (library != null) itemsIndexed((1..sura.ayas).toList(), key = { _, aya -> aya }) { _, aya ->
+                    val ref = AyaRef(sura.number, aya)
+                    val chosen = ui.selection?.contains(aya) == true
+                    val heard = ui.listening.active && ui.listening.aya == aya
+                    val text = "${library.text(ref)}\u00A0${ayaMark(aya)}"
+                    Column(Modifier.readableWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+                        Text(
+                            text,
+                            style = arabic(fittingSize(text, ui.textSize, lineWidth)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (heard) c.warningBg else if (chosen) c.tealSoft else MaterialTheme.colorScheme.background)
+                                .clickable { actions.select(if (chosen && ui.selection?.first == ui.selection?.last) null else aya..aya) }
+                                .semantics { selected = chosen }
+                                .testTag("coran-aya-$aya")
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                        if (ui.showMeanings && chosen) Meanings(library, ref)
+                    }
                 }
             }
         }
@@ -409,6 +422,28 @@ private fun Modifier.pinchToZoom(size: Int, onSize: (Int) -> Unit): Modifier {
     }
 }
 
+/**
+ * Taille demandée, ou la plus grande qui laisse entrer le mot le plus long de l'aya : sans cela, un
+ * très grand zoom couperait ce mot en deux lignes, et ses lettres ne seraient plus liées.
+ */
+@Composable
+private fun fittingSize(text: String, size: Int, lineWidth: Float): Int {
+    val density = LocalDensity.current
+    val fonts = LocalFontFamilyResolver.current
+    val style = arabic(size)
+    return remember(text, size, lineWidth, density) {
+        var fitting = size
+        while (fitting > SMALLEST_FIT) {
+            val longestWord = MultiParagraphIntrinsics(
+                AnnotatedString(text), style.copy(fontSize = fitting.sp), emptyList(), density, fonts,
+            ).minIntrinsicWidth
+            if (longestWord <= lineWidth) break
+            fitting = minOf(fitting - 1, (fitting * lineWidth / longestWord).toInt())
+        }
+        fitting.coerceAtLeast(minOf(size, SMALLEST_FIT))
+    }
+}
+
 @Composable
 private fun SizeButton(label: Int, description: Int, enabled: Boolean, onClick: () -> Unit) {
     val spoken = stringResource(description)
@@ -423,10 +458,12 @@ private fun Meanings(library: CoranLibrary, ref: AyaRef) {
     val c = ChildThemeColors.current
     ChildCard(Modifier.padding(vertical = 6.dp).testTag("coran-sens-${ref.aya}"), color = c.messageBg, borderColor = c.messageBorder) {
         val words = library.meanings(ref)
+        // Police du téléphone : celle du Coran n'a pas la ponctuation courante (« ، » y devient un ornement).
+        val explanation = arabic(20).copy(fontFamily = FontFamily.Default, lineHeight = 1.7.em)
         if (words.isEmpty()) Text(stringResource(R.string.coran_no_meaning), style = MaterialTheme.typography.bodyMedium)
         for (w in words) {
-            Text(w.word, style = arabic(24).copy(color = c.messageTitle), modifier = Modifier.fillMaxWidth())
-            Text(w.meaning, style = arabic(20), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
+            Text(w.word, style = explanation.copy(fontSize = 24.sp, color = c.messageTitle), modifier = Modifier.fillMaxWidth())
+            Text(w.meaning, style = explanation, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
         }
     }
 }
@@ -474,7 +511,7 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions) {
                     stringResource(if (chosen == null) R.string.coran_listen_sura else R.string.coran_listen),
                     actions::listen, Modifier.fillMaxWidth().testTag("coran-ecouter"), icon = ChildIcons.Speaker, container = c.teal, content = c.onTeal,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CoranChip(stringResource(R.string.coran_repeat), ui.repeat, Modifier.testTag("coran-repeter")) { actions.repeat(!ui.repeat) }
                     if (chosen != null) {
                         CoranChip(stringResource(R.string.coran_meanings), ui.showMeanings, Modifier.testTag("coran-sens")) { actions.showMeanings(!ui.showMeanings) }

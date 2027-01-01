@@ -419,6 +419,7 @@
     <string name="safety_severity_high">gravité élevée</string>
     <string name="safety_severity_medium">gravité moyenne</string>
     <string name="safety_severity_low">gravité faible</string>
+    <string name="rights_device_summary">Autorisations, partage de tes appels, version. Aussi par la roue en haut de l\'écran.</string>
     <string name="rights_footer">Tu peux à tout moment demander à tes parents de voir ce qui est enregistré, de le corriger ou de l\'effacer.</string>
 
     <!-- Résumé des règles (Mes données) -->
@@ -512,8 +513,8 @@
     <string name="coran_title">Le Coran</string>
     <string name="coran_subtitle">Lis, écoute et comprends, quand tu veux.</string>
     <string name="coran_resume">Reprendre : %1$s, aya %2$d</string>
-    <string name="coran_order_book">Dans l\'ordre du livre</string>
-    <string name="coran_order_small">Les petites sourates d\'abord</string>
+    <string name="coran_order_book">Ordre du livre</string>
+    <string name="coran_order_small">Petites d\'abord</string>
     <plurals name="coran_sura_mecca">
         <item quantity="one">%d aya · La Mecque</item>
         <item quantity="other">%d ayas · La Mecque</item>

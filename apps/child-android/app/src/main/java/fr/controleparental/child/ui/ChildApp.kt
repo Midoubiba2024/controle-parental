@@ -76,13 +76,13 @@ private val TABS = listOf(
     TabSpec(ChildTab.HOME, R.string.nav_home, ChildIcons.Home, "onglet-accueil"),
     TabSpec(ChildTab.MESSAGES, R.string.nav_messages, ChildIcons.Message, "onglet-messages"),
     TabSpec(ChildTab.CORAN, R.string.nav_coran, ChildIcons.Book, "onglet-coran"),
-    TabSpec(ChildTab.RULES, R.string.nav_rules, ChildIcons.Rules, "onglet-regles"),
     // « Mes données » : le nom donné à cet écran par les notices légales et par l'application parent.
     TabSpec(ChildTab.SHARED, R.string.mydata_title, ChildIcons.Eye, "onglet-partage"),
+    TabSpec(ChildTab.RULES, R.string.nav_rules, ChildIcons.Rules, "onglet-regles"),
 )
 
 /**
- * LOT 16 — Interface enfant en onglets (Accueil, Messages, Coran, Mes règles, Mes données),
+ * LOT 16 — Interface enfant en onglets (Accueil, Messages, Coran, Mes données, Mes règles),
  * SANS ÉTAT : tout vient de [state] et chaque geste passe par [actions].
  *
  * Invariant : le SOS et l'appel d'urgence (112) sont sur l'Accueil, UNE seule fois (demande du
@@ -218,7 +218,7 @@ fun ChildApp(
                     ChildTab.MESSAGES -> MessagesTab(state.chat, actions)
                     ChildTab.CORAN -> coran()
                     ChildTab.RULES -> RulesTab(state.rules, actions)
-                    ChildTab.SHARED -> SharedTab(state.shared, actions, state.compliance)
+                    ChildTab.SHARED -> SharedTab(state.shared, actions, state.compliance, onOpenDevice = { onTab(ChildTab.SETTINGS) })
                     ChildTab.SETTINGS -> SettingsTab(state.settings, state.reinforced, actions)
                 }
             }

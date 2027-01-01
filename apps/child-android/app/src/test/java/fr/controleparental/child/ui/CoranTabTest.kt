@@ -7,8 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,9 +19,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.R
 import fr.controleparental.child.coran.AyaRef
@@ -130,6 +134,21 @@ class CoranTabTest {
         assertEquals("jamais au-delà de la plus grande taille", 72, ui!!.textSize)
     }
 
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h640dp")
+    fun `plus grand zoom, petit téléphone - aucun mot du Coran n'est coupé en deux`() {
+        // 7:129 contient le plus long mot du Coran dans cette police.
+        afficher(CoranFixtures.ui().copy(open = 7, selection = 129..129, textSize = 72))
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-aya-129").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+        val page = mises.single()
+        val texte = page.layoutInput.text.text
+        assertTrue("l'aya tient sur plusieurs lignes", page.lineCount > 2)
+        for (ligne in 0 until page.lineCount - 1) {
+            val fin = page.getLineEnd(ligne)
+            assertTrue("ligne ${ligne + 1} coupée dans un mot", texte[fin - 1].isWhitespace() || texte[fin].isWhitespace())
+        }
+    }
+
     @Test
     fun `pendant l'écoute - l'aya en cours et un seul gros bouton, Arrêter`() {
         afficher(CoranFixtures.ui().copy(open = 112, listening = ListeningUi(ListeningStep.YOUR_TURN, 112, 2)))
@@ -174,6 +193,16 @@ class CoranTabTest {
             compose.waitForIdle()
             assertEquals("depuis $depart", ChildTab.SETTINGS, onglet)
         }
+    }
+
+    @Test
+    fun `« Appareil », cité par les notices, est écrit en toutes lettres dans Mes données`() {
+        var onglet by mutableStateOf(ChildTab.SHARED)
+        compose.setContent {
+            ChildTheme { ChildApp(ScreenFixtures.state(), ChildActions.NONE, onglet, onTab = { onglet = it }, onSosCardVisible = {}) }
+        }
+        compose.onNodeWithTag("droits-appareil").assertTextContains(contexte.getString(R.string.nav_settings)).performScrollTo().performClick()
+        assertEquals(ChildTab.SETTINGS, onglet)
     }
 
     @Test
