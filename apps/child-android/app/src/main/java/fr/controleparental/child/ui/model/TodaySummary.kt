@@ -61,6 +61,13 @@ object TodaySummary {
             .filter { (it.dowMask and (1 shl dow)) != 0 && it.startMinute > minute }
             .minOfOrNull { it.startMinute }
 
+    /** Un geste volontaire quand il reste du temps, jamais une commande. */
+    fun canFinish(today: TodayUi): Boolean {
+        val decision = today.play?.decision
+        if (decision == null) return (today.remainingMinutes ?: 0) > 0
+        return !decision.blocked && (decision.remainingMs ?: 0L) > 0L
+    }
+
     /** Part du temps restant (0..1) pour l'anneau. */
     fun ringFraction(today: TodayUi): Float? {
         val limit = today.limitMinutes ?: return null

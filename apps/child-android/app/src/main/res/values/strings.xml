@@ -852,4 +852,7 @@
     <string name="rules_read_always">%1$s reste disponible.</string>
     <string name="rules_read_window">%1$s de %2$s à %3$s</string>
     <string name="rules_read_end">%1$s jusqu’à %2$s ce matin</string>
+    <string name="finish_early">J’ai fini</string>
+    <string name="finish_praise_young">Bravo ! Tu as choisi de faire une pause avant la fin.</string>
+    <string name="finish_praise">Bien joué, tu as choisi ton moment pour arrêter.</string>
 </resources>

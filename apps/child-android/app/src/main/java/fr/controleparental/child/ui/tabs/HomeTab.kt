@@ -65,6 +65,10 @@ import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.SosSection
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import fr.controleparental.child.ui.components.SosDetails
@@ -121,6 +125,7 @@ fun HomeTab(
             ) {
                 TodayDetails(state.today, state.rules.known)
                 PlayCard(state.today, actions)
+                if (state.supervisionVisible && TodaySummary.canFinish(state.today)) FinishEarly(state.today)
                 state.extraTime?.let { ExtraTimeBlock(it, actions) }
                 // Seul le message récent de cet appairage peut être mis en avant.
                 state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
@@ -137,6 +142,23 @@ fun HomeTab(
             Spacer(Modifier.fillMaxWidth().height(1.dp).testTag("fin-accueil"))
         }
         SosSection(sos, actions, young, onReturnToTop = { scope.launch { scroll.scrollTo(0) } })
+    }
+}
+
+/** La félicitation disparaît en quittant l’accueil. Aucun stockage ni action de supervision. */
+@Composable
+private fun FinishEarly(today: TodayUi) {
+    var done by remember(today.localTime.toLocalDate(), today.play?.app?.pkg) { mutableStateOf(false) }
+    val young = ChildThemeColors.current.young
+    if (done) {
+        Text(stringResource(if (young) R.string.finish_praise_young else R.string.finish_praise),
+            modifier = Modifier.fillMaxWidth().testTag("bravo").semantics { liveRegion = LiveRegionMode.Polite },
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+    } else {
+        TextButton(onClick = { done = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (young) 56.dp else 48.dp).testTag("fini")) {
+            Text(stringResource(R.string.finish_early))
+        }
     }
 }
 

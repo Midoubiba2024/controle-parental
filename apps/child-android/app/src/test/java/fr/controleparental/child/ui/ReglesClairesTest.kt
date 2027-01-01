@@ -54,6 +54,27 @@ class ReglesClairesTest {
         org.junit.Assert.assertEquals("rules:today", fr.controleparental.child.attention.MessageReader.state.value.key)
     }
 
+    @Test fun finirNeChangeNiLeTempsNiLesSecours() {
+        var age by mutableStateOf(ages.first())
+        var tab by mutableStateOf(ChildTab.HOME)
+        compose.setContent {
+            ChildTheme { ChildApp(ScreenFixtures.state(profile = age), ChildActions.NONE, tab,
+                onTab = {}, onSosCardVisible = {}) }
+        }
+        for (profile in ages) {
+            age = profile
+            tab = ChildTab.HOME
+            val bar = compose.onNodeWithTag("barre-secours", useUnmergedTree = true)
+            val bounds = bar.fetchSemanticsNode().boundsInRoot
+            compose.onNodeWithTag("fini").performScrollTo().performClick()
+            compose.onNodeWithTag("bravo").performScrollTo()
+            org.junit.Assert.assertEquals(bounds, bar.fetchSemanticsNode().boundsInRoot)
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/fini-$profile.png")
+            tab = ChildTab.RULES
+            compose.waitForIdle()
+        }
+    }
+
     @Test fun jouerSelonLeMoteur() {
         var state by mutableStateOf(ScreenFixtures.state())
         compose.setContent {

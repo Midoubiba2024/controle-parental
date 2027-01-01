@@ -75,6 +75,16 @@ class TodaySummaryTest {
         assertEquals(true, RulesSummary.of(null, { null }, null, date).reading.isEmpty())
     }
 
+    @Test fun finirSeulementSiLeTempsRestantEstConnuEtPositif() {
+        val today = TodaySummary.of(rules(60), snapshot(30, 60), now, zone)
+        assertEquals(true, TodaySummary.canFinish(today))
+        assertEquals(false, TodaySummary.canFinish(today.copy(remainingMinutes = 0)))
+        assertEquals(false, TodaySummary.canFinish(today.copy(remainingMinutes = null)))
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        val blocked = fr.controleparental.child.enforce.Decision(true, fr.controleparental.child.enforce.BlockReason.BLOCK_APP)
+        assertEquals(false, TodaySummary.canFinish(today.copy(play = TodayStatus.Play(app, blocked))))
+    }
+
     @Test fun quatreCielsEtCoucherDuParent() {
         val early = rules(null, ScheduleWindowData(tousLesJours, 20 * 60, 23 * 60))
         fun sky(h: Int, m: Int = 0, r: RuleSet? = early) =
