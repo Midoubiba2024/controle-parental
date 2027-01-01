@@ -36,6 +36,8 @@ import fr.controleparental.child.enforce.PauseScreenView
 import fr.controleparental.child.enforce.RequestAction
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.location.SosDelivery
+import fr.controleparental.child.location.SosFollow
+import fr.controleparental.child.location.SosFollowStore
 import fr.controleparental.child.ui.components.TAG_EMERGENCY_TEXT
 import fr.controleparental.child.ui.components.TAG_SOS_TEXT
 import fr.controleparental.child.ui.model.AgeProfile
@@ -43,6 +45,7 @@ import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.SosTexts
 import fr.controleparental.child.ui.theme.ChildTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -464,6 +467,44 @@ class SosToujoursVisibleTest {
 
     @Test @Config(qualifiers = "fr-rFR-w320dp-h568dp-xhdpi")
     fun aideSurPetitEcran() = verifierSecoursAvecAide("320")
+
+    @Test @Config(qualifiers = "fr-rFR-w360dp-h800dp")
+    fun accuseDepuisMesReglesSeulementQuandLeBandeauEstLisible() {
+        val suivi = SosFollowStore(ApplicationProvider.getApplicationContext())
+        val id = requireNotNull(aide.extrasSosId)
+        var visible: String? = null
+        var etat by mutableStateOf(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye))
+        compose.setContent {
+            ChildTheme {
+                ChildApp(etat, ChildActions.NONE, ChildTab.RULES, onTab = {}, onSosCardVisible = {},
+                    onHelpVisible = { visible = it })
+            }
+        }
+        val envois = mutableListOf<String>()
+        fun confirmer(ecran: Boolean?, appel: Boolean?, cible: String = id) {
+            compose.waitForIdle()
+            runBlocking {
+                suivi.confirmHelpBanner(cible, visible, SosFollow.cardCanBeSeen(ecran, appel)) {
+                    envois += it
+                    true
+                }
+            }
+        }
+        confirmer(true, false)
+        etat = etat.copy(sos = aide)
+        confirmer(false, false)
+        confirmer(true, true)
+        confirmer(true, null)
+        confirmer(null, false)
+        confirmer(true, false, "autre-sos")
+        assertTrue(envois.isEmpty())
+        confirmer(true, false)
+        assertEquals(listOf(id), envois)
+        etat = etat.copy(sos = ScreenFixtures.sosTermine)
+        confirmer(true, false)
+        assertEquals(null, visible)
+        assertEquals(listOf(id), envois)
+    }
 
     @Test @Config(qualifiers = "fr-rFR-w568dp-h320dp-land-xhdpi")
     fun aideEnPaysage() = verifierSecoursAvecAide("paysage")
