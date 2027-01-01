@@ -240,8 +240,9 @@ object ClockRebase {
     /**
      * Lot B7 (§4.2) — Défaut autour de minuit : quand l'heure du téléphone change, Android
      * re-date l'usage de la veille et peut l'amener dans le nouveau jour, où il serait compté
-     * une seconde fois. Borne le début du jour [[dayStartMs], [dayEndMs]) à la position la plus
-     * tardive qu'un usage de la VEILLE peut occuper après tous les changements connus.
+     * une seconde fois. Rend le premier instant du jour commençant à [dayStartMs] dans le repère
+     * RE-DATÉ : la position la plus tardive qu'un usage de la VEILLE peut occuper après tous les
+     * changements connus. Jamais avant [dayStartMs].
      *
      * Juste avant un changement, l'heure valait `observée - écart` ; la veille s'arrêtait donc au
      * plus tard à cette heure, ou à minuit si elle était passée. Cet usage a ensuite suivi ce
@@ -249,8 +250,7 @@ object ClockRebase {
      * d'avant minuit suivie d'un petit recul laisse la veille dans le nouveau jour, alors que
      * l'heure observée à l'avance est encore à venir (essai S19.2 passé à minuit).
      */
-    fun dayStartFloor(dayStartMs: Long, dayEndMs: Long, s: State): Long {
-        if (s.changes.isEmpty() || dayEndMs <= dayStartMs) return dayStartMs
+    private fun firstInstant(dayStartMs: Long, s: State): Long {
         var floor = dayStartMs
         var shiftAfter = 0L
         for (i in minOf(s.changes.size, s.changeWalls.size) - 1 downTo 0) {
@@ -262,7 +262,17 @@ object ClockRebase {
             if (wall > 0L) floor = maxOf(floor, minOf(dayStartMs, before) + shift)
             shiftAfter += s.changes[i]
         }
-        return minOf(dayEndMs, floor)
+        return floor
+    }
+
+    /**
+     * Fenêtre d'usage d'un jour [[dayStartMs], [nextDayMs]), arrêtée à [now] : chaque jour finit
+     * là où le suivant commence. L'usage re-daté reste ainsi dans SON jour, une seule fois (la
+     * veille garde son total, le nouveau jour ne le reprend pas).
+     */
+    fun dayWindow(dayStartMs: Long, nextDayMs: Long, now: Long, s: State): LongRange {
+        val end = minOf(now, firstInstant(nextDayMs, s))
+        return minOf(end, firstInstant(dayStartMs, s)) until end
     }
 
     /**

@@ -518,12 +518,12 @@ class ClockRebaseTest {
         assertEquals(listOf(coupure), VisibilityGaps.excluded(st, 5_000L))
     }
 
-    /** Jeu compté dans le jour [jour, t.wall), comme UsageStatsCollector : début borné, coupures exclues. */
+    /** Jeu compté dans le jour [jour, fin), comme UsageStatsCollector : fenêtre re-datée, coupures exclues. */
     private fun duJour(t: Telephone, jour: Long, fin: Long, pairing: Long, vis: VisibilityGaps.State, clock: ClockRebase.State): Long {
-        val end = minOf(fin, t.wall)
-        val start = ClockRebase.dayStartFloor(jour, end, clock)
+        val day = ClockRebase.dayWindow(jour, fin, t.wall, clock)
+        if (day.isEmpty()) return 0L
         val agg = HashMap<String, UsageAggregation.Agg>()
-        val windows = CollectionWindows.visibleWindows(start, end, ClockRebase.usageFloor(pairing, vis, clock), ClockRebase.usageGaps(vis, clock, t.wall))
+        val windows = CollectionWindows.visibleWindows(day.first, day.last + 1, ClockRebase.usageFloor(pairing, vis, clock), ClockRebase.usageGaps(vis, clock, t.wall))
         for ((a, b) in windows) {
             UsageAggregation.aggregate(t.events.filter { it.ts in a until b }.sortedBy { it.ts }, a, b, agg)
         }
@@ -551,6 +551,7 @@ class ClockRebaseTest {
         clock = constater(t, clock)
         t.passer(min)
         assertEquals("le jeu de la veille est recompté", 0L, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        assertEquals("la veille garde son total", 17_000L, duJour(t, minuit - 24 * 60 * min, minuit, pairing, VisibilityGaps.State(), clock))
         // Le jeu d'aujourd'hui, lui, compte aussitôt et en entier (aucun temps offert à l'enfant).
         t.jouer(jeu, 2 * min)
         assertEquals(2 * min, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
@@ -591,6 +592,32 @@ class ClockRebaseTest {
         t.changerHeure(30 * min)      // 00:05 → 00:35
         clock = constater(t, clock)
         assertEquals(4 * min, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        assertEquals(15 * min, duJour(t, minuit - 24 * 60 * min, minuit, pairing, VisibilityGaps.State(), clock))
+        // La fin de la veille ne glisse pas non plus dans le jour d'après.
+        t.passer(24 * 60 * min)
+        t.jouer(jeu, min)
+        assertEquals(min, duJour(t, lendemain, lendemain + 24 * 60 * min, pairing, VisibilityGaps.State(), clock))
+    }
+
+    @Test
+    fun `minuit - le jeu d'une coupure de la veille reste exclu apres l'avance et le recul`() {
+        val minuit = 1_767_052_800_000L
+        val jour = 24 * 60 * min
+        val t = Telephone(wall = minuit - 42 * min, elapsed = 3_600_000L)
+        val pairing = t.wall
+        var clock = ClockRebase.atEnrollment(t.wall, t.elapsed, t.boot, t.process)
+        t.passer(10 * min)
+        val debut = t.wall
+        t.jouer(jeu, 15_000L)
+        val coupure = VisibilityGaps.State(gaps = listOf(VisibilityGaps.Gap(debut, t.wall)))
+        t.passer(10 * min)
+        for (delta in listOf(31 * min, -3 * min)) {
+            t.changerHeure(delta)
+            clock = constater(t, clock)
+            t.passer(min)
+            assertEquals(0L, duJour(t, minuit, minuit + jour, pairing, coupure, clock))
+            assertEquals(0L, duJour(t, minuit - jour, minuit, pairing, coupure, clock))
+        }
     }
 
     @Test
