@@ -53,6 +53,7 @@ Sans micro :
 - 🔨 Tajwid en couleurs, la version la plus complète (tous les allongements, ghunna, idgham, ikhfa, iqlab, qalqala, lettres muettes), avec une légende ; source reconnue, texte jamais modifié ; l'enfant peut couper les couleurs
 - 🔨 Ayas à la suite, comme dans un mushaf, sans grands vides
 - 🔨 Compteur du temps de lecture, affiché seulement si l'enfant le veut
+- 🔨 Choisir plusieurs ayas en passant le doigt dessus
 - ⬜ n° 19 : garder une sourate pour l'écouter en voyage
 - ⬜ n° 20 : répéter quelques ayas en boucle
 - ⬜ n° 21 : marque-pages, et aller directement à une aya
@@ -74,6 +75,11 @@ Avec le micro, seulement dans cet onglet et après un appui :
 - ⬜ L'application écoute, dit « Stop, il y a une erreur », puis fait entendre l'aya juste par la voix d'Al-Husary
 - ⬜ L'enfant doit répéter le passage où il s'est trompé avant de continuer
 - ⬜ Parcours complet : écouter, répéter, puis réciter seul avec le texte caché
+- ⬜ « Réciter par cœur » : l'enfant choisit sa partie au doigt, elle se cache entièrement dès l'appui
+- ⬜ Par cœur : les mots récités s'affichent en continu, avec 3 ou 4 mots de retard, pour ne jamais pouvoir lire la suite
+- ⬜ Par cœur, à une faute : un bip et « توقّف », Al-Husary récite l'endroit de la faute, la suite reste cachée, puis « تابِع » et l'enfant reprend
+- ⬜ Tous les messages parlés de l'application pendant la récitation sont en arabe
+- ⬜ « Fautes permises par cœur », réglé par le parent pour chaque enfant (3 au départ) : au-delà, toute la partie est à refaire et le bonus n'est pas donné
 - ⬜ Bouton « Montrer l'aya » pendant le texte caché, sans punition
 - ⬜ Exigence choisie par le parent : douce, normale ou stricte
 - ⬜ Compteur des ayas justes et des ayas avec une erreur, affiché seulement si l'enfant le veut
