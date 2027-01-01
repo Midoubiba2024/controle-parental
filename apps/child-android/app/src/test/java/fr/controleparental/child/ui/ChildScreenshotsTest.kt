@@ -34,6 +34,7 @@ import fr.controleparental.child.ui.tabs.CoranActions
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
 import fr.controleparental.child.ui.theme.ChildTheme
+import fr.controleparental.child.ui.theme.Look
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,8 +81,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
 
     companion object {
 
-        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab): @Composable () -> Unit = {
-            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {})
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, look: Look = Look.PRINCESS): @Composable () -> Unit = {
+            ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {}, look = look)
         }
 
         /** Onglet « Coran » dans l'application entière ; [change] : ce que l'enfant a ouvert ou choisi. */
@@ -151,6 +152,15 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
                     val suffixe = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
                     out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
+                }
+            }
+            // Les deux accueils Princesse figurent déjà dans la série de référence.
+            for (look in Look.entries) for (profile in AgeProfile.entries) {
+                if (look == Look.PRINCESS && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue
+                val home = app(ScreenFixtures.state(profile = profile), ChildTab.HOME, look)
+                for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                    val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                    out += Scenario("accueil-${look.name.lowercase()}-${profile.name.lowercase()}-$suffix", dark, scale, home)
                 }
             }
             // États du SOS (clair, 100 %).

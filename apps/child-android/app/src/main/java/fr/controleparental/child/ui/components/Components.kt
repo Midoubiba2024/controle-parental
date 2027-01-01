@@ -58,20 +58,20 @@ val ContentMaxWidth = 640.dp
 fun Modifier.readableWidth(): Modifier =
     fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = ContentMaxWidth).fillMaxWidth()
 
-/** Carte de la charte : fond carte, bordure fine, coins arrondis (20 dp), léger relief. */
+/** Carte de la charte : fond carte, bordure fine, coins arrondis selon l’âge, léger relief. */
 @Composable
 fun ChildCard(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color? = ChildThemeColors.current.border,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    radius: Dp = 20.dp,
+    radius: Dp? = null,
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(radius),
+        shape = radius?.let { RoundedCornerShape(it) } ?: MaterialTheme.shapes.large,
         color = color,
         contentColor = contentColor,
         shadowElevation = if (borderColor != null) 1.dp else 0.dp,
@@ -91,7 +91,7 @@ fun IconBadge(
     iconSize: Dp = 20.dp,
 ) {
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(11.dp)).background(bg),
+        Modifier.size(size).clip(MaterialTheme.shapes.small).background(bg),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
@@ -221,13 +221,13 @@ fun PrimaryButton(
     container: Color = MaterialTheme.colorScheme.primary,
     content: Color = MaterialTheme.colorScheme.onPrimary,
     enabled: Boolean = true,
-    minHeight: Dp = 56.dp,
+    minHeight: Dp = if (ChildThemeColors.current.young) 64.dp else 56.dp,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = minHeight),
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
     ) {
         if (icon != null) {
@@ -244,8 +244,8 @@ fun CardButton(text: String, onClick: () -> Unit, enabled: Boolean = true, modif
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.heightIn(min = if (ChildThemeColors.current.young) 56.dp else 48.dp),
+        shape = MaterialTheme.shapes.medium,
     ) { Text(text, style = MaterialTheme.typography.labelMedium) }
 }
 

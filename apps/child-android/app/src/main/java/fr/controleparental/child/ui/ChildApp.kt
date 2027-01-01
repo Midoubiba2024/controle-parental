@@ -66,6 +66,8 @@ import fr.controleparental.child.ui.tabs.RulesTab
 import fr.controleparental.child.ui.tabs.SettingsTab
 import fr.controleparental.child.ui.tabs.SharedTab
 import fr.controleparental.child.ui.tabs.YoungHomeTab
+import fr.controleparental.child.ui.theme.ChildTheme
+import fr.controleparental.child.ui.theme.Look
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import kotlinx.coroutines.launch
@@ -93,7 +95,6 @@ private val TABS = listOf(
  * l'écran, présente sur toutes les pages (un sixième onglet ne laisserait plus lire les libellés).
  * [coran] : contenu de l'onglet « Coran ». [topBanner] : bandeau « notifications coupées » (MainActivity).
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ChildApp(
     state: ChildUiState,
@@ -103,7 +104,24 @@ fun ChildApp(
     /** Part du bloc SOS de l'accueil à l'écran (null = pas encore mesurée). */
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit = {},
+    look: Look = Look.PRINCESS,
     coran: @Composable () -> Unit = { CoranHost() },
+) {
+    ChildTheme(darkTheme = ChildThemeColors.current.dark, look = look, young = state.profile.simpleHome) {
+        ChildTabs(state, actions, tab, onTab, onSosCardVisible, topBanner, coran)
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ChildTabs(
+    state: ChildUiState,
+    actions: ChildActions,
+    tab: ChildTab,
+    onTab: (ChildTab) -> Unit,
+    onSosCardVisible: (Float?) -> Unit,
+    topBanner: @Composable () -> Unit,
+    coran: @Composable () -> Unit,
 ) {
     val c = ChildThemeColors.current
     // Libellés des onglets : 14 sp, agrandis au plus de 20 % avec la taille du texte du

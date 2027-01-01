@@ -1,6 +1,9 @@
 package fr.controleparental.child.ui
 
+import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.theme.Look
 import fr.controleparental.child.ui.theme.Palette
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -11,6 +14,18 @@ class PaletteContrastTest {
     @Test fun clairAA() = verifier("clair", Palette.Clair)
 
     @Test fun sombreAA() = verifier("sombre", Palette.Sombre)
+
+    @Test fun toutesLesAmbiancesEtTousLesProfils() {
+        for (look in Look.entries) for (dark in listOf(false, true)) for (profile in AgeProfile.entries) {
+            val p = look.palette(dark, profile.simpleHome)
+            verifier("$look sombre=$dark profil=$profile", p)
+            val reference = if (dark) Palette.Sombre else Palette.Clair
+            assertEquals(reference.sos, p.sos)
+            assertEquals(reference.surSos, p.surSos)
+            assertEquals(reference.sosTexte, p.sosTexte)
+            if (profile != AgeProfile.YOUNG_CHILD) assertEquals(look.palette(dark, false), p)
+        }
+    }
 
     private fun verifier(nom: String, p: Palette) {
         for ((texte, fond) in p.textPairs()) {

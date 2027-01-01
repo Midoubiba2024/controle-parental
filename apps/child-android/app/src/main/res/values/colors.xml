@@ -6,12 +6,12 @@
   vérifiés par PaletteContrastTest.
 -->
 <resources>
-    <color name="charte_fond">#FAF6EF</color>
+    <color name="charte_fond">#FBFAFF</color>
     <color name="charte_carte">#FFFFFF</color>
-    <color name="charte_bordure">#EADFD3</color>
-    <color name="charte_encre">#2A1E1A</color>
-    <color name="charte_secondaire">#6B5A52</color>
-    <color name="charte_marque">#B5472F</color>
+    <color name="charte_bordure">#DAD7EB</color>
+    <color name="charte_encre">#211D3C</color>
+    <color name="charte_secondaire">#57516F</color>
+    <color name="charte_marque">#574499</color>
     <color name="charte_sur_marque">#FFFFFF</color>
     <color name="charte_sarcelle">#1F6F6B</color>
     <color name="charte_sur_sarcelle">#FFFFFF</color>

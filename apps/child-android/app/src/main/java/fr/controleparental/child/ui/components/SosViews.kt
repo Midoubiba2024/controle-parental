@@ -60,7 +60,7 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
             shape = RoundedCornerShape(if (young) 28.dp else 18.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = c.sos, contentColor = c.onSos,
-                disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
+                disabledContainerColor = c.sos, disabledContentColor = c.onSos,
             ),
         ) {
             // Texte du téléphone très agrandi : le mot « SOS » garde toute la largeur (jamais coupé).
