@@ -575,7 +575,7 @@
     <string name="home_today_title">Aujourd\'hui</string>
     <!-- %1$s = durée (ex. « 2 h »). -->
     <string name="home_limit">Limite : %1$s</string>
-    <string name="home_remaining">restantes</string>
+    <string name="home_remaining">Encore %1$s</string>
     <string name="home_other_devices">Tu as déjà utilisé %1$s sur ton autre appareil : ce temps compte aussi.</string>
     <!-- Lecteur d'écran : %1$s = temps restant, %2$s = limite du jour. -->
     <string name="home_remaining_a11y">%1$s restantes sur %2$s aujourd\'hui</string>
@@ -588,7 +588,8 @@
     <string name="home_request_more_time">Demander du temps en plus</string>
     <string name="home_young_greeting">Coucou !</string>
     <string name="home_young_status">Supervision active, visible par toi</string>
-    <string name="home_young_still">Encore</string>
+    <string name="home_young_still">Il te reste %1$s</string>
+    <string name="home_total">sur %1$s aujourd\'hui</string>
     <!-- %1$s = heure de la pause du soir. -->
     <string name="home_young_bedtime">Dodo à %1$s</string>
     <string name="home_young_shared_link">Ce que voient mes parents</string>

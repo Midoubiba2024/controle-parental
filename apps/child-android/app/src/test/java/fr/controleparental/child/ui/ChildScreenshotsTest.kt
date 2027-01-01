@@ -209,6 +209,14 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     }
                 }
             }
+            for ((age, state) in listOf("petite" to petite, "preado" to preado)) {
+                for ((nom, restant) in listOf("pleine" to state.today.limitMinutes, "fermee" to 0, "inconnu" to null)) {
+                    val today = state.today.copy(remainingMinutes = restant)
+                    out += Scenario("fleur-$age-$nom", false, 1f, app(state.copy(today = today), ChildTab.HOME))
+                }
+                val unlimited = state.today.copy(limitMinutes = null, remainingMinutes = null)
+                out += Scenario("fleur-$age-sans-limite", false, 1f, app(state.copy(today = unlimited), ChildTab.HOME))
+            }
             // Les deux accueils Amana figurent déjà dans la série de référence.
             for (look in Look.entries) for (profile in AgeProfile.entries) {
                 if (look == Look.AMANA && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue

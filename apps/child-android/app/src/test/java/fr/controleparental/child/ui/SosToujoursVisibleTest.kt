@@ -120,6 +120,29 @@ class SosToujoursVisibleTest {
         entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112", uneSeuleLigne = false)
     }
 
+    @Test @Config(qualifiers = "fr-rFR-w360dp-h800dp-xhdpi")
+    fun fleurEtTempsEntiersSansDefiler() {
+        var etat by mutableStateOf(ScreenFixtures.state())
+        compose.setContent { ChildTheme { ChildApp(etat, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) } }
+        for (profil in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) {
+            etat = ScreenFixtures.state(profile = profil)
+            compose.waitForIdle()
+            verifierSosEt112()
+            val numero = texteLayout(compose.onNodeWithTag(TAG_EMERGENCY_TEXT, useUnmergedTree = true).fetchSemanticsNode())!!.layoutInput.text
+            val sos = texteLayout(compose.onNodeWithTag(TAG_SOS_TEXT, useUnmergedTree = true).fetchSemanticsNode())!!
+            val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val appel = fr.controleparental.child.Config.EMERGENCY_NUMBER
+            assertEquals(ctx.getString(R.string.sos_call_emergency, appel), numero.text)
+            val gros = numero.spanStyles.single { numero.text.substring(it.start, it.end) == appel }
+            assertEquals(sos.layoutInput.style.fontSize, gros.item.fontSize)
+            for (tag in listOf("horizon", "temps-restant")) {
+                val n = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+                assertTrue("$profil $tag : ${n.boundsInRoot}", n.size.height > 0 && n.boundsInRoot.height >= n.size.height - 1f)
+            }
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/accueil-amana-360x800-${profil.name.lowercase()}.png")
+        }
+    }
+
     @Test @Config(qualifiers = "fr-rFR-w320dp-h640dp-xhdpi")
     fun amanaEtroitDeuxTailles() {
         var scale by mutableStateOf(1f)

@@ -1,6 +1,6 @@
 package fr.controleparental.child.ui.tabs
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.CircleShape
 import fr.controleparental.child.ui.components.AppLogo
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -62,7 +57,6 @@ import fr.controleparental.child.R
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.BlockGap
-import fr.controleparental.child.ui.components.CardTitle
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.PrimaryButton
@@ -136,11 +130,11 @@ fun HomeTab(
             Box(Modifier.fillMaxWidth().background(Color(sky.top(ChildThemeColors.current.dark)))) {
                 Column { topBanner() }
             }
-            SkyHorizon(sky)
+            SkyHorizon(sky, TodaySummary.ringFraction(state.today))
             Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = ScreenPadding),
                 verticalArrangement = Arrangement.spacedBy(BlockGap),
             ) {
-                if (young) YoungToday(state.today) else TodayCard(state.today, state.rules.known)
+                TodayDetails(state.today, state.rules.known)
                 state.extraTime?.let { ExtraTimeBlock(it, actions) }
                 // Seul le message récent de cet appairage peut être mis en avant.
                 state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
@@ -210,105 +204,55 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, deviceButton: @Composabl
 }
 
 @Composable
-private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
+private fun TodayDetails(today: TodayUi, rulesKnown: Boolean) {
     val c = ChildThemeColors.current
     val limit = today.limitMinutes
+    val left = today.remainingMinutes
     val pause = today.nextPauseMinuteOfDay
-    if (limit == null && pause == null && !rulesKnown) return
-    ChildCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val fraction = TodaySummary.ringFraction(today)
-            if (fraction != null && limit != null && today.remainingMinutes != null) {
-                TimeRing(fraction, today.remainingMinutes, limit)
-                Spacer(Modifier.width(16.dp))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CardTitle(
-                    stringResource(R.string.home_today_title),
-                    icon = if (fraction == null) ChildIcons.Clock else null,
-                    iconBg = c.tealSoft,
-                    iconTint = c.tealInk,
-                )
-                if (limit != null) {
-                    Text(stringResource(R.string.home_limit, durationText(limit).text()), style = MaterialTheme.typography.bodyMedium)
-                    if (today.remainingMinutes == null) {
-                        Text(
-                            stringResource(R.string.home_usage_unknown),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary,
-                        )
-                    }
-                    if (today.otherDevicesMinutes != null) {
-                        Text(
-                            stringResource(R.string.home_other_devices, durationText(today.otherDevicesMinutes).text()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary,
-                        )
-                    }
-                } else if (rulesKnown) {
-                    Text(stringResource(R.string.home_no_limit), style = MaterialTheme.typography.bodyMedium)
-                }
-                if (pause != null) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(c.brandSoft)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(ChildIcons.Moon, contentDescription = null, tint = c.brandDark, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.home_next_pause, UiText.TimeOfDay(pause).text()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.brandDark,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Anneau du temps restant (sarcelle sur fond doux), d'après le moteur de règles. */
-@Composable
-fun TimeRing(
-    fraction: Float,
-    remainingMinutes: Int,
-    limitMinutes: Int,
-    sizeDp: Int = 116,
-    labelRes: Int = R.string.home_remaining,
-    showText: Boolean = true,
-) {
-    val c = ChildThemeColors.current
-    val remaining = durationText(remainingMinutes).text()
-    val description = stringResource(R.string.home_remaining_a11y, remaining, durationText(limitMinutes).text())
-    Box(
-        Modifier.size(sizeDp.dp).clearAndSetSemantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
+    if (limit == null && pause == null && (!rulesKnown || c.young)) return
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 12.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(c.tealSoft, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            if (fraction > 0f) {
-                drawArc(c.teal, -90f, 360f * fraction, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        if (limit != null && left != null) {
+            val remaining = durationText(left).text()
+            val total = durationText(limit).text()
+            val spoken = stringResource(R.string.home_remaining_a11y, remaining, total)
+            Column(
+                Modifier.testTag("temps-restant").clearAndSetSemantics { contentDescription = spoken },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    stringResource(if (c.young) R.string.home_young_still else R.string.home_remaining, remaining),
+                    style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center,
+                )
+                Text(stringResource(R.string.home_total, total), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            }
+        } else if (limit != null || (rulesKnown && !c.young)) {
+            Text(stringResource(R.string.home_today_title), style = MaterialTheme.typography.titleMedium)
+            if (limit != null) {
+                Text(stringResource(R.string.home_limit, durationText(limit).text()), style = MaterialTheme.typography.titleSmall)
+                if (!c.young) Text(stringResource(R.string.home_usage_unknown), color = c.inkSecondary, textAlign = TextAlign.Center)
+            } else {
+                Text(stringResource(R.string.home_no_limit), textAlign = TextAlign.Center)
             }
         }
-        if (showText) {
-            // Texte DANS le dessin : taille fixe (il ne déborde pas de l'anneau quand le texte
-            // du téléphone est agrandi) ; le lecteur d'écran lit la description complète.
-            val density = LocalDensity.current
-            val big = with(density) { 24.dp.toSp() }
-            val small = with(density) { 14.dp.toSp() }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(remaining, style = MaterialTheme.typography.headlineSmall.copy(fontSize = big, lineHeight = big * 1.15f), maxLines = 1)
+        today.otherDevicesMinutes?.let {
+            Text(stringResource(R.string.home_other_devices, durationText(it).text()), style = MaterialTheme.typography.bodyMedium,
+                color = c.inkSecondary, textAlign = TextAlign.Center)
+        }
+        if (pause != null) {
+            Row(
+                Modifier.clip(MaterialTheme.shapes.medium).background(c.brandSoft).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ChildIcons.Moon, contentDescription = null, tint = c.brandDark, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    stringResource(labelRes),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = small, lineHeight = small * 1.2f),
-                    color = c.inkSecondary,
-                    maxLines = 1,
+                    stringResource(if (c.young) R.string.home_young_bedtime else R.string.home_next_pause, UiText.TimeOfDay(pause).text()),
+                    style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
+                    color = c.brandDark,
                 )
             }
         }

@@ -1,6 +1,8 @@
 package fr.controleparental.child.ui.components
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -113,13 +115,15 @@ private fun rememberTilt(visible: Boolean): State<Offset> {
 
 /** Le décor est borné à cette zone sans texte. Les secours restent hors de ce dessin. */
 @Composable
-internal fun SkyHorizon(sky: HomeSky) {
+internal fun SkyHorizon(sky: HomeSky, fraction: Float?) {
     val c = ChildThemeColors.current
     val paper = androidx.compose.material3.MaterialTheme.colorScheme.background
     val top = Color(sky.top(c.dark))
     var visible by remember { mutableStateOf(false) }
     val tilt = rememberTilt(visible)
-    Canvas(Modifier.fillMaxWidth().height(108.dp).testTag("horizon").clipToBounds().onGloballyPositioned { visible = it.boundsInWindow().height > 0f }) {
+    // Transition finie seulement lors d'un changement du temps fourni par le moteur.
+    val progress = fraction?.let { animateFloatAsState(it, tween(550), label = "temps-restant") }
+    Canvas(Modifier.fillMaxWidth().height(if (fraction != null) 210.dp else 92.dp).testTag("horizon").clipToBounds().onGloballyPositioned { visible = it.boundsInWindow().height > 0f }) {
         val sunset = sky == HomeSky.SUNSET
         val stops = when {
             sunset && c.dark -> listOf(top, Color(0xFF653D42), Color(0xFF925B41), paper)
@@ -133,7 +137,7 @@ internal fun SkyHorizon(sky: HomeSky) {
         translate(shift.x, shift.y) {
             val w = size.width
             val h = size.height
-            val sun = Offset(w * 0.84f, h * if (sunset) 0.55f else 0.32f)
+            val sun = Offset(w * 0.87f, h * if (sunset) 0.55f else 0.32f)
             if (sky.evening) {
                 repeat(if (c.young) 32 else 19) { i ->
                     val x = (i * 73 + 11) % 101 / 101f
@@ -160,10 +164,11 @@ internal fun SkyHorizon(sky: HomeSky) {
             if (c.young) cloud(Offset(0f, h * 0.84f), 12.dp.toPx(), mist)
             if (!sky.evening) {
                 val ink = Color(sky.ink(c.dark)).copy(alpha = 0.48f)
-                bird(Offset(w * 0.25f, h * 0.18f), ink)
-                bird(Offset(w * 0.69f, h * 0.34f), ink)
+                bird(Offset(w * 0.20f, h * 0.12f), ink)
+                bird(Offset(w * 0.78f, h * 0.60f), ink)
             }
         }
+        progress?.let { timeFlower(it.value, c.young, c.dark || sky.evening) }
     }
 }
 

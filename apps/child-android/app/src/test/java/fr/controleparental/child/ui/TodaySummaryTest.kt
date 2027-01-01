@@ -8,6 +8,7 @@ import fr.controleparental.child.enforce.TimeGrantData
 import fr.controleparental.child.enforce.TodayStatus
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.theme.HomeSky
+import fr.controleparental.child.ui.components.litPetals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -53,6 +54,12 @@ class TodaySummaryTest {
         assertEquals(HomeSky.NIGHT, sky(20, 1))
         assertEquals(HomeSky.SUNSET, sky(19, 15, null))
         assertEquals(HomeSky.NIGHT, sky(20, 15, null))
+    }
+
+    @Test fun douziemesDeLaRosace() {
+        for (i in 0..12) assertEquals(i, litPetals(i / 12f))
+        assertEquals(1, litPetals(1f / 120f))
+        assertEquals(8, litPetals(75f / 120f))
     }
 
     @Test fun sansLimitePasDAnneau() {

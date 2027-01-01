@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,6 +61,9 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
     val c = ChildThemeColors.current
     val sosTitle = stringResource(R.string.sos_title)
     val minimum = if (young) 88.dp else 76.dp
+    val titleStyle = MaterialTheme.typography.displaySmall.copy(
+        fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
+    )
     val sosButton: @Composable (Modifier) -> Unit = { place ->
         Button(
             onClick = { actions.sos() },
@@ -79,9 +85,7 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
                 Text(
                     stringResource(R.string.sos_button_big),
                     modifier = Modifier.testTag(TAG_SOS_TEXT),
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
-                    ),
+                    style = titleStyle,
                 )
                 val style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 17.sp else 16.sp)
                 SteadyContent(
@@ -99,7 +103,7 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
             if (lowScreen() || (maxWidth in 300.dp..540.dp && LocalDensity.current.fontScale <= 1f)) {
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     sosButton(Modifier.weight(0.56f).fillMaxHeight())
-                    EmergencyButton(actions, Modifier.weight(0.44f).fillMaxHeight().heightIn(min = minimum))
+                    EmergencyButton(actions, Modifier.weight(0.44f).fillMaxHeight().heightIn(min = minimum), titleStyle)
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -117,7 +121,11 @@ fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modi
 
 /** Bouton d'appel d'urgence (112) : bordure rouge, texte rouge foncé (contraste AA). */
 @Composable
-fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier) {
+private fun EmergencyButton(
+    actions: ChildActions,
+    modifier: Modifier,
+    numberStyle: androidx.compose.ui.text.TextStyle? = null,
+) {
     val c = ChildThemeColors.current
     OutlinedButton(
         onClick = { actions.dial(Config.EMERGENCY_NUMBER) },
@@ -128,12 +136,22 @@ fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier) {
         colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = c.sosText),
     ) {
         Icon(ChildIcons.Phone, contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(if (numberStyle == null) 8.dp else 4.dp))
+        val label = stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER)
         Text(
-            stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER),
+            buildAnnotatedString {
+                append(label)
+                // Un seul libellé, sans retour à la ligne dans le texte lu par TalkBack.
+                val start = label.indexOf(Config.EMERGENCY_NUMBER)
+                if (numberStyle != null && start >= 0) {
+                    val end = start + Config.EMERGENCY_NUMBER.length
+                    addStyle(ParagraphStyle(lineHeight = numberStyle.lineHeight), start, end)
+                    addStyle(SpanStyle(fontSize = numberStyle.fontSize, fontWeight = numberStyle.fontWeight), start, end)
+                }
+            },
             modifier = Modifier.testTag(TAG_EMERGENCY_TEXT),
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 17.sp),
-            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = if (numberStyle == null) 17.sp else 16.sp),
+            textAlign = if (numberStyle == null) TextAlign.Center else TextAlign.Start,
         )
     }
 }
