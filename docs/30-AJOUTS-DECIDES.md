@@ -79,6 +79,7 @@ Avec le micro, seulement dans cet onglet et après un appui :
 - ⬜ Par cœur : les mots récités s'affichent en continu, avec 3 ou 4 mots de retard, pour ne jamais pouvoir lire la suite
 - ⬜ Par cœur, à une faute : un bip et « توقّف », Al-Husary récite l'endroit de la faute, la suite reste cachée, puis « تابِع » et l'enfant reprend
 - ⬜ Tous les messages parlés de l'application pendant la récitation sont en arabe
+- ⬜ « Ma voix » : le parent enregistre lui-même ces petites phrases dans son application (commence, stop, continue, essaie encore, recommence, bravo), au masculin ou au féminin selon l'enfant ; sinon la voix arabe du téléphone. Enregistrements privés, réservés à la famille. Jamais pour le Coran
 - ⬜ « Fautes permises par cœur », réglé par le parent pour chaque enfant (3 au départ) : au-delà, toute la partie est à refaire et le bonus n'est pas donné
 - ⬜ Bouton « Montrer l'aya » pendant le texte caché, sans punition
 - ⬜ Exigence choisie par le parent : douce, normale ou stricte
