@@ -41,9 +41,16 @@ internal class WakeRegistration(
     @Synchronized
     fun begin(): Boolean {
         expire()
-        if (remaining() > 0) return false
+        if (remaining() in 1..BACKOFF.last()) return false
         waitFor(UnavailableReason.NETWORK)
         return true
+    }
+
+    /** Une panne pendant la relecture de la clé ne révoque pas l'adresse déjà acceptée. */
+    @Synchronized
+    fun keyRequestFailed() {
+        val previous = prefs.getString(ENDPOINT, null)
+        if (previous.isNullOrBlank()) fail(UnavailableReason.NETWORK) else active(previous)
     }
 
     /** Distinguer le distributeur muet d'un appel au serveur qui n'aboutit pas. */
@@ -111,9 +118,15 @@ internal class WakeRegistration(
 
     @Synchronized
     private fun onTimer() {
-        expire()
-        if (state.value !is WakeStatus.Unavailable) return
-        if (remaining() > 0) schedule() else retry()
+        if (remaining() in 1..BACKOFF.last()) {
+            schedule()
+            return
+        }
+        when (state.value) {
+            WakeStatus.Pending -> expire()
+            is WakeStatus.Unavailable -> retry()
+            WakeStatus.Active -> Unit
+        }
     }
 
     private companion object {

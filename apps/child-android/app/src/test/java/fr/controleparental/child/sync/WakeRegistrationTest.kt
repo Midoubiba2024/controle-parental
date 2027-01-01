@@ -76,6 +76,16 @@ class WakeRegistrationTest {
     }
 
     @Test
+    fun pannePendantLaRelectureDeLaCleConserveUneInscriptionActive() {
+        wake.active("https://exemple.invalid/reveil")
+        advance(900_000)
+        assertTrue(wake.begin())
+        wake.keyRequestFailed()
+        assertEquals(WakeStatus.Active, wake.status())
+        assertFalse(wake.begin())
+    }
+
+    @Test
     fun succesTardifAccepteEtCompteurReinitialise() {
         request()
         advance(60_000)

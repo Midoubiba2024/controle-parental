@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -120,17 +121,18 @@ object DeviceWakeClient {
      * distributeur FCM embarqué (ou du distributeur déjà reconnu). Fonctionne depuis
      * l'application, après appairage, au démarrage du service et après une mise à jour.
      */
-    suspend fun register(context: Context): Boolean {
+    suspend fun register(context: Context, http: OkHttpClient = Http.syncClient): Boolean {
         val app = context.applicationContext ?: context
         val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return false
         val e = store.load() ?: return false
         val attempt = registration(app)
         if (!attempt.begin()) return false
-        val client = SupabaseClient(store, Http.syncClient)
+        val client = SupabaseClient(store, http)
         val result = client.rpc("device_push_vapid_key", JSONObject().put("p_device_id", e.deviceId))
+        if (store.load()?.deviceId != e.deviceId) return false
         val body = (result as? SupabaseClient.GetResult.Ok)?.body
         if (body == null) {
-            attempt.fail(UnavailableReason.NETWORK)
+            attempt.keyRequestFailed()
             return false
         }
         val json = runCatching { JSONObject(body) }.getOrNull()
@@ -203,11 +205,17 @@ object DeviceWakeClient {
         }
     }
 
-    suspend fun registerEndpoint(context: Context, endpoint: String, p256dh: String, auth: String): Boolean {
+    suspend fun registerEndpoint(
+        context: Context,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+        http: OkHttpClient = Http.syncClient,
+    ): Boolean {
         val app = context.applicationContext ?: context
         val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return false
         val e = store.load() ?: return false
-        val client = SupabaseClient(store, Http.syncClient)
+        val client = SupabaseClient(store, http)
         // Google a répondu. Un échec du dépôt de l'adresse relève désormais du serveur.
         registration(app).waitFor(UnavailableReason.NETWORK)
         val args = JSONObject()
@@ -215,7 +223,9 @@ object DeviceWakeClient {
             .put("p_endpoint", endpoint)
             .put("p_p256dh", p256dh)
             .put("p_auth", auth)
-        return when (val res = client.rpc("device_push_register", args)) {
+        val res = client.rpc("device_push_register", args)
+        if (store.load()?.deviceId != e.deviceId) return false
+        return when (res) {
             is SupabaseClient.GetResult.Ok -> {
                 recordActive(app, endpoint)
                 true

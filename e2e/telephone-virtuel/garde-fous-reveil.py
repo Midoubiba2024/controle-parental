@@ -47,6 +47,9 @@ composant("receiver", distributeur + "impl.FirebaseReceiver", "true",
 composant("receiver", connecteur + "internal.MessagingReceiverImpl", "true",
           [connecteur + action for action in ("NEW_ENDPOINT", "REGISTRATION_FAILED", "MESSAGE", "UNREGISTERED")])
 composant("service", "fr.controleparental.child.sync.DeviceWakeService", "false", [connecteur + "PUSH_EVENT"])
+verifier(any(a.get(nom) == "android.intent.action.MY_PACKAGE_REPLACED" for a in manifest.findall(
+    f"./application/receiver[@{nom}='fr.controleparental.child.service.BootReceiver']/intent-filter/action")),
+    "reprise après mise à jour absente")
 verifier(any(p.get(nom) == "com.google.android.gms" for p in manifest.findall("./queries/package")),
          "services Google Play invisibles")
 for classe in (distributeur + "c2m.MessengerIpcClient", distributeur + "c2m.C2mRequests",
