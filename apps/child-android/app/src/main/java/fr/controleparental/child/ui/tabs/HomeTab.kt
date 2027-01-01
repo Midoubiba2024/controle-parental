@@ -1,5 +1,9 @@
 package fr.controleparental.child.ui.tabs
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import java.time.LocalDateTime
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -144,10 +148,6 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle:
         else -> name?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting)
     }
     val now = state.today.localTime
-    val locale = LocalConfiguration.current.locales[0]
-    val date = now.format(DateTimeFormatter.ofPattern(stringResource(R.string.home_date_format), locale))
-        .replaceFirstChar { it.titlecase(locale) }
-    val time = UiText.TimeOfDay(now.hour * 60 + now.minute).text()
     val large = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,7 +157,7 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle:
             Column(Modifier.weight(1f)) {
                 if (!large) {
                     Text(greeting, color = ink, style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(R.string.home_date_time, date, time), color = ink, style = MaterialTheme.typography.bodySmall)
+                    HomeDateTime(now, ink)
                 }
             }
             AppLogo(36.dp, lightLetters = c.dark || sky.evening)
@@ -165,7 +165,7 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle:
         }
         if (large) {
             Text(greeting, color = ink, style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.home_date_time, date, time), color = ink, style = MaterialTheme.typography.bodySmall)
+            HomeDateTime(now, ink)
         }
         val visible = state.supervisionVisible
         val statusInk = if (visible) MaterialTheme.colorScheme.onSurface else c.warningInk
@@ -183,6 +183,27 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle:
             }
             Zellige(Color(0xFFCF9C66))
         }
+    }
+}
+
+/** Le choix dépend de la place laissée par l'image et le logo, et du zoom du téléphone. */
+@Composable
+private fun HomeDateTime(now: LocalDateTime, ink: Color) {
+    val locale = LocalConfiguration.current.locales[0]
+    fun date(pattern: String) = now.format(DateTimeFormatter.ofPattern(pattern, locale))
+        .replaceFirstChar { it.titlecase(locale) }
+    val time = UiText.TimeOfDay(now.hour * 60 + now.minute).text()
+    val full = stringResource(R.string.home_date_time, date(stringResource(R.string.home_date_format)), time)
+    val style = MaterialTheme.typography.bodySmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.testTag("date-accueil").clearAndSetSemantics { contentDescription = full }) {
+        fun fits(text: String) = measurer.measure(text, style, softWrap = false).size.width <= constraints.maxWidth
+        val label = if (fits(full)) full else {
+            val shortDate = date(DateFormat.getBestDateTimePattern(locale, "EMMMd"))
+            val compact = stringResource(R.string.home_date_time, shortDate, time)
+            if (fits(compact)) compact else stringResource(R.string.home_date_time_stacked, shortDate, time)
+        }
+        Text(label, Modifier.testTag("date-affichee"), color = ink, style = style)
     }
 }
 
@@ -246,12 +267,7 @@ private fun TodayDetails(today: TodayUi, rulesKnown: Boolean) {
 internal fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     ChildCard(color = c.homeMessage, contentColor = c.onHomeCard, borderColor = null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(ChildIcons.Message, bg = c.gold, tint = c.onGold, size = 34.dp, iconSize = 18.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(messageHeader(message), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            if (LocalDensity.current.fontScale <= 1f) Zellige(c.gold)
-        }
+        MessageHeading(message)
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
         ListenButton(message.id, message.body)
         PrimaryButton(
@@ -265,10 +281,29 @@ internal fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
 
 /** Si l'ancien message ne porte qu'une heure, ne pas inventer son jour. */
 @Composable
-private fun messageHeader(message: ParentMessageUi): String {
+private fun MessageHeading(message: ParentMessageUi) {
+    val title = stringResource(R.string.parent_message_title)
     val stamp = message.sentWhen?.label() ?: message.minuteOfDay?.let { UiText.TimeOfDay(it).text() }
-    return if (stamp == null) stringResource(R.string.parent_message_title)
-    else stringResource(R.string.home_message_header_time, stamp)
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val gold = ChildThemeColors.current.gold
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Les ornements laissent la priorité aux deux lignes, même sur un petit téléphone.
+        fun width(text: String) = measurer.measure(text, style, softWrap = false).size.width
+        val spare = constraints.maxWidth - maxOf(width(title), stamp?.let { width(it) } ?: 0)
+        val room = with(LocalDensity.current) { spare.toDp() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (room >= 44.dp) {
+                IconBadge(ChildIcons.Message, bg = gold, tint = ChildThemeColors.current.onGold, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, Modifier.testTag("titre-message-accueil"), style = style)
+                if (stamp != null) Text(stamp, Modifier.testTag("date-message-accueil"), style = style)
+            }
+            if (room >= 86.dp && LocalDensity.current.fontScale <= 1f) Zellige(gold)
+        }
+    }
 }
 
 /** Messages de cet appairage qui ne sont plus mis en avant : un appui ouvre l'onglet « Messages ». */

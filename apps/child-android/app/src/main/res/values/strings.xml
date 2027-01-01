@@ -573,6 +573,7 @@
     <string name="home_status_unavailable">Notification de supervision absente</string>
     <string name="home_date_format">EEEE d MMMM</string>
     <string name="home_date_time">%1$s · %2$s</string>
+    <string name="home_date_time_stacked">%1$s\n%2$s</string>
     <string name="home_evening_name">Bonsoir %1$s</string>
     <string name="home_evening">Bonsoir !</string>
     <string name="home_young_greeting_name">Coucou %1$s !</string>
@@ -587,8 +588,6 @@
     <string name="home_no_limit">Pas de limite de temps aujourd\'hui.</string>
     <!-- %1$s = heure de début de la pause du soir. -->
     <string name="home_next_pause">Pause dès %1$s</string>
-    <!-- %1$s = heure du message. -->
-    <string name="home_message_header_time">Message de tes parents · %1$s</string>
     <string name="home_request_more_time">Demander du temps en plus</string>
     <string name="home_young_greeting">Coucou !</string>
     <string name="home_young_status">Supervision active, visible par toi</string>
