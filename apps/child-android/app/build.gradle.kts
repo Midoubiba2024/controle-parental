@@ -61,8 +61,6 @@ val appBuildTime: String = run {
     (explicit ?: fromCommit)?.let { runCatching { OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() } ?: ""
 }
 
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-
 android {
     namespace = "fr.controleparental.child"
     compileSdk = 35
@@ -211,6 +209,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    kotlinOptions { jvmTarget = "17" }
 
     buildFeatures {
         compose = true
@@ -247,7 +246,9 @@ tasks.register("verifierDependancesReveil") {
         val tink = modules.filter { it.group == "com.google.crypto.tink" }
         check(distributeur.version == "3.1.0") { "Version inattendue du distributeur : $distributeur" }
         check(tink.singleOrNull()?.name == "tink-android") { "Tink Android seul attendu : $tink" }
-        println("Réveil release : $distributeur, $tink")
+        val stdlib = modules.single { it.group == "org.jetbrains.kotlin" && it.name == "kotlin-stdlib" }
+        check(stdlib.version == "2.1.21") { "Version inattendue de la bibliothèque Kotlin : $stdlib" }
+        println("Réveil release : $distributeur, $tink, $stdlib")
     }
 }
 
@@ -280,7 +281,11 @@ dependencies {
         // Une seule variante de Tink dans l'APK, partagée avec security-crypto.
         exclude(group = "com.google.crypto.tink", module = "tink")
     }
-    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0") {
+        // Métadonnées de l'AAR en 2.1.0. Ses 28 références à la stdlib existent en
+        // 2.1.21. Garder celle du plugin Kotlin pour rester sur AGP 8.7.3 / Gradle 8.9.
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
     implementation("com.google.crypto.tink:tink-android:1.17.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
