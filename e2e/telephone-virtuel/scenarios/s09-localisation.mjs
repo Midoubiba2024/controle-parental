@@ -214,7 +214,18 @@ export default {
         await tel.relancerAppli();
         await attendreEcranPrincipal(tel);
         await tel.defilerJusqua(T("arrival_when", T("arrival_time", 23, 59)), { paquet: APPLI });
-        await tel.defilerJusqua(T("arrival_zone", "Maison (essai)"), { paquet: APPLI });
+        // Même jour et même instant que le rendez-vous, y compris au changement d’heure.
+        const fuseau = (await tel.shell("getprop persist.sys.timezone")).trim();
+        const jour = (await tel.shell("TZ=Europe/Paris date +%F")).trim();
+        const heure = (timeZone, instant) => new Intl.DateTimeFormat("fr-FR", {
+          timeZone, hour: "2-digit", minute: "2-digit",
+        }).format(instant);
+        const soir = [21, 22].map(h => new Date(jour + "T" + h + ":59:00Z"))
+          .find(d => heure("Europe/Paris", d) === "23:59");
+        exiger(soir && fuseau, "Le jour et le fuseau du téléphone doivent être connus.");
+        const lieu = heure(fuseau, soir) === "23:59" ? "Maison (essai)" : T("arrival_zone", "Maison (essai)");
+        const zone = await tel.defilerJusqua(lieu, { paquet: APPLI });
+        exiger(zone.texte === lieu || zone.description === lieu, "La précision du fuseau doit correspondre à l’heure du téléphone.");
         await tel.capture("heure-accueil", "L’heure du jour sur l’accueil de Léa");
         return "Heure et zone affichées, même quand le partage régulier est désactivé.";
       });

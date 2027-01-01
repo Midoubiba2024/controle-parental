@@ -99,10 +99,11 @@ class ReglesClairesTest {
     }
 
     @Test fun heureEtLieuNeutresAuxDeuxAges() {
+        var elsewhere by mutableStateOf(false)
         var age by mutableStateOf(ages.first())
         compose.setContent {
             val base = ScreenFixtures.state(profile = age)
-            val arrival = fr.controleparental.child.ui.model.ExpectedArrival("Maison", 1020, 127)
+            val arrival = fr.controleparental.child.ui.model.ExpectedArrival("Maison", 1020, 127, showParisTime = elsewhere)
             val state = base.copy(today = base.today.copy(arrivals = listOf(arrival)))
             ChildTheme { ChildApp(state, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) }
         }
@@ -110,7 +111,13 @@ class ReglesClairesTest {
             age = profile
             compose.onNodeWithTag("arrivee").performScrollTo()
             compose.onNodeWithText("On t’attend à 17 h", useUnmergedTree = true).assertExists()
+            val paris = context.getString(R.string.arrival_zone, "Maison")
+            compose.onNodeWithText("Maison", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText(paris, useUnmergedTree = true).assertDoesNotExist()
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/arrivee-$profile.png")
+            elsewhere = true
+            compose.onNodeWithText(paris, useUnmergedTree = true).assertExists()
+            elsewhere = false
         }
     }
 

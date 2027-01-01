@@ -134,12 +134,24 @@ class TodaySummaryTest {
         val school = ExpectedArrival("École", 8 * 60, 62)
         val home = ExpectedArrival("Maison", 17 * 60, 4)
         val items = listOf(home, school, home.copy(days = null), home.copy(days = 1))
-        assertEquals(listOf(school, home), ExpectedArrival.upcoming(items, dayStart, true, null))
-        assertEquals(listOf(home), ExpectedArrival.upcoming(items, now - 3_600_000L, true, null))
+        assertEquals(listOf(school, home), ExpectedArrival.upcoming(items, dayStart, true, null, zone))
+        assertEquals(listOf(home), ExpectedArrival.upcoming(items, now - 3_600_000L, true, null, zone))
         assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, now, true, null))
         assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, dayStart, false, null))
         val vacation = policy(null).copy(vacationFrom = "2026-12-01", vacationUntil = "2026-12-08")
         assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, dayStart, true, vacation))
+    }
+
+    @Test fun precisionDeParisSeulementSiLHeureDiffereAuRendezVous() {
+        val home = ExpectedArrival("Maison", 17 * 60, 127)
+        fun affiche(zoneId: String, debut: Long = dayStart) =
+            ExpectedArrival.upcoming(listOf(home), debut, true, null, ZoneId.of(zoneId)).single().showParisTime
+        assertEquals(false, affiche("Europe/Paris"))
+        assertEquals(false, affiche("Europe/Brussels"))
+        assertEquals(true, affiche("Europe/London"))
+        // À minuit le décalage est encore +01, mais à 17 h Paris est passé à +02.
+        val printemps = java.time.LocalDate.of(2026, 3, 29).atStartOfDay(zone).toInstant().toEpochMilli()
+        assertEquals(true, affiche("+01:00", printemps))
     }
 
     @Test fun quatreCielsEtCoucherDuParent() {

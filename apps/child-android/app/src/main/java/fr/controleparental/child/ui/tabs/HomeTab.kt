@@ -131,7 +131,8 @@ fun HomeTab(
                         val time = if (min == 0) stringResource(R.string.arrival_hour, h)
                             else stringResource(R.string.arrival_time, h, min)
                         Text(stringResource(R.string.arrival_when, time), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.arrival_zone, arrival.name), color = ChildThemeColors.current.inkSecondary)
+                        Text(if (arrival.showParisTime) stringResource(R.string.arrival_zone, arrival.name) else arrival.name,
+                            color = ChildThemeColors.current.inkSecondary)
                     }
                 }
                 PlayCard(state.today, actions)
