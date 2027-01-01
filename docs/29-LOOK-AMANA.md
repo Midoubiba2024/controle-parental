@@ -64,8 +64,11 @@ les enfants côte à côte.
 
 ## Ce qui ne change pas
 
-- SOS et 112 : sur l'accueil, une seule fois, les premiers, rouges dans toutes les palettes, entiers à
-  l'ouverture, jamais animés, recouverts ni déplacés, même à 200 % et sur 320 dp.
+- **Décision du 1er janvier 2027** — SOS et 112 dans une barre fixe sur l’accueil seulement.
+  La page défile au-dessus. Les deux boutons rouges restent entiers et immobiles dans chaque
+  palette, même à 200 %, sur 320 dp et en paysage. Ils mesurent au moins 60 dp de haut.
+  Au moins 12 dp vides les séparent des onglets. L’état et les compléments du SOS restent en haut
+  de la page, qui remonte après l’appui. Voir [la règle détaillée](maquettes/look-amana/3-look-principal.md).
 - Supervision toujours visible et nommée comme telle. Aucune autorisation ajoutée. Aucun texte en dur.
 - Contrastes AA pour CHAQUE palette, chaque ciel et chaque âge (`PaletteContrastTest` étendu).
 - Aucun essai retiré, ignoré ni affaibli ; les captures Roborazzi couvrent chaque palette, chaque âge,

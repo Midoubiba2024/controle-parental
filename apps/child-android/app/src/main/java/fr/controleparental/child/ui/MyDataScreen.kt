@@ -498,7 +498,7 @@ fun MyDataScreen(
     var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
     var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    // Part de la carte SOS réellement à l'écran (onglet Accueil affiché, carte pas sortie par
+    // Part de la carte d’état du SOS réellement à l’écran (hors boutons fixes, carte pas sortie par
     // le défilement) ; null = pas encore mesurée.
     var sosCardFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(sosActive?.id, lifecycle) {

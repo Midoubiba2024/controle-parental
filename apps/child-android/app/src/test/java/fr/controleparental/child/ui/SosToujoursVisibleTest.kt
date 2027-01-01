@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -117,7 +118,30 @@ class SosToujoursVisibleTest {
     private fun verifierSosEt112() {
         for (repere in listOf("sos-bouton", "urgence-bouton")) assertEquals("« $repere » : un seul exemplaire", 1, combien(repere))
         entierementVisible(TAG_SOS_TEXT, "Bouton SOS", uneSeuleLigne = true)
-        entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112", uneSeuleLigne = false)
+        entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112", uneSeuleLigne = true)
+        val paysage = compose.onRoot().fetchSemanticsNode().size.let { it.width > it.height }
+        entierementVisible("explication-urgence", "Appel d'urgence", uneSeuleLigne = paysage)
+        entierementVisible("explication-sos", "Alerter mes parents", uneSeuleLigne = paysage)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val numero = fr.controleparental.child.Config.EMERGENCY_NUMBER
+        fun texte(tag: String) = texteLayout(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())!!.layoutInput.text.text
+        assertEquals(ctx.getString(R.string.sos_call_emergency, numero), texte("explication-urgence") + " " + texte(TAG_EMERGENCY_TEXT))
+        assertEquals(ctx.getString(R.string.sos_button), texte("explication-sos"))
+        val urgence = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode()
+        assertEquals(ctx.getString(R.string.sos_call_emergency, numero), urgence.config[SemanticsProperties.Text].single().text)
+        val sos = cadreSos()
+        val appel = urgence.boundsInRoot
+        val dp = compose.density.density
+        assertTrue(sos.width > appel.width && sos.right < appel.left)
+        assertTrue(sos.height >= 60 * dp - 1f)
+        assertEquals(sos.top, appel.top, 1f)
+        assertEquals(sos.bottom, appel.bottom, 1f)
+        val barre = compose.onNodeWithTag("barre-secours").fetchSemanticsNode().boundsInRoot
+        val page = compose.onNodeWithTag("page-accueil").fetchSemanticsNode().boundsInRoot
+        val onglets = compose.onNodeWithTag("onglet-accueil").fetchSemanticsNode().boundsInRoot
+        assertTrue("La page passe sous la barre", page.bottom <= barre.top + 1f && page.height > 0f)
+        assertTrue("Marge sous les boutons", onglets.top - appel.bottom >= 12 * dp - 1f)
+        assertTrue("Barre trop haute : $barre", barre.height <= compose.onRoot().fetchSemanticsNode().size.height / 3f)
     }
 
     @Test @Config(qualifiers = "fr-rFR-w360dp-h800dp-xhdpi")
@@ -128,13 +152,14 @@ class SosToujoursVisibleTest {
             etat = ScreenFixtures.state(profile = profil)
             compose.waitForIdle()
             verifierSosEt112()
-            val numero = texteLayout(compose.onNodeWithTag(TAG_EMERGENCY_TEXT, useUnmergedTree = true).fetchSemanticsNode())!!.layoutInput.text
+            val numero = texteLayout(compose.onNodeWithTag(TAG_EMERGENCY_TEXT, useUnmergedTree = true).fetchSemanticsNode())!!.layoutInput
             val sos = texteLayout(compose.onNodeWithTag(TAG_SOS_TEXT, useUnmergedTree = true).fetchSemanticsNode())!!
             val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
             val appel = fr.controleparental.child.Config.EMERGENCY_NUMBER
-            assertEquals(ctx.getString(R.string.sos_call_emergency, appel), numero.text)
-            val gros = numero.spanStyles.single { numero.text.substring(it.start, it.end) == appel }
-            assertEquals(sos.layoutInput.style.fontSize, gros.item.fontSize)
+            assertEquals(appel, numero.text.text)
+            assertEquals(ctx.getString(R.string.sos_call_emergency, appel),
+                compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
+            assertEquals(sos.layoutInput.style.fontSize, numero.style.fontSize)
             for (tag in listOf("horizon", "temps-restant")) {
                 val n = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
                 assertTrue("$profil $tag : ${n.boundsInRoot}", n.size.height > 0 && n.boundsInRoot.height >= n.size.height - 1f)
@@ -159,7 +184,7 @@ class SosToujoursVisibleTest {
             compose.waitForIdle()
             verifierSosEt112()
             val urgence = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot
-            assertTrue(cadreSos().bottom < urgence.top)
+            assertTrue(cadreSos().right < urgence.left && cadreSos().top == urgence.top)
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/accueil-amana-320dp-${(size * 100).toInt()}.png")
         }
     }
@@ -176,7 +201,7 @@ class SosToujoursVisibleTest {
             val sos = cadreSos()
             assertTrue(sos.right < urgence.left && sos.width > urgence.width)
             assertEquals(sos.height, urgence.height, 1f)
-            assertTrue(sos.height >= (if (profil.simpleHome) 88 else 72) * compose.density.density - 1f)
+            assertTrue(sos.height >= 60 * compose.density.density - 1f)
             val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
             assertEquals(1, compose.onAllNodesWithText(ctx.getString(R.string.home_evening)).fetchSemanticsNodes().size)
         }
@@ -194,7 +219,7 @@ class SosToujoursVisibleTest {
     fun etroitSosEnvoye() { afficher(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye), ChildTab.HOME); verifierSosEt112() }
 
     // --- LOT 20 : carte des compléments du SOS (message, photos, « Appeler papa ») ----------
-    // Elle s'ajoute SOUS le 112 : le SOS et l'appel d'urgence restent entiers et lisibles.
+    // Elle défile indépendamment des secours : le SOS et l'appel d'urgence restent entiers et lisibles.
 
     private fun carteDesComplementsPresente() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -257,7 +282,7 @@ class SosToujoursVisibleTest {
         var onglet by mutableStateOf(ChildTab.RULES)
         compose.setContent { ChildTheme { ChildApp(etat, ChildActions.NONE, onglet, onTab = {}, onSosCardVisible = {}) } }
         val pages = listOf(ComplianceFixtures.assent(young = true), ComplianceFixtures.journalPage, ComplianceFixtures.requestsPage)
-        val ecrans = listOf(ChildTab.RULES, ChildTab.SHARED, ChildTab.SETTINGS).map { it to ScreenFixtures.state() } +
+        val ecrans = ChildTab.entries.filter { it != ChildTab.HOME }.map { it to ScreenFixtures.state() } +
             pages.map { ChildTab.HOME to ComplianceFixtures.with(ScreenFixtures.state(), it) }
         for ((t, s) in ecrans) {
             onglet = t
@@ -282,7 +307,8 @@ class SosToujoursVisibleTest {
         fun defiler() {
             compose.onNodeWithTag("messages-precedents").performScrollTo()
             compose.waitForIdle()
-            assertTrue("l'accueil doit être défilé : le SOS est encore à l'écran (${cadreSos()})", cadreSos().height < 1f)
+            assertTrue("la page doit avoir défilé", compose.onNodeWithTag("version-appli").fetchSemanticsNode().boundsInRoot.height < 1f)
+            verifierSosEt112()
         }
         compose.waitForIdle()
         verifierSosEt112()
@@ -297,6 +323,59 @@ class SosToujoursVisibleTest {
         compose.onNodeWithTag("onglet-accueil").performClick()
         compose.waitForIdle()
         verifierSosEt112()
+    }
+
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h640dp")
+    fun barreEtroite() = verifierBarreFixe("320")
+
+    @Test @Config(qualifiers = "fr-rFR-w360dp-h800dp")
+    fun barreOrdinaire() = verifierBarreFixe("360")
+
+    @Test @Config(qualifiers = "fr-rFR-w720dp-h360dp-land")
+    fun barrePaysage() = verifierBarreFixe("paysage")
+
+    private fun verifierBarreFixe(format: String) {
+        var etat by mutableStateOf(ScreenFixtures.state())
+        var scale by mutableStateOf(1f)
+        var dark by mutableStateOf(false)
+        var visible: Float? = null
+        compose.setContent {
+            ChildTheme(darkTheme = dark) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                    ChildApp(etat, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = { visible = it })
+                }
+            }
+        }
+        for (profil in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) for (nuit in listOf(false, true)) for (zoom in listOf(1f, 2f)) {
+            dark = nuit
+            scale = zoom
+            etat = ScreenFixtures.state(profile = profil)
+            compose.onNodeWithTag("onglet-accueil").performClick()
+            compose.waitForIdle()
+            verifierSosEt112()
+            assertEquals(null, visible)
+            val origine = cadreSos()
+            val avant = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot
+            for ((nom, sos) in listOf("repos" to etat.sos, "envoi" to etat.sos.copy(busy = true), "echec" to ScreenFixtures.sosEchoue)) {
+                etat = etat.copy(sos = sos)
+                compose.waitForIdle()
+                verifierSosEt112()
+                assertEquals(origine, cadreSos())
+                assertEquals(avant, compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot)
+                if (sos.failed) assertTrue("état ramené en haut", (visible ?: 0f) > 0f)
+                val capture = zoom == 2f && profil == AgeProfile.YOUNG_CHILD && nuit == (format == "paysage")
+                if (capture) compose.onRoot().captureRoboImage("build/outputs/roborazzi/barre-$format-$nom-200.png")
+                compose.onNodeWithTag("fin-accueil").performScrollTo()
+                compose.waitForIdle()
+                verifierSosEt112()
+                assertEquals(origine, cadreSos())
+                assertEquals(avant, compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot)
+                val fin = compose.onNodeWithTag("fin-accueil").fetchSemanticsNode().boundsInRoot
+                assertTrue(fin.height > 0f && fin.bottom <= compose.onNodeWithTag("barre-secours").fetchSemanticsNode().boundsInRoot.top + 1f)
+                if (sos.failed) assertEquals("les boutons ne prouvent pas la lecture", 0f, visible)
+                if (capture && sos.failed) compose.onRoot().captureRoboImage("build/outputs/roborazzi/barre-$format-defile-200.png")
+            }
+        }
     }
 
     // --- « Mes données » ----------------------------------------------------------------

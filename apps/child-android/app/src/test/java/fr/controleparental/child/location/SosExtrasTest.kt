@@ -32,16 +32,17 @@ class SosExtrasTest {
         val src = File("src/main/java/fr/controleparental/child/location/LocationRepository.kt").readText()
         val startSos = src.substringAfter("suspend fun startSos(").substringBefore("\n    }\n")
         assertFalse("startSos ne doit pas toucher aux compléments", startSos.contains("SosExtras"))
-        // LOT 16 : la carte des compléments vit dans la section SOS de l'accueil, APRÈS le
-        // bouton SOS et le bouton d'appel d'urgence (112), jamais au-dessus d'eux.
-        val section = File("src/main/java/fr/controleparental/child/ui/components/SosViews.kt").readText()
-            .substringAfter("fun SosSection(").substringBefore("\n}\n")
+        // La barre fixe envoie directement le SOS. Les compléments défilent avec l'état.
+        val views = File("src/main/java/fr/controleparental/child/ui/components/SosViews.kt").readText()
+        val section = views.substringAfter("fun SosSection(").substringBefore("\n}\n")
         val sosButton = section.indexOf("actions.sos()")
-        val call112 = section.indexOf("EmergencyButton(")
-        val extras = section.indexOf("SosExtrasCard(")
-        assertTrue("carte des compléments absente de la section SOS", extras > 0)
+        val call112 = section.indexOf("actions.dial(Config.EMERGENCY_NUMBER)")
         assertTrue("le bouton SOS doit venir avant le 112", sosButton in 1 until call112)
-        assertTrue("les compléments doivent venir APRÈS le bouton 112", call112 in 1 until extras)
+        assertFalse("aucun complément dans la barre", section.contains("SosExtrasCard("))
+        val details = views.substringAfter("fun SosDetails(").substringBefore("\n}\n")
+        assertTrue("compléments sous l'état", details.indexOf("SosStatus(") in 1 until details.indexOf("SosExtrasCard("))
+        val home = File("src/main/java/fr/controleparental/child/ui/tabs/HomeTab.kt").readText()
+        assertTrue(home.indexOf("SosDetails(") in 1 until home.indexOf("SosSection("))
         // Seulement une fois l'envoi terminé (pas pendant « Envoi… ») et s'il n'a pas échoué.
         val screen = File("src/main/java/fr/controleparental/child/ui/MyDataScreen.kt").readText()
         val id = screen.substringAfter("extrasSosId =").substringBefore("\n")

@@ -11,8 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.Color
 import fr.controleparental.child.ui.components.SkyHorizon
 import fr.controleparental.child.ui.theme.HomeSky
@@ -29,13 +27,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -62,7 +56,10 @@ import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.SosSection
-import fr.controleparental.child.ui.components.sosBeforeGreeting
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import fr.controleparental.child.ui.components.SosDetails
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.ParentMessageUi
@@ -73,22 +70,6 @@ import fr.controleparental.child.ui.model.durationText
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
-
-/**
- * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
- * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
- * lire.
- */
-@Composable
-fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
-    val callback = rememberUpdatedState(onVisible)
-    // Onglet quitté : la carte n'est plus à l'écran (null = « pas mesurée »).
-    DisposableEffect(Unit) { onDispose { callback.value(null) } }
-    return this.onGloballyPositioned { c ->
-        // Part de la carte réellement à l'écran (boundsInWindow est rognée par la zone de défilement).
-        callback.value(if (c.size.height > 0) (c.boundsInWindow().height / c.size.height).coerceIn(0f, 1f) else 0f)
-    }
-}
 
 /** Les deux âges partagent la même disposition des secours et du bandeau de supervision. */
 @Composable
@@ -103,32 +84,22 @@ fun HomeTab(
 ) {
     val young = state.profile.simpleHome
     val sky = HomeSky.of(state.today)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val available = maxHeight
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).readableWidth()) {
-            val first = sosBeforeGreeting()
-            // Mesure avant affichage, y compris pour un prénom très long. Aucun déplacement
-            // après une première image. Les détails d'un SOS restent toujours sous le 112.
-            Layout(
-                modifier = Modifier.fillMaxWidth().background(Color(sky.top(ChildThemeColors.current.dark)))
+    val scope = rememberCoroutineScope()
+    val sos = state.sos
+    LaunchedEffect(sos.failed, sos.stage, sos.alreadySent, sos.busy) {
+        if (sos.failed || sos.stage != null || sos.alreadySent || sos.busy) scroll.scrollTo(0)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxWidth().testTag("page-accueil").verticalScroll(scroll).readableWidth()) {
+            Column(
+                Modifier.fillMaxWidth().background(Color(sky.top(ChildThemeColors.current.dark)))
                     .padding(horizontal = ScreenPadding).padding(top = 12.dp),
-                content = {
-                    Greeting(state, sky, deviceButton)
-                    SosSection(state.sos, actions, young, Modifier.trackSosCard(onSosCardVisible))
-                },
-            ) { children, constraints ->
-                val greeting = children[0].measure(constraints)
-                val sos = children[1].measure(constraints)
-                val gap = 10.dp.roundToPx()
-                val sosFirst = first || greeting.height + gap + (if (young) 302.dp else 246.dp).roundToPx() > available.roundToPx()
-                layout(constraints.maxWidth, greeting.height + gap + sos.height) {
-                    sos.placeRelative(0, if (sosFirst) 0 else greeting.height + gap)
-                    greeting.placeRelative(0, if (sosFirst) sos.height + gap else 0)
-                }
-            }
-            // Les avertissements, même très longs, ne peuvent pas repousser les secours.
-            Box(Modifier.fillMaxWidth().background(Color(sky.top(ChildThemeColors.current.dark)))) {
-                Column { topBanner() }
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ShortVersionLine(state.settings.versionCode, color = Color(sky.ink(ChildThemeColors.current.dark)))
+                SosDetails(sos, actions, onSosCardVisible)
+                Greeting(state, sky, deviceButton)
+                topBanner()
             }
             SkyHorizon(sky, TodaySummary.ringFraction(state.today))
             Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = ScreenPadding),
@@ -147,7 +118,9 @@ fun HomeTab(
                     if (older > 0) OlderMessages(older, actions)
                 }
             }
+            Spacer(Modifier.fillMaxWidth().heightIn(min = 1.dp).testTag("fin-accueil"))
         }
+        SosSection(sos, actions, young, onReturnToTop = { scope.launch { scroll.scrollTo(0) } })
     }
 }
 
@@ -169,7 +142,6 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, deviceButton: @Composabl
     val time = UiText.TimeOfDay(now.hour * 60 + now.minute).text()
     val large = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ShortVersionLine(state.settings.versionCode, color = ink)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppLogo(42.dp, lightLetters = c.dark || sky.evening)
             Column(Modifier.weight(1f)) {

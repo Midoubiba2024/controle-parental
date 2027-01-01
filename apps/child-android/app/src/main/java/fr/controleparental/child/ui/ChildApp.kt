@@ -100,7 +100,7 @@ fun ChildApp(
     actions: ChildActions,
     tab: ChildTab,
     onTab: (ChildTab) -> Unit,
-    /** Part du bloc SOS de l'accueil à l'écran (null = pas encore mesurée). */
+    /** Part de la carte d’état du SOS à l’écran (null = pas encore mesurée). */
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit = {},
     look: Look = Look.AMANA,
@@ -147,7 +147,7 @@ private fun ChildTabs(
         DeviceButton(selected = tab == ChildTab.SETTINGS, toFix = toFix, badge = badgeDescription) { onTab(ChildTab.SETTINGS) }
     }
     val assentBadge = stringResource(R.string.rights_assent_none)
-    // L'accueil s'ouvre toujours en haut, sur le SOS ; un appui sur « Accueil » y ramène.
+    // L’accueil s’ouvre toujours en haut, sur l’état du SOS ; un appui sur « Accueil » y ramène.
     val homeScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Retour sur l'accueil seulement : tourner le téléphone garde la place (message du SOS en cours).

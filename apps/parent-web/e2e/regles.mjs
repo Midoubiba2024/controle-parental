@@ -1609,13 +1609,35 @@ essai("Comprendre les choix sur chaque liste", async () => {
   });
 });
 
+/**
+ * Positions de départ, une fois la page posée après un changement de largeur : trois lectures de suite
+ * identiques, 5 s au plus. Vu une fois en CI le 01/01/2027, jamais reproduit en local, cause inconnue :
+ * à 390 px, la première lecture était 177 px trop basse. Si cela revient, le journal donne les mesures.
+ */
+async function positionsPosees(page, lire, largeur) {
+  const debut = Date.now();
+  let derniere = await lire();
+  for (let egales = 1; egales < 3;) {
+    assert.ok(Date.now() - debut < 5000, `à ${largeur} px, la page bouge encore après 5 s`);
+    await new Promise((r) => setTimeout(r, 50));
+    const lue = await lire();
+    if (JSON.stringify(lue) === JSON.stringify(derniere)) { egales++; continue; }
+    const blocs = await page.evaluate(() => [...document.querySelectorAll("main > *, .topbar")].map((el) =>
+      `${el.className || el.tagName}:${Math.round(el.getBoundingClientRect().height)}`).join(" "));
+    console.log(`À ${largeur} px, page pas encore posée après ${Date.now() - debut} ms : ${derniere[1][1]} puis ${lue[1][1]} (${blocs})`);
+    egales = 1;
+    derniere = lue;
+  }
+  return derniere;
+}
+
 essai("La carte ouverte reste dans sa rangée", async () => {
   await avecPage(new ServeurRegles(), async (page) => {
     for (const width of [1280, 1024, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const positions = () => page.locator(".rules-cols > details > summary").evaluateAll((els) =>
         els.map((el) => { const b = el.getBoundingClientRect(); return [b.x, b.y + scrollY, b.bottom + scrollY]; }));
-      const avant = await positions();
+      const avant = await positionsPosees(page, positions, width);
       const carte = await ouvrir(page, "time");
       const apres = await positions();
       assert.deepEqual(apres[1].slice(0, 2), avant[1].slice(0, 2));

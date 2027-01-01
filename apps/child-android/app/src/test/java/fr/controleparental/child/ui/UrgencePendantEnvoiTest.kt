@@ -88,9 +88,13 @@ class UrgencePendantEnvoiTest {
         compose.waitForIdle()
         val avant = listOf("urgence-bouton", boutonSos).associateWith(::cadre)
         val ecritAvant = lignes(TAG_EMERGENCY_TEXT)
+        val explication = lignes("explication-urgence")
+        assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
         envoi = true
         compose.waitForIdle()
         assertEquals("$quoi : le bouton a changé de place ou de taille pendant l'envoi", avant, listOf("urgence-bouton", boutonSos).associateWith(::cadre))
+        assertEquals(explication, lignes("explication-urgence"))
+        assertEquals(texte(R.string.sos_sending), lignes(TAG_SOS_TEXT).single())
         assertEquals("$quoi : l'appel d'urgence s'écrit autrement pendant l'envoi", ecritAvant, lignes(TAG_EMERGENCY_TEXT))
         assertTrue("$quoi : « 112 » est coupé : $ecritAvant", ecritAvant.any { "112" in it })
         // Et l'envoi se voit, en entier, dans le bouton.
@@ -107,6 +111,9 @@ class UrgencePendantEnvoiTest {
             rienNeBouge("accueil ${if (profil) "du jeune enfant" else "du préado"}, texte à ${(t * 100).toInt()} %", "sos-bouton", listOf(R.string.sos_button_big, R.string.sos_sending))
         }
     }
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land")
+    fun paysagePendantEnvoi() = blocDeLAccueil()
 
     @Test @Config(qualifiers = "w320dp-h640dp")
     fun `accueil, téléphone étroit - le 112 ne bouge pas pendant l'envoi`() = blocDeLAccueil()
