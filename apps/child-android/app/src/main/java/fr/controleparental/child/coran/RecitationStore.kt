@@ -35,13 +35,16 @@ class RecitationStore(
         val bytes = fetch(ref.audioName) ?: return null
         val at = index.position(ref) * MD5_BYTES
         if (!MessageDigest.getInstance("MD5").digest(bytes).contentEquals(checksums.copyOfRange(at, at + MD5_BYTES))) return null
+        var partial: File? = null
         return try {
             dir.mkdirs()
-            val partial = File.createTempFile(ref.audioName, ".part", dir)
+            partial = File.createTempFile(ref.audioName, ".part", dir)
             partial.writeBytes(bytes)
-            if (partial.renameTo(target)) target else null.also { partial.delete() }
+            target.takeIf { partial.renameTo(it) }
         } catch (_: IOException) {
-            null   // téléphone plein : rien n'est gardé à moitié
+            null   // téléphone plein
+        } finally {
+            partial?.delete()   // rien n'est gardé à moitié (sans effet une fois renommé)
         }
     }
 

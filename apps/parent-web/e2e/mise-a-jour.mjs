@@ -236,7 +236,26 @@ async function versionAffichee(page) {
 }
 
 class Console {
-  constructor(journal, page, context, dossier, base) { Object.assign(this, { journal, page, context, dossier, base, erreurs: [] }); }
+  constructor(journal, page, context, dossier, base) {
+    Object.assign(this, { journal, page, context, dossier, base, erreurs: [], enRoute: new Set(), dernierEchange: Date.now() });
+    page.on("request", (req) => { this.enRoute.add(req); this.dernierEchange = Date.now(); });
+    for (const fin of ["requestfinished", "requestfailed"]) page.on(fin, (req) => { this.enRoute.delete(req); this.dernierEchange = Date.now(); });
+  }
+
+  /**
+   * Attend que la page n'ait plus aucune lecture en route depuis une demi-seconde.
+   * waitForLoadState("networkidle") ne le fait pas ici : il rend la main aussitôt quand la page a
+   * DÉJÀ été calme une fois depuis son ouverture, même si un clic vient de relancer des lectures.
+   */
+  async lecturesTerminees() {
+    const limite = Date.now() + 15 * SEC;
+    while (Date.now() < limite) {
+      await this.page.evaluate(() => 0);   // ce que le navigateur a déjà signalé est arrivé jusqu'ici
+      if (!this.enRoute.size && Date.now() - this.dernierEchange >= 500) return;
+      await pause(50);
+    }
+    throw new Error(`${this.enRoute.size} lecture(s) toujours en route après 15 s`);
+  }
 
   /** Note un contrôle : ✓ ou ✗. Rend le résultat, sans arrêter le cas. */
   verifie(condition, message) {
@@ -495,7 +514,7 @@ cas("enfant-retire", "Enfant mémorisé devenu inaccessible : retour propre au p
   await p.champMessage().fill("Hugo, pense à ton sac de sport");
   // Les lectures que la page de Hugo a encore en route se terminent AVANT le rechargement : sinon,
   // sur une machine chargée, l'une d'elles arrive après lui et passe pour une lecture de la nouvelle page.
-  await p.page.waitForLoadState("networkidle");
+  await p.lecturesTerminees();
   p.base.tables.children = [LEA];
   await p.page.reload();
   await p.page.getByRole("heading", { name: "Conversation avec Léa" }).waitFor();
