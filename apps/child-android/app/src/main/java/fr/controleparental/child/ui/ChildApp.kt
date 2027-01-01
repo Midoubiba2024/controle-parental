@@ -29,6 +29,7 @@ import fr.controleparental.child.ui.theme.StylePreferences
 import fr.controleparental.child.ui.tabs.StylePage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.ShortVersionLine
+import fr.controleparental.child.ui.components.SosHelpBanner
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
@@ -108,6 +110,8 @@ fun ChildApp(
     onTab: (ChildTab) -> Unit,
     /** Part de la carte d’état du SOS à l’écran (null = pas encore mesurée). */
     onSosCardVisible: (Float?) -> Unit,
+    /** Identifiant du SOS dont le bandeau est entièrement visible, sinon null. */
+    onHelpVisible: (String?) -> Unit = {},
     topBanner: @Composable () -> Unit = {},
     look: Look? = null,
     coran: @Composable (Boolean) -> Unit = { CoranHost(it) },
@@ -119,7 +123,7 @@ fun ChildApp(
     val scaled = remember(density, style.large) { Density(density.density, style.scale(density.fontScale)) }
     CompositionLocalProvider(LocalDensity provides scaled) {
         ChildTheme(darkTheme = ChildThemeColors.current.dark, look = style.look, young = state.profile.simpleHome) {
-            ChildTabs(state, actions, tab, onTab, onSosCardVisible, topBanner, coran, style) {
+            ChildTabs(state, actions, tab, onTab, onSosCardVisible, onHelpVisible, topBanner, coran, style) {
                 style = it
                 prefs.save(it)
             }
@@ -135,6 +139,7 @@ private fun ChildTabs(
     tab: ChildTab,
     onTab: (ChildTab) -> Unit,
     onSosCardVisible: (Float?) -> Unit,
+    onHelpVisible: (String?) -> Unit,
     topBanner: @Composable () -> Unit,
     coran: @Composable (Boolean) -> Unit,
     style: ChildStyle,
@@ -236,6 +241,10 @@ private fun ChildTabs(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            // Un seul nœud, conservé quand l’enfant change d’onglet ou fait défiler la page.
+            if (state.sos.helpComing) key(state.sos.extrasSosId) {
+                SosHelpBanner(state.sos.extrasSosId, onHelpVisible)
+            }
             // LOT 21 — page ouverte depuis « Mes données » (accord, journal, demandes).
             val page = state.compliance.page
             // Hors de l'accueil (ou page ouverte) : le numéro de version et la roue « Appareil ».

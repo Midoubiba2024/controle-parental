@@ -72,6 +72,8 @@ data class SosUi(
     /** LOT 24 — phrase de l'appui répété (prévenus à nouveau / déjà prévenus / compté). */
     @StringRes val alreadySentText: Int = R.string.sos_already_sent,
 ) {
+    val helpComing: Boolean get() = stage == R.string.sos_notif_help_title && !busy && !failed
+
     /** SOS clos par le parent, sans nouvel appui en cours : sa carte n'est plus urgente. */
     val ended: Boolean get() = stage == R.string.sos_stage_resolved && !busy && !failed && !alreadySent
 }

@@ -16,7 +16,7 @@ object SosTexts {
             else R.string.sos_stage_recorded
         SosDelivery.Stage.NOTIFIED -> R.string.sos_stage_notified
         SosDelivery.Stage.SEEN -> R.string.sos_stage_seen
-        SosDelivery.Stage.HELP_COMING -> R.string.sos_stage_help
+        SosDelivery.Stage.HELP_COMING -> R.string.sos_notif_help_title
         SosDelivery.Stage.RESOLVED -> R.string.sos_stage_resolved
     }
 
