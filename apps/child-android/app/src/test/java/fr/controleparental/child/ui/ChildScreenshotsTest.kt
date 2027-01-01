@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -66,6 +67,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
     /** [scrollTo] : repère amené à l'écran avant la capture (carte plus bas que l'écran). */
     class Scenario(
         val name: String, val dark: Boolean, val fontScale: Float, val content: @Composable () -> Unit, val scrollTo: String? = null,
+        val showSources: Boolean = false,
     ) {
         override fun toString() = name
     }
@@ -97,6 +99,10 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             }
         }
         compose.waitForIdle()
+        if (scenario.showSources) {
+            // En-tête, 114 sourates, puis sources et explication de la première écoute.
+            compose.onNodeWithTag("coran-liste").performScrollToIndex(115)
+        }
         scenario.scrollTo?.let { compose.onNodeWithTag(it).performScrollTo() }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/${scenario.name}.png")
     }
@@ -231,6 +237,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 out += Scenario("mon-style-$suffix", dark, scale, page)
                 out += Scenario("mon-style-texte-$suffix", dark, scale, page, "texte-grand")
             }
+            out += Scenario("coran-confidentialite-clair-100", false, 1f, coran(), showSources = true)
+            out += Scenario("coran-confidentialite-sombre-200", true, 2f, coran(), showSources = true)
             // Les deux accueils Amana figurent déjà dans la série de référence.
             for (look in Look.entries) for (profile in AgeProfile.entries) {
                 if (look == Look.AMANA && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue
