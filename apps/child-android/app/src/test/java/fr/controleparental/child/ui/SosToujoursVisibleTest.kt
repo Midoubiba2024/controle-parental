@@ -115,7 +115,7 @@ class SosToujoursVisibleTest {
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size
 
-    private fun verifierSosEt112() {
+    private fun verifierSosEt112(envoi: Boolean = false) {
         for (repere in listOf("sos-bouton", "urgence-bouton")) assertEquals("« $repere » : un seul exemplaire", 1, combien(repere))
         entierementVisible(TAG_SOS_TEXT, "Bouton SOS", uneSeuleLigne = true)
         entierementVisible(TAG_EMERGENCY_TEXT, "Appel d'urgence 112", uneSeuleLigne = true)
@@ -126,12 +126,17 @@ class SosToujoursVisibleTest {
         val numero = fr.controleparental.child.Config.EMERGENCY_NUMBER
         fun texte(tag: String) = texteLayout(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())!!.layoutInput.text.text
         assertEquals(ctx.getString(R.string.sos_call_emergency, numero), texte("explication-urgence") + " " + texte(TAG_EMERGENCY_TEXT))
-        assertEquals(ctx.getString(R.string.sos_button), texte("explication-sos"))
+        assertEquals(ctx.getString(R.string.sos_button_big), texte(TAG_SOS_TEXT))
+        assertEquals(ctx.getString(if (envoi) R.string.sos_sending else R.string.sos_button), texte("explication-sos"))
         val urgence = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode()
         assertEquals(ctx.getString(R.string.sos_call_emergency, numero), urgence.config[SemanticsProperties.Text].single().text)
         val sos = cadreSos()
         val appel = urgence.boundsInRoot
         val dp = compose.density.density
+        for (tag in listOf(TAG_EMERGENCY_TEXT, "explication-urgence")) {
+            val b = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag trop près du bord, $b dans $appel", b.left >= appel.left + 10 * dp - 1f && b.right <= appel.right - 10 * dp + 1f)
+        }
         assertTrue(sos.width > appel.width && sos.right < appel.left)
         assertTrue(sos.height >= 60 * dp - 1f)
         assertEquals(sos.top, appel.top, 1f)
@@ -331,6 +336,9 @@ class SosToujoursVisibleTest {
     @Test @Config(qualifiers = "fr-rFR-w360dp-h800dp")
     fun barreOrdinaire() = verifierBarreFixe("360")
 
+    @Test @Config(qualifiers = "fr-rFR-w400dp-h860dp")
+    fun barreLarge() = verifierBarreFixe("400")
+
     @Test @Config(qualifiers = "fr-rFR-w720dp-h360dp-land")
     fun barrePaysage() = verifierBarreFixe("paysage")
 
@@ -354,12 +362,25 @@ class SosToujoursVisibleTest {
             compose.waitForIdle()
             verifierSosEt112()
             assertEquals(null, visible)
+            if (format != "paysage") {
+                fun mesure(tag: String) = texteLayout(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())!!
+                val titre = if (profil == AgeProfile.YOUNG_CHILD) 27f else 25f
+                for (tag in listOf(TAG_SOS_TEXT, TAG_EMERGENCY_TEXT, "explication-sos", "explication-urgence")) {
+                    val rendu = mesure(tag)
+                    val taille = rendu.layoutInput.style.fontSize.value
+                    val attendu = if (tag.startsWith("explication-")) 14f else titre
+                    val detail = "$format dp $profil zoom=$zoom $tag ${taille}sp ${rendu.lineCount} ligne(s)"
+                    assertEquals(detail, attendu, taille, 0.001f)
+                    if (zoom == 1f && format != "320") assertTrue(detail, rendu.lineCount <= 2)
+                    if (!nuit) println(detail)
+                }
+            }
             val origine = cadreSos()
             val avant = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot
             for ((nom, sos) in listOf("repos" to etat.sos, "envoi" to etat.sos.copy(busy = true), "echec" to ScreenFixtures.sosEchoue)) {
                 etat = etat.copy(sos = sos)
                 compose.waitForIdle()
-                verifierSosEt112()
+                verifierSosEt112(envoi = sos.busy)
                 assertEquals(origine, cadreSos())
                 assertEquals(avant, compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot)
                 if (sos.failed) assertTrue("état ramené en haut", (visible ?: 0f) > 0f)
@@ -367,7 +388,7 @@ class SosToujoursVisibleTest {
                 if (capture) compose.onRoot().captureRoboImage("build/outputs/roborazzi/barre-$format-$nom-200.png")
                 compose.onNodeWithTag("fin-accueil").performScrollTo()
                 compose.waitForIdle()
-                verifierSosEt112()
+                verifierSosEt112(envoi = sos.busy)
                 assertEquals(origine, cadreSos())
                 assertEquals(avant, compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode().boundsInRoot)
                 val fin = compose.onNodeWithTag("fin-accueil").fetchSemanticsNode().boundsInRoot

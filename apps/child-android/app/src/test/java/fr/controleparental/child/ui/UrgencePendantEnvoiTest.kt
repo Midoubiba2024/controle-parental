@@ -86,19 +86,20 @@ class UrgencePendantEnvoiTest {
     private fun rienNeBouge(quoi: String, boutonSos: String, pendant: List<Int>) {
         envoi = false
         compose.waitForIdle()
-        val avant = listOf("urgence-bouton", boutonSos).associateWith(::cadre)
+        val avant = listOf("urgence-bouton", boutonSos, TAG_SOS_TEXT).associateWith(::cadre)
         val ecritAvant = lignes(TAG_EMERGENCY_TEXT)
         val explication = lignes("explication-urgence")
         assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
         envoi = true
         compose.waitForIdle()
-        assertEquals("$quoi : le bouton a changé de place ou de taille pendant l'envoi", avant, listOf("urgence-bouton", boutonSos).associateWith(::cadre))
+        assertEquals("$quoi : le bouton a changé de place ou de taille pendant l'envoi", avant, listOf("urgence-bouton", boutonSos, TAG_SOS_TEXT).associateWith(::cadre))
         assertEquals(explication, lignes("explication-urgence"))
-        assertEquals(texte(R.string.sos_sending), lignes(TAG_SOS_TEXT).single())
+        assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
+        assertEquals(texte(R.string.sos_sending), lignes("explication-sos").single())
         assertEquals("$quoi : l'appel d'urgence s'écrit autrement pendant l'envoi", ecritAvant, lignes(TAG_EMERGENCY_TEXT))
         assertTrue("$quoi : « 112 » est coupé : $ecritAvant", ecritAvant.any { "112" in it })
         // Et l'envoi se voit, en entier, dans le bouton.
-        val (mot, bouton) = cadre(TAG_SOS_TEXT) to cadre(boutonSos)
+        val (mot, bouton) = cadre("explication-sos") to cadre(boutonSos)
         assertTrue("$quoi : le mot dépasse du bouton ($mot dans $bouton)", bouton.contains(mot.topLeft) && mot.right <= bouton.right && mot.bottom <= bouton.bottom)
         assertEquals("$quoi : mots du bouton SOS", pendant.map(::texte), motsLus(boutonSos))
     }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.controleparental.child.Config
@@ -82,75 +83,81 @@ fun SosSection(
     val caption = MaterialTheme.typography.labelSmall
     BoxWithConstraints(
         modifier.fillMaxWidth().testTag("barre-secours").semantics { contentDescription = title }.background(MaterialTheme.colorScheme.surface)
-            .readableWidth().padding(horizontal = 10.dp).padding(top = 8.dp, bottom = 12.dp),
+            .readableWidth().padding(top = 8.dp, bottom = 12.dp),
     ) {
         // Mesure en pixels avec la police et le zoom réels, y compris « Envoi… ».
         // On réserve le même espace dans les deux états. Aucune ellipse ni coupe de mot.
         val density = LocalDensity.current
-        val room = constraints.maxWidth - with(density) { 8.dp.roundToPx() }
+        val edge = if (maxWidth <= 340.dp) 4.dp else 10.dp
+        val room = constraints.maxWidth - with(density) { 8.dp.roundToPx() + 2 * edge.roundToPx() }
         val gap = with(density) { 5.dp.roundToPx() }
-        val padding = with(density) { 15.dp.roundToPx() } + 3
+        val sosPadding = with(density) { 2 * 8.dp.roundToPx() }
+        // Les 2 dp de bordure laissent encore 8 dp libres de chaque côté.
+        val callPadding = with(density) { 2 * 10.dp.roundToPx() }
         fun width(text: String, style: TextStyle) = measure.measure(text, style, softWrap = false).size.width
         val titleSize = if (young) 27f else 25f
         val detailSize = if (landscape) 16f else 14f
         fun style(base: TextStyle, size: Float) = base.copy(fontSize = size.sp, lineHeight = (size * 1.18f).sp)
-        fun needed(title: String, detail: String, big: TextStyle, small: TextStyle): Int {
+        fun needed(title: String, detail: String, padding: Int, big: TextStyle, small: TextStyle): Int {
             val word = width(title, big)
-            // Au plus deux lignes en portrait, en gardant les mots entiers.
-            val text = if (landscape) width(detail, small) else twoLineWidth(detail) { width(it, small) }
-            return padding + if (stacked) maxOf(word, text) else word + gap + text
+            val text = when {
+                landscape -> width(detail, small)
+                stacked -> detail.split(' ').maxOf { width(it, small) }
+                else -> twoLineWidth(detail) { width(it, small) }
+            }
+            return padding + 2 + if (stacked) maxOf(word, text) else word + gap + text
         }
         var factor = 1f
         var big = style(heading, titleSize)
         var small = style(caption, detailSize)
-        var left = needed(sosWord, alert, big, small)
-        var right = needed(Config.EMERGENCY_NUMBER, explanation, big, small)
+        var left = needed(sosWord, alert, sosPadding, big, small)
+        var right = needed(Config.EMERGENCY_NUMBER, explanation, callPadding, big, small)
+        // En paysage, la phrase entière doit tenir sur une seule ligne même au zoom maximal.
         while ((left + right > room || right >= room / 2) && factor > 0.3f) {
             factor -= 0.025f
             big = style(heading, titleSize * factor)
             small = style(caption, detailSize * factor)
-            left = needed(sosWord, alert, big, small)
-            right = needed(Config.EMERGENCY_NUMBER, explanation, big, small)
+            left = needed(sosWord, alert, sosPadding, big, small)
+            right = needed(Config.EMERGENCY_NUMBER, explanation, callPadding, big, small)
         }
-        val sosWidth = maxOf(room / 2 + 1, left, minOf((room * 0.54f).toInt(), room - right))
-        val reserved = if (stacked) sosWidth - padding else sosWidth - padding - gap -
-            (if (landscape) width(alert, small) else twoLineWidth(alert) { width(it, small) })
-        var sendingStyle = big
-        while (width(sending, sendingStyle) > reserved && sendingStyle.fontSize.value > 6f) {
-            sendingStyle = style(heading, sendingStyle.fontSize.value - 0.5f)
-        }
+        val preferred = if (stacked) twoLineWidth(alert) { width(it, small) } + sosPadding + 2 else left
+        val sosWidth = maxOf(room / 2 + 1, left, minOf(maxOf(preferred, (room * 0.54f).toInt()), room - right))
+        // Seule l'explication change. Mesurer les deux textes sans exposer de doublon à TalkBack.
+        val available = sosWidth - sosPadding - (if (stacked) 0 else width(sosWord, big) + gap)
+        val limits = Constraints(maxWidth = available.coerceAtLeast(1))
+        val idle = measure.measure(alert, small, constraints = limits).size
+        val busy = measure.measure(sending, small, constraints = limits).size
+        val space = with(density) { maxOf(idle.width, busy.width).toDp() }
+        val height = with(density) { maxOf(idle.height, busy.height).toDp() }
         val shape = RoundedCornerShape(if (young) 20.dp else 15.dp)
-        val inset = PaddingValues(horizontal = 5.dp, vertical = 6.dp)
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = edge).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { actions.sos(); onReturnToTop() },
                 enabled = !sos.busy,
                 modifier = Modifier.width(with(density) { sosWidth.toDp() }).heightIn(min = 60.dp).fillMaxHeight().testTag("sos-bouton"),
-                contentPadding = inset, shape = shape,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp), shape = shape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = c.sos, contentColor = c.onSos,
                     disabledContainerColor = c.sos, disabledContentColor = c.onSos,
                 ),
             ) {
-                val spoken = listOf(AnnotatedString(sosWord), AnnotatedString(if (sos.busy) sending else alert))
+                val detail = if (sos.busy) sending else alert
+                val spoken = listOf(AnnotatedString(sosWord), AnnotatedString(detail))
                 RescueLabel(stacked, Modifier.clearAndSetSemantics { this[SemanticsProperties.Text] = spoken },
-                    title = {
-                        // La réserve fixe empêche aussi l'explication de changer de ligne.
-                        val titleWidth = maxOf(width(sosWord, big), width(sending, sendingStyle))
-                        val titleHeight = maxOf(measure.measure(sosWord, big).size.height, measure.measure(sending, sendingStyle).size.height)
-                        Box(Modifier.size(with(density) { (titleWidth + 1).toDp() }, with(density) { titleHeight.toDp() }),
-                            contentAlignment = Alignment.Center) {
-                            Text(if (sos.busy) sending else sosWord, Modifier.testTag(TAG_SOS_TEXT),
-                                style = if (sos.busy) sendingStyle else big)
+                    title = { Text(sosWord, Modifier.testTag(TAG_SOS_TEXT), style = big) },
+                    detail = {
+                        Box(Modifier.width(space).heightIn(min = height),
+                            contentAlignment = if (stacked) Alignment.Center else Alignment.CenterStart) {
+                            Text(detail, Modifier.testTag("explication-sos"), style = small,
+                                textAlign = if (stacked) TextAlign.Center else TextAlign.Start)
                         }
                     },
-                    detail = { Text(alert, Modifier.testTag("explication-sos"), style = small, textAlign = if (stacked) TextAlign.Center else TextAlign.Start) },
                 )
             }
             OutlinedButton(
                 onClick = { actions.dial(Config.EMERGENCY_NUMBER) },
                 modifier = Modifier.weight(1f).heightIn(min = 60.dp).fillMaxHeight().testTag("urgence-bouton"),
-                contentPadding = inset, shape = shape, border = BorderStroke(2.dp, c.sos),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), shape = shape, border = BorderStroke(2.dp, c.sos),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = c.sosText),
             ) {
                 // Le numéro vient en premier à l'écran. TalkBack garde la phrase entière dans l'ordre habituel.

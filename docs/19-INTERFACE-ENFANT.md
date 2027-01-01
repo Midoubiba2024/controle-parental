@@ -57,7 +57,7 @@ supervise dans la session (l'utilisateur Android) où l'appli est installée.
   Les boutons restent entiers à l’ouverture et en bas de page, aussi à 200 %, sur 320 dp et
   en paysage. Depuis les autres pages, « Accueil » les ramène en un appui.
   Sur l’écran de pause, l’appel d’urgence reste fixé en haut, hors de la zone qui défile.
-  - Un appui envoie le SOS immédiatement. « Envoi… » remplace « SOS » sans déplacer le 112,
+  - Un appui envoie le SOS immédiatement. « SOS » reste affiché. « Envoi… » remplace « Alerter mes parents » sans déplacer le 112,
     qui ouvre toujours le composeur prérempli. La page remonte sur l’état ou l’échec.
     Seule la visibilité de la carte d’état sert à confirmer sa lecture.
   - La version reste en haut de page. Les essais de position couvrent le retour depuis les pages
