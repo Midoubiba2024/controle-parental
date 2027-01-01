@@ -1073,6 +1073,10 @@ const fr = {
         blockNewAppsHint: "L’enfant peut demander votre accord depuis l’écran de pause (onglet Demandes). Une application validée reste soumise aux limites ; « Limiter », « Autoriser » ou « Toujours autoriser » la valident aussi.",
       },
 
+      noteLabel: "Note pour l’enfant (facultative, 160 caractères)",
+      noteFor: "Note pour l’enfant · {label}",
+      noteHint: "Pourquoi cette règle ? Jusqu’à quand ?",
+      noteChanged: "La règle a changé. Vérifiez-la avant de reprendre la note.",
       categoryRules: {
         title: "Règles par catégorie",
         messagingNote: "Une limite sur « Réseaux sociaux » est distincte de « Messagerie » dans l’application parent. Tant que l’application enfant n’a pas encore la mise à jour suivante, certaines messageries peuvent encore suivre le type déclaré sur Android.",

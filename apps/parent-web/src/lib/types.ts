@@ -266,6 +266,7 @@ export interface AppRule {
   child_id: string;
   target_type: RuleTarget;
   target_value: string;
+  parent_note?: string | null;
   action: RuleAction;
   daily_limit_minutes: number | null;
 }

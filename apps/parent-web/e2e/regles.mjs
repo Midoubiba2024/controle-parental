@@ -1530,6 +1530,40 @@ if (captures) essai("Captures pour le parent", async () => {
   }
 });
 
+essai("Note pour Léa sur une catégorie et une application", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    await ouvrir(page, "categories");
+    const note = categorie(page, "Jeux").getByRole("textbox", { name: /Note pour l’enfant/ });
+    assert.equal(await note.getAttribute("maxlength"), "160");
+    const jeux = () => serveur.ligne("app_rules", { target_value: "game" });
+    const texte = "Après le repas, jusqu’à dimanche.";
+    await note.fill(texte);
+    await note.blur();
+    await jusqua(() => jeux().parent_note === texte, "note de catégorie enregistrée");
+    await serveur.calme(page);
+    assert.equal(jeux().action, "limit");
+    assert.equal(jeux().daily_limit_minutes, 30);
+    await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "categories");
+    assert.equal(await note.inputValue(), texte);
+    await note.fill("");
+    await note.blur();
+    await jusqua(() => jeux().parent_note === null, "note effacée");
+    await serveur.calme(page);
+    ok("note relue et effacée sans toucher au quota");
+    await ouvrir(page, "apps");
+    await page.locator(".rule-filters button").first().click();
+    const appli = page.locator(".app-rule-row").filter({ hasText: "Khan" }).locator("textarea");
+    await appli.fill("Pour les devoirs");
+    await appli.blur();
+    await jusqua(() => serveur.ligne("app_rules", { target_value: "org.khanacademy.kids" }).parent_note === "Pour les devoirs",
+      "note sur une application toujours autorisée");
+    await serveur.calme(page);
+    ok("note sur une application, sans la recopier sur la catégorie");
+  });
+});
+
 essai("Catégories sur une ligne, quota à côté du choix", async () => {
   await avecPage(new ServeurRegles(), async (page) => {
     const panneau = await ouvrir(page, "categories");

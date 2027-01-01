@@ -4,7 +4,7 @@ import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, dailyUsage, globalBonus, grantTargets, hhmmToMinutes,
   isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
-  saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
+  saveRule, saveRuleNote, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline, uniqueActiveApps } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
@@ -501,6 +501,45 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
 }
 
 /* ------------------------- Règle d'une catégorie ou d'une application ---- */
+/** Même file d’écriture que le quota. Un échec laisse la saisie dans la ligne. */
+function RuleNote({ rule, w, spot, label }: {
+  rule: AppRule; w: SettingsWriter; spot: string; label: string;
+}) {
+  const { t } = useI18n();
+  const control = `note-${rule.child_id}-${rule.id}`;
+  const saved = rule.parent_note ?? "";
+  const [draft, setDraft] = useState<string | null>(null);
+  const turn = useRef(0);
+  const forget = w.forget;
+  useEffect(() => () => forget(control), [control, forget]);
+
+  async function leave(field: HTMLTextAreaElement) {
+    const text = field.value.trim();
+    const mine = ++turn.current;
+    if (text === saved && !w.saving(control)) {
+      forget(control);
+      setDraft(null);
+      settleInput(field);
+      return;
+    }
+    const result = await w.save({ spot, control, field: true }, () => saveRuleNote(rule, text));
+    if (turn.current !== mine || !field.isConnected || field.value.trim() !== text) return;
+    if (result === "saved" || result === "gone") setDraft(null);
+    if (result === "saved" || result === "unread") settleInput(field);
+  }
+
+  return (
+    <label className="rule-note small">
+      {t("views.rules.noteLabel")}
+      <textarea rows={2} maxLength={160} name={control} value={draft ?? saved}
+        aria-label={t("views.rules.noteFor", { label })} aria-invalid={w.failed(control) || undefined}
+        placeholder={t("views.rules.noteHint")}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={(event) => void leave(event.currentTarget)} />
+    </label>
+  );
+}
+
 /** Liste de la règle, et quota quand elle limite : chacun s'enregistre seul. */
 function RuleControls({ w, spot, scope, rule, label, options }: {
   w: SettingsWriter; spot: string; scope: RuleScope; rule: AppRule | null;
@@ -534,6 +573,9 @@ function RuleControls({ w, spot, scope, rule, label, options }: {
       <span className="rule-description muted small" id={description}>
         {t(`views.rules.explain.${scope.type}.${action || "free"}`)}
       </span>
+      {rule && rule.action === action && (
+        <RuleNote key={rule.id} rule={rule} w={w} spot={spot} label={label} />
+      )}
     </>
   );
 }

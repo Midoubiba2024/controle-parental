@@ -269,6 +269,14 @@ export async function saveRule(target: RuleScope, action: RuleAction | null): Pr
   return { error: error ? errorMessage(error) : null };
 }
 
+/** Une note ne réécrit ni l’action ni le quota, et ne recrée pas une règle supprimée. */
+export async function saveRuleNote(rule: AppRule, text: string) {
+  const { data, error } = await supabase.from("app_rules").update({ parent_note: text.trim() || null })
+    .eq("id", rule.id).eq("child_id", rule.child_id).eq("action", rule.action).select("id");
+  if (error) return { error: errorMessage(error) };
+  return data?.length ? { error: null } : { error: t("views.rules.noteChanged"), gone: true };
+}
+
 /** Quotas conseillés de plusieurs catégories (préréglage), en une seule écriture. */
 export async function saveCategoryLimits(
   familyId: string, childId: string, limits: readonly { category: string; minutes: number }[],
