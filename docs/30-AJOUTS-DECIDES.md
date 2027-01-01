@@ -2,7 +2,7 @@
 
 À lire au début de chaque séance de travail et à tenir à jour à chaque décision du parent. Rien ne s'efface :
 un point fait passe dans « Fait », un point refusé passe dans « Refusé ».
-Dernière mise à jour : 1er janvier 2027. Les numéros (n° 1 à 36) sont ceux de la liste d'idées du même jour.
+Dernière mise à jour : 1er janvier 2027. Les numéros (n° 1 à 44) sont ceux de la liste d'idées du même jour.
 
 État : ✅ fait · 🔨 en cours · ⬜ à faire
 
@@ -26,6 +26,8 @@ Maquettes et détail technique : `docs/29-LOOK-AMANA.md` (branche du nouveau loo
 - ⬜ n° 3 : fin du temps plus jolie et plus calme
 - ⬜ n° 4 : écouter ses règles avec un haut-parleur
 - ⬜ n° 26 : bouton « J'ai fini », pour la fierté, sans bonus
+- ⬜ n° 37 : petite note du parent sur une règle (« pourquoi », « jusqu'à quand »)
+- ⬜ n° 38 : « Tu es attendue à 17 h » sur l'accueil de l'enfant
 
 ## 3. Messagerie moderne (enfant, puis parent)
 
@@ -45,6 +47,8 @@ Sans micro :
 - ⬜ n° 21 : marque-pages, et aller directement à une aya
 - ⬜ n° 32 : rappel du moment de Coran, à l'heure choisie
 - ⬜ n° 34 : tourner les pages comme un vrai mushaf
+- ⬜ n° 39 : Coran en grand, sans rien autour, avec « Sortir » toujours visible
+- ⬜ n° 42 : explications des ayas selon l'âge, seulement d'une source reconnue et vérifiée, séparées du texte
 - ⬜ Écouter le sens des mots (pas seulement le lire)
 - ⬜ Durée du silence réglable
 - ⬜ Le parent peut bloquer l'onglet (ouvert par défaut)
@@ -54,6 +58,7 @@ Avec le micro, seulement dans cet onglet et après un appui :
 - ⬜ Étape 3 : « Stop, il y a une erreur », la voix d'Al-Husary corrige, l'enfant répète ; récitation avec le texte caché
 - ⬜ n° 33, EN OPTION (le parent l'active ou non) : revoir les ayas difficiles
 - ⬜ Étape 4 : bonus = temps récité sans faute × coefficient du parent ; sourate de la semaine avec un bonus plus fort ; bilan du parent (minutes, sourates, ayas à revoir) ; bonus qui diminue si le même passage est répété
+- ⬜ n° 41 : marque-page partagé entre le parent et l'enfant, avec le bilan de l'étape 4 ; l'enfant sait ce qui est partagé
 - ⬜ Étape 5 : reconnaissance de la voix ; message aux parents en cas de triche ; bonus bloqué 1, 3 ou 7 jours, au choix du parent
 - ⬜ Plus tard : autres lectures (Warsh…) et autres récitateurs
 
@@ -130,3 +135,4 @@ Avec le micro, seulement dans cet onglet et après un appui :
 - n° 17 accès de quelques heures pour un proche · n° 18 code donné par téléphone, sans Internet
 - n° 22 s'enregistrer et se comparer à Al-Husary · n° 23 rappel des heures de prière
 - n° 25 « crayon magique » à distance · n° 31 horaires proposés selon l'école
+- n° 40 anneau de la journée · n° 43 accueil parent en boussole · n° 44 cartes qui se plient
