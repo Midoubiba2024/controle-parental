@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsNode
@@ -34,11 +35,13 @@ import fr.controleparental.child.enforce.PauseScreenModel
 import fr.controleparental.child.enforce.PauseScreenView
 import fr.controleparental.child.enforce.RequestAction
 import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.location.SosDelivery
 import fr.controleparental.child.ui.components.TAG_EMERGENCY_TEXT
 import fr.controleparental.child.ui.components.TAG_SOS_TEXT
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.model.SosTexts
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -406,6 +409,100 @@ class SosToujoursVisibleTest {
                 if (sos.failed) assertEquals("les boutons ne prouvent pas la lecture", 0f, visible)
                 if (capture && sos.failed) compose.onRoot().captureRoboImage("build/outputs/roborazzi/barre-$format-defile-200.png")
             }
+        }
+    }
+
+    private val aide = ScreenFixtures.sosAvecComplements.copy(
+        stage = SosTexts.stageRes(SosDelivery.Stage.HELP_COMING, false, SosDelivery.Advice.NONE),
+        advice = null, showCallSomeone = false,
+    )
+
+    @Test @Config(qualifiers = "fr-rFR-w360dp-h800dp-xhdpi")
+    fun aideFixeDansTousLesOngletsJusquaLaCloture() {
+        var onglet by mutableStateOf(ChildTab.HOME)
+        var etat by mutableStateOf(ScreenFixtures.state(sos = ScreenFixtures.sosEnvoye))
+        var sombre by mutableStateOf(false)
+        compose.setContent {
+            ChildTheme(darkTheme = sombre) {
+                ChildApp(etat, ChildActions.NONE, onglet, onTab = {}, onSosCardVisible = {})
+            }
+        }
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val titre = ctx.getString(R.string.sos_notif_help_title)
+        val phrase = ctx.getString(R.string.sos_notif_help_text)
+        fun capture(nom: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/aide-$nom.png")
+        for (etape in SosDelivery.Stage.entries.filter { it < SosDelivery.Stage.HELP_COMING }) {
+            etat = etat.copy(sos = aide.copy(stage = SosTexts.stageRes(etape, false, SosDelivery.Advice.NONE)))
+            assertEquals(0, combien("aide-en-route"))
+        }
+        etat = etat.copy(sos = aide)
+        val premier = compose.onNodeWithTag("aide-en-route").fetchSemanticsNode()
+        assertEquals(0, combien("etat-sos"))
+        carteDesComplementsPresente()
+        entierementVisible("phrase-aide", phrase, false)
+        capture("accueil")
+        compose.onNodeWithTag("fin-accueil").performScrollTo()
+        for (page in ChildTab.entries) {
+            onglet = page
+            val n = compose.onNodeWithTag("aide-en-route").fetchSemanticsNode()
+            assertEquals(premier.id, n.id)
+            assertEquals(premier.boundsInRoot, n.boundsInRoot)
+            assertEquals(LiveRegionMode.Assertive, n.config[SemanticsProperties.LiveRegion])
+            assertEquals("$titre. $phrase", n.config[SemanticsProperties.Text].single().text)
+            assertEquals(1, compose.onAllNodesWithText(phrase, substring = true).fetchSemanticsNodes().size)
+            if (page == ChildTab.RULES) capture("regles")
+        }
+        onglet = ChildTab.HOME
+        etat = ScreenFixtures.state(profile = AgeProfile.YOUNG_CHILD, sos = aide.copy(alreadySent = true))
+        assertEquals(1, combien("sos-deja-lance"))
+        capture("jeune")
+        sombre = true
+        capture("sombre")
+        etat = etat.copy(sos = ScreenFixtures.sosTermine)
+        assertEquals(0, combien("aide-en-route"))
+    }
+
+    @Test @Config(qualifiers = "fr-rFR-w320dp-h568dp-xhdpi")
+    fun aideSurPetitEcran() = verifierSecoursAvecAide("320")
+
+    @Test @Config(qualifiers = "fr-rFR-w568dp-h320dp-land-xhdpi")
+    fun aideEnPaysage() = verifierSecoursAvecAide("paysage")
+
+    private fun verifierSecoursAvecAide(format: String) {
+        var etat by mutableStateOf(ScreenFixtures.state())
+        var zoom by mutableStateOf(1f)
+        var appuis = 0
+        var numero: String? = null
+        val gestes = object : ChildActions {
+            override fun sos() { appuis++ }
+            override fun dial(number: String?) { numero = number }
+        }
+        compose.setContent {
+            ChildTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, zoom)) {
+                    ChildApp(etat, gestes, ChildTab.HOME, onTab = {}, onSosCardVisible = {})
+                }
+            }
+        }
+        for (profil in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) for (taille in listOf(1f, 2f)) {
+            zoom = taille
+            etat = ScreenFixtures.state(profile = profil)
+            val avant = cadreSos()
+            etat = etat.copy(sos = aide)
+            entierementVisible("titre-aide", "Aide en route", false)
+            verifierSosEt112()
+            assertEquals(avant, cadreSos())
+            val bandeau = compose.onNodeWithTag("aide-en-route").fetchSemanticsNode().boundsInRoot
+            val page = compose.onNodeWithTag("page-accueil").fetchSemanticsNode().boundsInRoot
+            assertTrue(bandeau.bottom <= page.top + 1f)
+            if (taille == 2f) compose.onRoot().captureRoboImage("build/outputs/roborazzi/aide-$format-$profil-200.png")
+            numero = null
+            val avantAppui = appuis
+            compose.onNodeWithTag("urgence-bouton").performClick()
+            compose.onNodeWithTag("sos-bouton").performClick()
+            compose.waitForIdle()
+            assertEquals(fr.controleparental.child.Config.EMERGENCY_NUMBER, numero)
+            assertEquals(avantAppui + 1, appuis)
         }
     }
 
