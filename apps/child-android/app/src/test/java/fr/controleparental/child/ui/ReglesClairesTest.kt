@@ -15,6 +15,8 @@ import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.BlockReason
 import fr.controleparental.child.enforce.Decision
 import fr.controleparental.child.enforce.TodayStatus
+import fr.controleparental.child.enforce.RuleSet
+import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.UiText
@@ -72,6 +74,27 @@ class ReglesClairesTest {
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/fini-$profile.png")
             tab = ChildTab.RULES
             compose.waitForIdle()
+        }
+    }
+
+    @Test fun bravoResteAfficheEntreDeuxPublicationsAMinuteChangee() {
+        val zone = java.time.ZoneId.of("Europe/Paris")
+        val jour = java.time.LocalDate.of(2026, 12, 8).atStartOfDay(zone).toInstant().toEpochMilli()
+        val heure = jour + 18 * 3_600_000L
+        val base = ScreenFixtures.state()
+        val play = TodayStatus.Play(jeu, Decision.ALLOW.copy(remainingMs = 600_000L))
+        fun accueil(ecran: Long, moteur: Long) = base.copy(today = TodaySummary.of(
+            RuleSet.EMPTY.copy(), TodayStatus.Snapshot(0, 60, moteur, jour, play = play), ecran, zone))
+        var state by mutableStateOf(accueil(heure - 20_000, heure - 14_000))
+        compose.setContent {
+            ChildTheme { ChildApp(state, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) }
+        }
+        compose.onNodeWithTag("fini").performScrollTo().performClick()
+        compose.onNodeWithTag("bravo").assertExists()
+        for (moteur in listOf(heure - 14_000, heure + 1_000)) {
+            state = accueil(heure, moteur)
+            compose.onNodeWithTag("bravo").assertExists()
+            compose.onNodeWithText(context.getString(R.string.play_unknown)).assertDoesNotExist()
         }
     }
 

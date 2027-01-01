@@ -1,6 +1,8 @@
 package fr.controleparental.child.ui
 
 import fr.controleparental.child.enforce.AccessPolicyData
+import fr.controleparental.child.enforce.BlockReason
+import fr.controleparental.child.enforce.Decision
 import fr.controleparental.child.enforce.RuleSet
 import fr.controleparental.child.enforce.ScheduleData
 import fr.controleparental.child.enforce.ScheduleWindowData
@@ -55,6 +57,45 @@ class TodaySummaryTest {
         assertNull(TodaySummary.of(rules(60), snap, now + 60_000, zone).play)
         assertNull(TodaySummary.of(rules(60), snap.copy(dayStartMs = 0), now, zone).play)
         assertNull(TodaySummary.of(rules(60), null, now, zone).play)
+    }
+
+    @Test fun verdictStableChaqueSecondePendantCinqMinutes() {
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        val rules = rules(60)
+        for (decision in listOf(Decision.ALLOW, Decision(true, BlockReason.BLOCK_APP))) {
+            val play = TodayStatus.Play(app, decision)
+            // Écran toutes les 20 s, moteur toutes les 15 s, dans les deux ordres à chaque minute.
+            for (retardEcran in listOf(0, 1)) {
+                var ecran = now
+                var moteur = now
+                for (seconde in 0..300) {
+                    if (seconde % 20 == retardEcran) ecran = now + seconde * 1000L
+                    if (seconde % 15 == 1 - retardEcran) moteur = now + seconde * 1000L
+                    val snap = snapshot(0, 60, moteur).copy(play = play)
+                    assertEquals("seconde $seconde, retard écran $retardEcran", play,
+                        TodaySummary.of(rules, snap, ecran, zone).play)
+                }
+            }
+        }
+    }
+
+    @Test fun uneDecisionExpireAuChangementAnnonceOuSiLeMoteurNePubliePlus() {
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        fun verdict(d: Decision, moteur: Long, ecran: Long) =
+            TodaySummary.of(rules(60), snapshot(0, 60, moteur).copy(play = TodayStatus.Play(app, d)), ecran, zone).play
+        val limite = 18 * 60
+        val avant = now - 1_000
+        for (d in listOf(
+            Decision.ALLOW.copy(scheduleInMinutes = 1, scheduleStartMinuteOfDay = limite),
+            Decision(true, BlockReason.SCHEDULE_DOWNTIME, untilMinuteOfDay = limite),
+            Decision(true, BlockReason.PAUSED, pauseEndMinute = limite),
+        )) {
+            assertEquals(d, verdict(d, avant, avant)?.decision)
+            assertNull(verdict(d, avant, now))
+        }
+        assertEquals(Decision.ALLOW, verdict(Decision.ALLOW, now, avant)?.decision)
+        assertNull(verdict(Decision.ALLOW, now, now + 30_000))
+        assertNull(verdict(Decision.ALLOW, now + 30_000, now))
     }
 
     @Test fun uneLongueLectureNePerdAucuneRegle() {
