@@ -115,15 +115,16 @@ private fun rememberTilt(visible: Boolean): State<Offset> {
 
 /** Le décor est borné à cette zone sans texte. Les secours restent hors de ce dessin. */
 @Composable
-internal fun SkyHorizon(sky: HomeSky, fraction: Float?) {
+internal fun SkyHorizon(sky: HomeSky, fraction: Float?, flower: Boolean = fraction != null) {
     val c = ChildThemeColors.current
     val paper = androidx.compose.material3.MaterialTheme.colorScheme.background
     val top = Color(sky.top(c.dark))
     var visible by remember { mutableStateOf(false) }
     val tilt = rememberTilt(visible)
     // Transition finie seulement lors d'un changement du temps fourni par le moteur.
-    val progress = fraction?.let { animateFloatAsState(it, tween(550), label = "temps-restant") }
-    Canvas(Modifier.fillMaxWidth().height(if (fraction != null) 210.dp else 92.dp).testTag("horizon").clipToBounds().onGloballyPositioned { visible = it.boundsInWindow().height > 0f }) {
+    // [flower] sans [fraction] : calcul pas encore connu, la fleur garde sa place puis s'ouvre.
+    val progress = if (flower) animateFloatAsState(fraction ?: 0f, tween(550), label = "temps-restant") else null
+    Canvas(Modifier.fillMaxWidth().height(if (flower) 210.dp else 92.dp).testTag("horizon").clipToBounds().onGloballyPositioned { visible = it.boundsInWindow().height > 0f }) {
         val sunset = sky == HomeSky.SUNSET
         val stops = when {
             sunset && c.dark -> listOf(top, Color(0xFF653D42), Color(0xFF925B41), paper)

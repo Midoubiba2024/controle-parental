@@ -84,7 +84,7 @@ select t.act(:'P', false); set role authenticated;
 update public.devices set revoked_at = now() where id = :'tab';
 reset role;
 select t.act(:'A1', true); set role authenticated;
-select t.ok((public.usage_share(:'tel', current_date, 60000) ->> 'others') = '0', '40 une tablette retirée ne compte plus');
+select t.ok((public.usage_share(:'tel', current_date, 60000) ->> 'others') = '0', '40 une tablette retirée, sans temps relevé aujourd''hui, ne compte plus');
 reset role;
 select t.ok(not has_function_privilege('anon', 'public.usage_share(uuid,date,bigint,jsonb,jsonb)', 'execute'), '40 rien d''ouvert à un visiteur anonyme');
 

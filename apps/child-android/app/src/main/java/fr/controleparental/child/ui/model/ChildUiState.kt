@@ -79,9 +79,10 @@ data class SosUi(
 /**
  * « Aujourd'hui » : [limitMinutes] = limite du jour (bonus compris) s'il en existe une ;
  * [remainingMinutes] = temps restant d'après le moteur de règles, null s'il n'est pas
- * connu à l'instant (pas d'anneau alors) ; [nextPauseMinuteOfDay] = début de la
+ * connu à l'instant (la fleur et sa place restent, sans chiffre) ; [nextPauseMinuteOfDay] = début de la
  * prochaine pause du soir aujourd'hui ; [otherDevicesMinutes] = part du temps déjà utilisé
- * passée sur un autre appareil de l'enfant (limite commune), null si aucune.
+ * passée sur un autre appareil de l'enfant (limite commune), null si aucune ;
+ * [earlierMinutes] = part passée aujourd'hui avant la nouvelle installation de l'appli.
  */
 data class TodayUi(
     val localTime: java.time.LocalDateTime,
@@ -91,6 +92,7 @@ data class TodayUi(
     val remainingMinutes: Int? = null,
     val nextPauseMinuteOfDay: Int? = null,
     val otherDevicesMinutes: Int? = null,
+    val earlierMinutes: Int? = null,
 )
 
 data class ParentMessageUi(

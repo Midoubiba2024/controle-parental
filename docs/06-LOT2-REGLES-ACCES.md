@@ -451,6 +451,12 @@ compte ensemble, pour la limite du jour, celle d'une catégorie et celle d'une a
   ou si les parents choisissent une limite par appareil.
 - L'enfant le voit sur son accueil : « Tu as déjà utilisé 25 min sur ton autre appareil : ce
   temps compte aussi. » (invariant a).
+- **Application réinstallée dans la journée** (migration 0119) : le temps déjà relevé ce jour-là
+  par un appareil retiré depuis compte aussi. Le serveur en donne la somme, calculée depuis
+  `usage_daily` avec la règle de la console : l'application des parents et celle de l'enfant
+  affichent le même temps, et réinstaller ne redonne pas une journée neuve. Le téléphone ne lit
+  toujours rien d'avant son appairage (invariant c) et rien de plus n'est gardé. L'enfant le
+  lit : « Tu avais déjà utilisé 1 h 24 aujourd'hui, avant la nouvelle installation… ».
 
 ## « À table ! » et mode vacances (migration 0101)
 

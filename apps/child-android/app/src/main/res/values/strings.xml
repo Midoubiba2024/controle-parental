@@ -584,9 +584,14 @@
     <string name="home_limit">Limite : %1$s</string>
     <string name="home_remaining">Encore %1$s</string>
     <string name="home_other_devices">Tu as déjà utilisé %1$s sur ton autre appareil : ce temps compte aussi.</string>
+    <!-- Application installée de nouveau dans la journée. %1$s = durée. -->
+    <string name="home_earlier_today">Tu avais déjà utilisé %1$s aujourd\'hui, avant la nouvelle installation de l\'application : ce temps compte aussi.</string>
     <!-- Lecteur d'écran : %1$s = temps restant, %2$s = limite du jour. -->
     <string name="home_remaining_a11y">%1$s restantes sur %2$s aujourd\'hui</string>
-    <string name="home_usage_unknown">Le temps déjà utilisé n\'est pas encore connu.</string>
+    <!-- Le temps déjà utilisé n'est pas encore connu : même place, même taille que le temps restant. -->
+    <string name="home_computing">Calcul du temps…</string>
+    <!-- Lecteur d'écran : %1$s = limite du jour. -->
+    <string name="home_computing_a11y">Calcul du temps restant. Limite : %1$s aujourd\'hui</string>
     <string name="home_no_limit">Pas de limite de temps aujourd\'hui.</string>
     <!-- %1$s = heure de début de la pause du soir. -->
     <string name="home_next_pause">Pause dès %1$s</string>

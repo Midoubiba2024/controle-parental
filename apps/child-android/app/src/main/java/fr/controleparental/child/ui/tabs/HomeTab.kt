@@ -115,7 +115,7 @@ fun HomeTab(
                 Greeting(state, sky, avatar, onStyle, deviceButton)
                 if (!sos.ended) topBanner()
             }
-            SkyHorizon(sky, TodaySummary.ringFraction(state.today))
+            SkyHorizon(sky, TodaySummary.ringFraction(state.today), flower = state.today.limitMinutes != null)
             Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = ScreenPadding),
                 verticalArrangement = Arrangement.spacedBy(BlockGap),
             ) {
@@ -222,33 +222,31 @@ private fun TodayDetails(today: TodayUi, rulesKnown: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (limit != null && left != null) {
-            val remaining = durationText(left).text()
+        if (limit != null) {
+            // Une seule présentation, que le temps utilisé soit déjà connu ou non : seuls les mots changent.
+            val remaining = left?.let { durationText(it).text() }
             val total = durationText(limit).text()
-            val spoken = stringResource(R.string.home_remaining_a11y, remaining, total)
+            val title = if (remaining == null) stringResource(R.string.home_computing)
+                else stringResource(if (c.young) R.string.home_young_still else R.string.home_remaining, remaining)
+            val under = stringResource(if (remaining == null) R.string.home_limit else R.string.home_total, total)
+            val spoken = if (remaining == null) stringResource(R.string.home_computing_a11y, total)
+                else stringResource(R.string.home_remaining_a11y, remaining, total)
             Column(
                 Modifier.testTag("temps-restant").clearAndSetSemantics { contentDescription = spoken },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    stringResource(if (c.young) R.string.home_young_still else R.string.home_remaining, remaining),
-                    style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center,
-                )
-                Text(stringResource(R.string.home_total, total), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                Text(title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                Text(under, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
-        } else if (limit != null || (rulesKnown && !c.young)) {
+        } else if (rulesKnown && !c.young) {
             Text(stringResource(R.string.home_today_title), style = MaterialTheme.typography.titleMedium)
-            if (limit != null) {
-                Text(stringResource(R.string.home_limit, durationText(limit).text()), style = MaterialTheme.typography.titleSmall)
-                if (!c.young) Text(stringResource(R.string.home_usage_unknown), color = c.inkSecondary, textAlign = TextAlign.Center)
-            } else {
-                Text(stringResource(R.string.home_no_limit), textAlign = TextAlign.Center)
+            Text(stringResource(R.string.home_no_limit), textAlign = TextAlign.Center)
+        }
+        listOf(R.string.home_earlier_today to today.earlierMinutes, R.string.home_other_devices to today.otherDevicesMinutes)
+            .forEach { (text, minutes) ->
+                if (minutes != null) Text(stringResource(text, durationText(minutes).text()), style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkSecondary, textAlign = TextAlign.Center)
             }
-        }
-        today.otherDevicesMinutes?.let {
-            Text(stringResource(R.string.home_other_devices, durationText(it).text()), style = MaterialTheme.typography.bodyMedium,
-                color = c.inkSecondary, textAlign = TextAlign.Center)
-        }
         if (pause != null) {
             Row(
                 Modifier.clip(MaterialTheme.shapes.medium).background(c.brandSoft).padding(horizontal = 12.dp, vertical = 6.dp),
