@@ -37,6 +37,8 @@ import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.mydata.CallConsentUi
+import fr.controleparental.child.ui.tabs.StylePage
+import fr.controleparental.child.ui.theme.ChildStyle
 import fr.controleparental.child.ui.tabs.CoranActions
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
@@ -222,6 +224,12 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
                     out += Scenario("cartes-$age-$suffix", dark, scale, app(state, ChildTab.HOME), "accueil-coran")
                 }
+            }
+            for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                val page: @Composable () -> Unit = { StylePage(ChildStyle(), {}, {}) }
+                out += Scenario("mon-style-$suffix", dark, scale, page)
+                out += Scenario("mon-style-texte-$suffix", dark, scale, page, "texte-grand")
             }
             // Les deux accueils Amana figurent déjà dans la série de référence.
             for (look in Look.entries) for (profile in AgeProfile.entries) {

@@ -790,6 +790,20 @@
     <string name="messages_attach_duration_sec">%1$d s</string>
     <string name="messages_attach_meta_with_duration">%1$s · %2$s</string>
     <string name="settings_version">Version</string>
+    <string name="style_title">Mon style</string>
+    <string name="style_done">Terminé</string>
+    <string name="style_colors">Mes couleurs</string>
+    <string name="style_image">Mon image</string>
+    <string name="style_avatar_button">Mon style, image %1$s</string>
+    <string name="style_unicorn">Licorne</string>
+    <string name="style_dolphin">Dauphin</string>
+    <string name="style_fox">Renard</string>
+    <string name="style_moon">Lune</string>
+    <string name="style_princess">Princesse</string>
+    <string name="style_ocean">Océan</string>
+    <string name="style_forest">Forêt</string>
+    <string name="style_night">Nuit étoilée</string>
+    <string name="style_large" formatted="false">Grand texte (au moins 125 %)</string>
     <string name="settings_display_title">Affichage</string>
     <string name="settings_text_size">Taille du texte</string>
     <string name="settings_text_size_value">Celle du téléphone</string>

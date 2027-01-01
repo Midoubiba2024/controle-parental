@@ -21,6 +21,12 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Density
+import fr.controleparental.child.ui.theme.ChildStyle
+import fr.controleparental.child.ui.theme.StylePreferences
+import fr.controleparental.child.ui.tabs.StylePage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,11 +109,21 @@ fun ChildApp(
     /** Part de la carte d’état du SOS à l’écran (null = pas encore mesurée). */
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit = {},
-    look: Look = Look.AMANA,
+    look: Look? = null,
     coran: @Composable (Boolean) -> Unit = { CoranHost(it) },
 ) {
-    ChildTheme(darkTheme = ChildThemeColors.current.dark, look = look, young = state.profile.simpleHome) {
-        ChildTabs(state, actions, tab, onTab, onSosCardVisible, topBanner, coran)
+    val context = LocalContext.current
+    val prefs = remember(context) { StylePreferences(context) }
+    var style by remember(prefs, look) { mutableStateOf(look?.let { ChildStyle(look = it) } ?: prefs.read()) }
+    val density = LocalDensity.current
+    val scaled = remember(density, style.large) { Density(density.density, style.scale(density.fontScale)) }
+    CompositionLocalProvider(LocalDensity provides scaled) {
+        ChildTheme(darkTheme = ChildThemeColors.current.dark, look = style.look, young = state.profile.simpleHome) {
+            ChildTabs(state, actions, tab, onTab, onSosCardVisible, topBanner, coran, style) {
+                style = it
+                prefs.save(it)
+            }
+        }
     }
 }
 
@@ -121,6 +137,8 @@ private fun ChildTabs(
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit,
     coran: @Composable (Boolean) -> Unit,
+    style: ChildStyle,
+    onStyle: (ChildStyle) -> Unit,
 ) {
     val c = ChildThemeColors.current
     // Libellés des onglets : 14 sp, agrandis au plus de 20 % avec la taille du texte du
@@ -143,8 +161,12 @@ private fun ChildTabs(
     // Pastille sur la roue « Appareil » : nombre d'autorisations nécessaires à corriger.
     val toFix = PermissionGroups.of(state.settings.permissions).toFix.size
     val badgeDescription = pluralStringResource(R.plurals.settings_badge_description, toFix, toFix)
+    var styleOrigin by rememberSaveable { mutableStateOf<ChildTab?>(null) }
     val deviceButton: @Composable () -> Unit = {
-        DeviceButton(selected = tab == ChildTab.SETTINGS, toFix = toFix, badge = badgeDescription) { onTab(ChildTab.SETTINGS) }
+        DeviceButton(selected = tab == ChildTab.SETTINGS, toFix = toFix, badge = badgeDescription) {
+            styleOrigin = null
+            onTab(ChildTab.SETTINGS)
+        }
     }
     val assentBadge = stringResource(R.string.rights_assent_none)
     // L’accueil s’ouvre toujours en haut, sur l’état du SOS ; un appui sur « Accueil » y ramène.
@@ -156,6 +178,7 @@ private fun ChildTabs(
     LaunchedEffect(tab) {
         if (tab == shownTab) return@LaunchedEffect
         shownTab = tab
+        if (tab != ChildTab.SETTINGS) styleOrigin = null
         if (tab != ChildTab.CORAN) resumeReading = false
         if (tab == ChildTab.HOME) homeScroll.scrollTo(0)
     }
@@ -230,6 +253,11 @@ private fun ChildTabs(
                 if (page != MyDataPage.NONE) CompliancePage(state.compliance, actions) else when (tab) {
                     ChildTab.HOME -> HomeTab(
                         state, actions, homeScroll, onSosCardVisible, deviceButton, topBanner,
+                        avatar = style.image(c.young),
+                        onStyle = {
+                            styleOrigin = ChildTab.HOME
+                            onTab(ChildTab.SETTINGS)
+                        },
                         onOpenShared = { onTab(ChildTab.SHARED) },
                         onOpenCoran = {
                             resumeReading = true
@@ -240,7 +268,15 @@ private fun ChildTabs(
                     ChildTab.CORAN -> coran(resumeReading)
                     ChildTab.RULES -> RulesTab(state.rules, actions)
                     ChildTab.SHARED -> SharedTab(state.shared, actions, state.compliance, onOpenDevice = { onTab(ChildTab.SETTINGS) })
-                    ChildTab.SETTINGS -> SettingsTab(state.settings, state.reinforced, actions)
+                    ChildTab.SETTINGS -> if (styleOrigin != null) {
+                        StylePage(style, onStyle) {
+                            val origin = styleOrigin
+                            styleOrigin = null
+                            if (origin == ChildTab.HOME) onTab(ChildTab.HOME)
+                        }
+                    } else {
+                        SettingsTab(state.settings, state.reinforced, actions, style.large) { styleOrigin = ChildTab.SETTINGS }
+                    }
                 }
             }
         }

@@ -1,6 +1,10 @@
 package fr.controleparental.child.ui.tabs
 
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import fr.controleparental.child.ui.components.AvatarPicture
+import fr.controleparental.child.ui.theme.Avatar
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.CircleShape
 import fr.controleparental.child.ui.components.AppLogo
@@ -81,6 +85,8 @@ fun HomeTab(
     onSosCardVisible: (Float?) -> Unit,
     deviceButton: @Composable () -> Unit,
     topBanner: @Composable () -> Unit,
+    avatar: Avatar,
+    onStyle: () -> Unit,
     onOpenShared: () -> Unit,
     onOpenCoran: () -> Unit,
 ) {
@@ -100,7 +106,7 @@ fun HomeTab(
             ) {
                 ShortVersionLine(state.settings.versionCode, color = Color(sky.ink(ChildThemeColors.current.dark)))
                 SosDetails(sos, actions, onSosCardVisible)
-                Greeting(state, sky, deviceButton)
+                Greeting(state, sky, avatar, onStyle, deviceButton)
                 topBanner()
             }
             SkyHorizon(sky, TodaySummary.ringFraction(state.today))
@@ -128,7 +134,7 @@ fun HomeTab(
 }
 
 @Composable
-private fun Greeting(state: ChildUiState, sky: HomeSky, deviceButton: @Composable () -> Unit) {
+private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle: () -> Unit, deviceButton: @Composable () -> Unit) {
     val c = ChildThemeColors.current
     val ink = Color(sky.ink(c.dark))
     val young = state.profile.simpleHome
@@ -146,13 +152,16 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, deviceButton: @Composabl
     val large = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppLogo(42.dp, lightLetters = c.dark || sky.evening)
+            val label = stringResource(R.string.style_avatar_button, stringResource(avatar.title))
+            AvatarPicture(avatar, Modifier.testTag("accueil-style").clickable(role = Role.Button, onClick = onStyle)
+                .semantics { contentDescription = label })
             Column(Modifier.weight(1f)) {
                 if (!large) {
                     Text(greeting, color = ink, style = MaterialTheme.typography.headlineSmall)
                     Text(stringResource(R.string.home_date_time, date, time), color = ink, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            AppLogo(36.dp, lightLetters = c.dark || sky.evening)
             Box(Modifier.background(MaterialTheme.colorScheme.surface, CircleShape)) { deviceButton() }
         }
         if (large) {
