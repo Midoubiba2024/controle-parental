@@ -104,7 +104,7 @@ fun ChildApp(
     /** Part du bloc SOS de l'accueil à l'écran (null = pas encore mesurée). */
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit = {},
-    look: Look = Look.PRINCESS,
+    look: Look = Look.AMANA,
     coran: @Composable () -> Unit = { CoranHost() },
 ) {
     ChildTheme(darkTheme = ChildThemeColors.current.dark, look = look, young = state.profile.simpleHome) {

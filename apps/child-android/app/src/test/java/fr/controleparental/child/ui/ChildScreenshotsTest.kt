@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui
 
 import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -12,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -73,7 +76,20 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
         compose.setContent {
             ChildTheme(darkTheme = scenario.dark) {
                 val d = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(d.density, scenario.fontScale)) {
+                // Les ressources XML du logo doivent suivre la même nuit que le thème Compose.
+                val context = LocalContext.current
+                val themed = remember(context, scenario.dark) {
+                    ContextThemeWrapper(context, context.theme).apply {
+                        applyOverrideConfiguration(Configuration().apply {
+                            uiMode = if (scenario.dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                        })
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalContext provides themed,
+                    LocalConfiguration provides themed.resources.configuration,
+                    LocalDensity provides Density(d.density, scenario.fontScale),
+                ) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { scenario.content() }
                 }
             }
@@ -85,7 +101,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
 
     companion object {
 
-        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, look: Look = Look.PRINCESS): @Composable () -> Unit = {
+        private fun app(state: fr.controleparental.child.ui.model.ChildUiState, tab: ChildTab, look: Look = Look.AMANA): @Composable () -> Unit = {
             ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {}, look = look)
         }
 
@@ -184,9 +200,9 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("$nom-$suffixe", dark, scale, contenu ?: pause(dark, scale))
                 }
             }
-            // Les deux accueils Princesse figurent déjà dans la série de référence.
+            // Les deux accueils Amana figurent déjà dans la série de référence.
             for (look in Look.entries) for (profile in AgeProfile.entries) {
-                if (look == Look.PRINCESS && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue
+                if (look == Look.AMANA && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue
                 val home = app(ScreenFixtures.state(profile = profile), ChildTab.HOME, look)
                 for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
                     val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"

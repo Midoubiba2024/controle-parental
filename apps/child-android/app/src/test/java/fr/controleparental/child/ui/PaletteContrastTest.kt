@@ -20,6 +20,7 @@ class PaletteContrastTest {
             val p = look.palette(dark, profile.simpleHome)
             verifier("$look sombre=$dark profil=$profile", p)
             val reference = if (dark) Palette.Sombre else Palette.Clair
+            if (look == Look.AMANA) assertEquals(reference, p)
             assertEquals(reference.sos, p.sos)
             assertEquals(reference.surSos, p.surSos)
             assertEquals(reference.sosTexte, p.sosTexte)
@@ -47,6 +48,7 @@ class PaletteContrastTest {
         for ((dossier, p) in listOf("values" to Palette.Clair, "values-night" to Palette.Sombre)) {
             val c = couleurs(dossier)
             val attendu = mapOf(
+                "charte_bordure" to p.bordure, "ic_launcher_background" to p.fond,
                 "charte_fond" to p.fond, "charte_carte" to p.carte, "charte_encre" to p.encre,
                 "charte_secondaire" to p.secondaire, "charte_marque" to p.marque, "charte_sur_marque" to p.surMarque,
                 "charte_sarcelle" to p.sarcelle, "charte_sur_sarcelle" to p.surSarcelle,
@@ -55,6 +57,7 @@ class PaletteContrastTest {
             for ((nom, valeur) in attendu) {
                 assertTrue("$dossier/colors.xml : $nom = ${c[nom]?.toString(16)} au lieu de ${valeur.toString(16)}", c[nom] == valeur)
             }
+            assertTrue("$dossier : signature du logo", Palette.contrast(c.getValue("amana_encre"), p.fond) >= 4.5)
             // Couples de l'écran de pause (vues classiques).
             for ((t, f) in listOf("charte_encre" to "charte_fond", "charte_secondaire" to "charte_fond",
                 "charte_sur_marque" to "charte_marque", "charte_sur_sarcelle" to "charte_sarcelle",

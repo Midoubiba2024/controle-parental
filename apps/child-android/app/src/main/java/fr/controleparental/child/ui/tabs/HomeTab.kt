@@ -2,6 +2,7 @@ package fr.controleparental.child.ui.tabs
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,6 @@ import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.CardTitle
-import fr.controleparental.child.ui.components.CardButton
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.PrimaryButton
@@ -255,21 +255,22 @@ fun TimeRing(
 }
 
 @Composable
-private fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
+internal fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
-    ChildCard(color = c.messageBg, borderColor = c.messageBorder) {
+    ChildCard(color = c.homeMessage, contentColor = c.onHomeCard, borderColor = null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(ChildIcons.Message, bg = c.brandSoft, tint = c.brandDark, size = 34.dp, iconSize = 18.dp)
+            IconBadge(ChildIcons.Message, bg = c.gold, tint = c.onGold, size = 34.dp, iconSize = 18.dp)
             Spacer(Modifier.width(10.dp))
-            Text(
-                messageHeader(message),
-                style = MaterialTheme.typography.labelMedium,
-                color = c.messageTitle,
-            )
+            Text(messageHeader(message), style = MaterialTheme.typography.labelMedium)
         }
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
         ListenButton(message.id, message.body)
-        OpenMessagesButton(actions)
+        PrimaryButton(
+            text = stringResource(R.string.home_open_messages), onClick = actions::openMessages,
+            modifier = Modifier.testTag("messages-ouvrir"),
+            container = MaterialTheme.colorScheme.surface, content = MaterialTheme.colorScheme.onSurface,
+            minHeight = if (c.young) 56.dp else 48.dp,
+        )
     }
 }
 
@@ -292,15 +293,6 @@ fun messageHeader(message: ParentMessageUi): String {
         message.minuteOfDay != null -> stringResource(R.string.home_message_header_time, UiText.TimeOfDay(message.minuteOfDay).text())
         else -> stringResource(R.string.parent_message_title)
     }
-}
-
-/** « Ouvrir et répondre » : mène à l'onglet « Messages ». */
-@Composable
-fun OpenMessagesButton(actions: ChildActions) {
-    CardButton(
-        stringResource(R.string.home_open_messages), onClick = actions::openMessages,
-        modifier = Modifier.fillMaxWidth().testTag("messages-ouvrir"),
-    )
 }
 
 /** Messages de cet appairage qui ne sont plus mis en avant : un appui ouvre l'onglet « Messages ». */
@@ -333,8 +325,9 @@ fun ExtraTimeBlock(extra: ExtraTimeUi, actions: ChildActions) {
             text = stringResource(if (extra.sending) R.string.sos_sending else R.string.home_request_more_time),
             onClick = { actions.requestExtraTime() },
             icon = ChildIcons.PlusCircle,
-            container = c.teal,
-            content = c.onTeal,
+            modifier = if (c.young) Modifier else Modifier.border(1.dp, c.gold, MaterialTheme.shapes.medium),
+            container = if (c.young) c.gold else MaterialTheme.colorScheme.surface,
+            content = if (c.young) c.onGold else MaterialTheme.colorScheme.onSurface,
             enabled = extra.canRequest,
         )
     }

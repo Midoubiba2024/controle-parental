@@ -6,12 +6,12 @@
   vérifiés par PaletteContrastTest.
 -->
 <resources>
-    <color name="charte_fond">#FBFAFF</color>
-    <color name="charte_carte">#FFFFFF</color>
-    <color name="charte_bordure">#DAD7EB</color>
-    <color name="charte_encre">#211D3C</color>
-    <color name="charte_secondaire">#57516F</color>
-    <color name="charte_marque">#574499</color>
+    <color name="charte_fond">#FBF3E6</color>
+    <color name="charte_carte">#FFFAF0</color>
+    <color name="charte_bordure">#E5D3B8</color>
+    <color name="charte_encre">#22343E</color>
+    <color name="charte_secondaire">#4C5B63</color>
+    <color name="charte_marque">#2D4956</color>
     <color name="charte_sur_marque">#FFFFFF</color>
     <color name="charte_sarcelle">#1F6F6B</color>
     <color name="charte_sur_sarcelle">#FFFFFF</color>
@@ -19,7 +19,7 @@
     <color name="charte_sos_texte">#A21F1F</color>
     <color name="charte_attention_fond">#FCEBD9</color>
     <color name="charte_attention_encre">#7A3E06</color>
-    <color name="ic_launcher_background">#FBF3E5</color>
+    <color name="ic_launcher_background">#FBF3E6</color>
     <color name="amana_encre">#2D4956</color>
     <color name="amana_terre">#BE6C54</color>
     <color name="amana_or">#CF9C66</color>

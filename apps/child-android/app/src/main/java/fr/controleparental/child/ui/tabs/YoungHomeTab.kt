@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.ChildActions
-import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
 import fr.controleparental.child.ui.components.ChildCard
@@ -111,18 +110,7 @@ fun YoungHomeTab(
             }
         }
         // LOT 24 — seulement le dernier message, de moins de 24 h, de l'appairage courant.
-        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { m ->
-            ChildCard(color = c.messageBg, borderColor = c.messageBorder, radius = 28.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(ChildIcons.Message, contentDescription = null, tint = c.messageTitle, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.parent_message_title), style = MaterialTheme.typography.labelMedium, color = c.messageTitle)
-                }
-                Text(m.body, style = MaterialTheme.typography.bodyLarge)
-                ListenButton(m.id, m.body)
-                OpenMessagesButton(actions)
-            }
-        }
+        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
         state.extraTime?.let { ExtraTimeBlock(it, actions) }
         TextButton(onClick = onOpenShared, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.home_young_shared_link), style = MaterialTheme.typography.labelMedium)
