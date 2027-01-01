@@ -238,20 +238,31 @@ object ClockRebase {
     }
 
     /**
-     * Lot B7 (§4.2) — Défaut autour de minuit : si l'heure du téléphone est avancée après minuit,
-     * Android re-date l'usage de la veille d'autant et l'amène dans le nouveau jour, où il serait
-     * compté une seconde fois. Borne le début du jour [[dayStartMs], [dayEndMs]) à `dayStartMs + décalage`
-     * pour le décalage positif net survenu pendant ce jour (jamais au-delà de [dayEndMs]).
+     * Lot B7 (§4.2) — Défaut autour de minuit : quand l'heure du téléphone change, Android
+     * re-date l'usage de la veille et peut l'amener dans le nouveau jour, où il serait compté
+     * une seconde fois. Borne le début du jour [[dayStartMs], [dayEndMs]) à la position la plus
+     * tardive qu'un usage de la VEILLE peut occuper après tous les changements connus.
+     *
+     * Juste avant un changement, l'heure valait `observée - écart` ; la veille s'arrêtait donc au
+     * plus tard à cette heure, ou à minuit si elle était passée. Cet usage a ensuite suivi ce
+     * changement et TOUS les suivants. Le jour du changement n'entre pas en compte : une avance
+     * d'avant minuit suivie d'un petit recul laisse la veille dans le nouveau jour, alors que
+     * l'heure observée à l'avance est encore à venir (essai S19.2 passé à minuit).
      */
     fun dayStartFloor(dayStartMs: Long, dayEndMs: Long, s: State): Long {
         if (s.changes.isEmpty() || dayEndMs <= dayStartMs) return dayStartMs
-        var netInDay = 0L
-        val count = minOf(s.changes.size, s.changeWalls.size)
-        for (i in 0 until count) {
+        var floor = dayStartMs
+        var shiftAfter = 0L
+        for (i in minOf(s.changes.size, s.changeWalls.size) - 1 downTo 0) {
             val wall = s.changeWalls[i]
-            if (wall in dayStartMs until dayEndMs) netInDay += s.changes[i]
+            val merged = i == 0 && s.seq > s.changes.size
+            // Bloc fusionné : ordre et heures exacts perdus, on borne au plus tard.
+            val before = if (merged) maxOf(wall, wall - s.changes[i]) else wall - s.changes[i]
+            val shift = shiftAfter + if (merged) maxOf(s.changes[i], s.blockMax) else s.changes[i]
+            if (wall > 0L) floor = maxOf(floor, minOf(dayStartMs, before) + shift)
+            shiftAfter += s.changes[i]
         }
-        return if (netInDay > 0L) minOf(dayEndMs, dayStartMs + netInDay) else dayStartMs
+        return minOf(dayEndMs, floor)
     }
 
     /**
