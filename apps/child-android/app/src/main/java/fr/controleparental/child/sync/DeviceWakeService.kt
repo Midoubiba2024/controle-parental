@@ -92,7 +92,13 @@ object DeviceWakeClient {
     @Synchronized
     private fun registration(context: Context): WakeRegistration {
         val app = context.applicationContext ?: context
-        return current ?: WakeRegistration(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // L'état observable et le minuteur appartiennent au même magasin que l'inscription.
+        current?.let {
+            if (it.uses(prefs)) return it
+            it.stopTimer()
+        }
+        return WakeRegistration(prefs) {
             scope.launch { runCatching { register(app) } }
         }.also { current = it }
     }

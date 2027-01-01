@@ -1,6 +1,7 @@
 package fr.controleparental.child.sync
 
 import android.app.Application
+import android.content.Context
 import android.content.pm.PackageInfo
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.data.CoffreDEssai
@@ -35,6 +36,8 @@ class WakeUpdateTest {
         shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = "com.google.android.gms" })
         // État de la v588 : distributeur mémorisé, sans confirmation et sans échéance.
         UnifiedPush.saveDistributor(app, app.packageName)
+        val prefs = app.getSharedPreferences("device_wake_push", Context.MODE_PRIVATE)
+        assertTrue(prefs.all.isEmpty())
         assertEquals(DeviceWakeClient.WakeStatus.Pending, DeviceWakeClient.status(app))
         val requests = mutableListOf<String>()
         val http = OkHttpClient.Builder().addInterceptor { chain ->
@@ -50,7 +53,8 @@ class WakeUpdateTest {
         }.build()
 
         // Même entrée que MY_PACKAGE_REPLACED et le démarrage du service, sans ouvrir l'écran.
-        assertTrue(DeviceWakeClient.register(app, http))
+        val started = DeviceWakeClient.register(app, http)
+        assertTrue("Inscription attendue, état obtenu : ${DeviceWakeClient.status(app)}", started)
         assertFalse(DeviceWakeClient.register(app, http))
         val broadcasts = shadowOf(app).broadcastIntents.filter {
             it.action == "org.unifiedpush.android.distributor.REGISTER" && it.`package` == app.packageName
@@ -61,5 +65,6 @@ class WakeUpdateTest {
         assertTrue(DeviceWakeClient.registerEndpoint(app, "https://exemple.invalid/reveil", "publique", "essai", http))
         assertEquals(listOf("device_push_vapid_key", "device_push_register"), requests)
         assertEquals(DeviceWakeClient.WakeStatus.Active, DeviceWakeClient.status(app))
+        assertEquals("active", prefs.getString("wake_state", null))
     }
 }

@@ -25,6 +25,10 @@ internal class WakeRegistration(
         schedule()
     }
 
+    fun uses(storage: SharedPreferences): Boolean = prefs === storage
+
+    fun stopTimer() = handler.removeCallbacks(timer)
+
     private fun readStatus(): WakeStatus = when (prefs.getString(STATE, null)) {
         "active" -> if (prefs.getString(ENDPOINT, null).isNullOrBlank()) WakeStatus.Pending else WakeStatus.Active
         "unavailable" -> WakeStatus.Unavailable(UnavailableReason.fromCode(prefs.getString(REASON, null)))
@@ -88,12 +92,12 @@ internal class WakeRegistration(
             .putLong(DEADLINE, now() + BACKOFF.first())
             .apply()
         state.value = WakeStatus.Active
-        handler.removeCallbacks(timer)
+        stopTimer()
     }
 
     @Synchronized
     fun clear() {
-        handler.removeCallbacks(timer)
+        stopTimer()
         prefs.edit().clear().apply()
         state.value = WakeStatus.Pending
     }
@@ -110,7 +114,7 @@ internal class WakeRegistration(
     }
 
     private fun schedule() {
-        handler.removeCallbacks(timer)
+        stopTimer()
         if (prefs.contains(DEADLINE) && state.value != WakeStatus.Active) {
             handler.postDelayed(timer, remaining().coerceIn(0L, BACKOFF.last()))
         }
