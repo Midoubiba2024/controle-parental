@@ -19,7 +19,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,8 +48,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Écran d'appairage (LOT 12, docs/14-APPAIRAGE.md §1) : code de 10 caractères
- * Crockford, normalisé à la frappe (majuscules, O→0, I/L→1, espaces et tirets
- * ignorés, U refusé), affiché `XXXXX-XXXXX`, collage tolérant.
+ * Crockford, normalisé à l'affichage et à l'envoi, affiché `XXXXX-XXXXX`.
  *
  * [notice] : raison d'un désenrôlement subi (session perdue, appareil retiré),
  * affichée en tête jusqu'au prochain essai. Appareil retiré avec statut de
@@ -188,26 +186,36 @@ internal fun PairingForm(
     }
 
     val busy = pairing.busy
-    val code = field.text
-    val canSubmit = PairingCode.isValid(code) && !busy && !blocked && !legacyBlocked
+    val canSubmit = PairingCode.isValid(field.text) && !busy && !blocked && !legacyBlocked
 
     fun submit() {
         if (!canSubmit) return
-        onSubmit(code)
+        onSubmit(PairingCode.normalize(field.text))
     }
 
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     OutlinedTextField(
         value = field,
         onValueChange = { input ->
-            // Sélection conservée ; un code valide collé remplace tout le champ.
             val edit = PairingCode.applyEdit(
-                field.text, field.selection.min, field.selection.max,
-                input.text, input.selection.min, input.selection.max,
+                field.text, field.selection.start, field.selection.end,
+                input.text, input.selection.start, input.selection.end,
+                keepTypedLetters = true,
             )
             rejectedChar = edit.rejected
             pasteRejected = edit.pasteRejected
-            field = TextFieldValue(edit.code, TextRange(edit.selStart, edit.selEnd))
+            val selection = TextRange(edit.selStart, edit.selEnd)
+            // Le clavier renvoie le mot entier. Sans sa composition, Compose ajoute
+            // chaque préfixe au précédent au lieu de le remplacer (1, 3, 6, 10).
+            field = when {
+                edit.code == input.text -> input
+                // Même un séparateur peut faire partie du mot en cours. On ne
+                // le retire qu'une fois le mot validé par le clavier.
+                input.composition != null && !edit.rejected && !edit.pasteRejected &&
+                    input.text.filterNot(PairingCode::isSeparator) == edit.code -> input
+                edit.code == field.text && selection == field.selection -> field
+                else -> TextFieldValue(edit.code, selection)
+            }
         },
         label = { Text(stringResource(R.string.pairing_code_label)) },
         supportingText = {
@@ -244,15 +252,27 @@ internal fun PairingForm(
     }
 }
 
-/** Affichage groupé `XXXXX-XXXXX` : tiret après le 5e caractère (non saisi). */
-private object GroupedCodeTransformation : VisualTransformation {
+/** Affichage uniquement : les positions du clavier restent celles du texte saisi. */
+internal object GroupedCodeTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
-        val mapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = PairingCode.originalToGrouped(offset, raw.length)
-            override fun transformedToOriginal(offset: Int) = PairingCode.groupedToOriginal(offset, raw.length)
+        val code = PairingCode.normalize(raw)
+        // Pendant une composition, plusieurs positions peuvent correspondre
+        // au même emplacement visible (espaces ou tirets du clavier).
+        val positions = IntArray(raw.length + 1)
+        raw.forEachIndexed { index, c ->
+            positions[index + 1] = positions[index] + if (PairingCode.isSeparator(c)) 0 else 1
         }
-        return TransformedText(AnnotatedString(PairingCode.grouped(raw)), mapping)
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) =
+                PairingCode.originalToGrouped(positions[offset], code.length)
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val target = PairingCode.groupedToOriginal(offset, code.length)
+                return positions.indexOfLast { it == target }
+            }
+        }
+        return TransformedText(AnnotatedString(PairingCode.grouped(code)), mapping)
     }
 }
 

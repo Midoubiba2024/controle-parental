@@ -29,7 +29,7 @@ object PairingCode {
      * Séparateurs ignorés, comme côté serveur : espaces (dont insécables et de
      * largeur nulle, fréquents au copier-coller) et tirets (dont Unicode).
      */
-    private fun isSeparator(c: Char): Boolean =
+    internal fun isSeparator(c: Char): Boolean =
         c.isWhitespace() ||
             c == '\u00A0' || c == '\u2007' || c == '\u202F' ||
             c in '\u200B'..'\u200D' || c == '\u2060' || c.code == BOM ||
@@ -58,33 +58,32 @@ object PairingCode {
     fun isValid(raw: String): Boolean = VALID.matches(normalize(raw))
 
     /**
-     * Résultat d'une frappe : [code] = forme normalisée (≤ 10 caractères
-     * significatifs, alphabet Crockford uniquement) ; [rejected] = au moins un
+     * Résultat d'une frappe : [code] = forme filtrée (≤ 10 caractères
+     * significatifs) ; [rejected] = au moins un
      * caractère refusé (un `U`, ou tout caractère hors alphabet).
      */
     data class Input(val code: String, val rejected: Boolean)
 
     /**
-     * Filtre de saisie (frappe ou collage) : ignore espaces et tirets, passe en
-     * majuscules, applique O→0 / I→1 / L→1, refuse `U` et tout autre caractère,
-     * borne à 10 caractères significatifs. `7KQ2M-X9D4F` et `7kq2m x9d4f`
-     * donnent tous deux `7KQ2MX9D4F`.
+     * Ignore les séparateurs, refuse les caractères hors alphabet et borne à 10.
+     * Avec [keepTypedLetters], les équivalences ne servent qu'à vérifier l'alphabet.
+     * Sinon, renvoie la forme normalisée.
      */
-    fun sanitizeInput(raw: String): Input {
+    fun sanitizeInput(raw: String, keepTypedLetters: Boolean = false): Input {
         var rejected = false
         val code = buildString(LENGTH) {
             for (c in raw) {
                 if (isSeparator(c)) continue
                 val k = canonical(c)
                 if (ALPHABET.indexOf(k) < 0) { rejected = true; continue }
-                if (length < LENGTH) append(k)
+                if (length < LENGTH) append(if (keepTypedLetters) c else k)
             }
         }
         return Input(code, rejected)
     }
 
     /**
-     * Résultat d'une modification du champ : texte normalisé + sélection.
+     * Résultat d'une modification du champ : texte filtré + sélection.
      * [pasteRejected] : un collage qui n'est pas un code seul (message entier,
      * texte trop long) a été refusé — l'appli affiche « colle uniquement le code ».
      */
@@ -105,16 +104,17 @@ object PairingCode {
      *    sur le texte filtré ;
      *  - une frappe qui dépasserait 10 caractères est refusée (champ inchangé),
      *    comme une longueur maximale.
-     * [before] est toujours une forme normalisée (≤ 10 caractères).
+     * [keepTypedLetters] conserve la casse et les lettres ambiguës pour le clavier.
      */
     fun applyEdit(
         before: String, beforeSelStart: Int, beforeSelEnd: Int,
         after: String, afterSelStart: Int, afterSelEnd: Int,
+        keepTypedLetters: Boolean = false,
     ): Edit {
         val inserted = insertedSegment(before, beforeSelStart, beforeSelEnd, after)
         if (inserted.length > 1 && after != before) {
             if (isValid(inserted)) {
-                val code = normalize(inserted)
+                val code = sanitizeInput(inserted, keepTypedLetters).code
                 return Edit(code, code.length, code.length, rejected = false)
             }
             // Collage d'autre chose qu'un code seul (« Ton code : 7KQ2M-X9D4F »,
@@ -128,7 +128,7 @@ object PairingCode {
             }
         }
 
-        val full = sanitizeInput(after)
+        val full = sanitizeInput(after, keepTypedLetters)
         if (significantLength(after) > LENGTH) {
             // Débordement : on garde l'état précédent (pas de troncature silencieuse).
             return Edit(before, beforeSelStart.coerceIn(0, before.length),

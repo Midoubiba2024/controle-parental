@@ -3,12 +3,14 @@ package fr.controleparental.child.ui
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.AnnotatedString
 import fr.controleparental.child.R
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Assert.assertEquals
@@ -94,6 +97,27 @@ class PairingKeyboardTest {
         composer("ABCDEFGHJK", "ABCDEFGHJK")
     }
 
+    @Test fun `le séparateur du clavier ne coupe pas le mot en cours`() {
+        ouvrir()
+        clavier { setComposingText("ab-o", 1) }
+        clavier { setComposingText("ab-oCdL", 1) }
+        assertTrue(affichage() == "AB0CD-1")
+        compose.runOnIdle { assertTrue(connexion.getTextBeforeCursor(10, 0).toString() == "ab-oCdL") }
+        clavier { finishComposingText() }
+        clavier { commitText("efgi", 1) }
+        assertTrue(affichage() == "AB0CD-1EFG1")
+        bouton.assertIsEnabled().performClick()
+        assertTrue(envoi == "AB0CD1EFG1")
+    }
+
+    @Test fun `le curseur ignore le séparateur saisi et le tiret affiché`() {
+        val rendu = GroupedCodeTransformation.filter(AnnotatedString("ab-oCdL"))
+        assertTrue(rendu.text.text == "AB0CD-1")
+        val positions = rendu.offsetMapping
+        assertEquals(listOf(0, 1, 2, 2, 3, 4, 5, 7), (0..7).map(positions::originalToTransformed))
+        assertEquals(listOf(0, 1, 3, 4, 5, 6, 6, 7), (0..7).map(positions::transformedToOriginal))
+    }
+
     @Test fun `le clavier sans suggestions valide une lettre à la fois`() {
         ouvrir()
         for (lettre in "ABCOdLefgi") {
@@ -140,14 +164,21 @@ class PairingKeyboardTest {
         ouvrir()
         clavier { commitText("ABC", 1) }
         clavier { commitText("U", 1) }
-        compose.onNodeWithText(vue.context.getString(R.string.pairing_code_rejected_char)).assertExists()
+        verifierAnnonce(R.string.pairing_code_rejected_char)
         assertTrue(affichage() == "ABC")
         clavier { commitText("Code : ABCDE-FGHJK", 1) }
-        compose.onNodeWithText(vue.context.getString(R.string.pairing_code_paste_rejected)).assertExists()
+        verifierAnnonce(R.string.pairing_code_paste_rejected)
         assertTrue(affichage() == "ABC")
         clavier { commitText("ABCDEFGHJK", 1) }
         clavier { commitText("Z", 1) }
         assertTrue(affichage() == "ABCDE-FGHJK")
+    }
+
+    private fun verifierAnnonce(@StringRes ressource: Int) {
+        val texte = vue.context.getString(ressource)
+        compose.onNodeWithText(texte).assertExists()
+        val message = compose.onNodeWithText(texte, useUnmergedTree = true)
+        assertEquals(LiveRegionMode.Polite, message.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
     }
 
     @Test fun `chaque code périmé ou utilisé est effacé une seule fois même après rotation`() {
