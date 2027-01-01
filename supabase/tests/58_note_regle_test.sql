@@ -43,8 +43,29 @@ select public.request_answer(:'demande', true, p_today => true);
 update public.app_rules set parent_note = 'Après le repas' where id = :'r';
 select t.ok(exists(select 1 from public.time_grants where request_id = :'demande'), '58 note sans retrait de l’accord du jour');
 select t.ok((select action = 'block' and parent_note = 'Après le repas' from public.app_rules where id = :'r'), '58 note seule modifiée');
+select public.settings_export(:'c') as sauvegarde \gset
+select t.ok(:'sauvegarde'::jsonb #>> '{apps,0,parent_note}' = 'Après le repas', '58 note dans le fichier de réglages');
+select public.settings_restore(:'c', jsonb_set(:'sauvegarde'::jsonb, '{apps,0,parent_note}', 'null'));
+select t.ok((select parent_note is null from public.app_rules where id = :'r'), '58 absence de note explicite restaurée');
+select public.settings_restore(:'c', :'sauvegarde'::jsonb);
+select t.ok((select parent_note = 'Après le repas' from public.app_rules where id = :'r'), '58 note restaurée');
+select t.ok(exists(select 1 from public.time_grants where request_id = :'demande'), '58 restaurer la seule note préserve l’accord');
+select public.settings_restore(:'c', :'sauvegarde'::jsonb #- '{apps,0,parent_note}');
+select t.ok((select parent_note = 'Après le repas' from public.app_rules where id = :'r'), '58 ancienne sauvegarde sans clé, note conservée');
+select t.err(format('select public.settings_restore(%L, %L::jsonb)', :'c',
+  jsonb_set(:'sauvegarde'::jsonb, '{apps,0,parent_note}', to_jsonb(repeat('é',161)))),
+  'settings_file_invalid', '58 note trop longue refusée à la restauration');
+select t.err(format('select public.settings_restore(%L, %L::jsonb)', :'c',
+  jsonb_set(:'sauvegarde'::jsonb, '{apps,0,parent_note}', 'false')),
+  'settings_file_invalid', '58 note de type inattendu refusée');
+select t.ok((select parent_note = 'Après le repas' from public.app_rules where id = :'r'), '58 note intacte après refus');
 update public.app_rules set parent_note = null where id = :'r';
 select t.ok((select parent_note is null from public.app_rules where id = :'r'), '58 note effaçable');
+select public.settings_restore(:'c', jsonb_set(:'sauvegarde'::jsonb, '{apps}', '[]'));
+select t.ok(not exists(select 1 from public.app_rules where child_id = :'c'), '58 règle absente du fichier retirée');
+select public.settings_restore(:'c', :'sauvegarde'::jsonb);
+select t.ok((select parent_note = 'Après le repas' from public.app_rules where child_id = :'c' and target_value = 'fr.exemple.jeu'),
+  '58 retour en arrière recrée la règle avec sa note');
 reset role;
 select t.ok(exists(select 1 from public.audit_log where target_id = :'r' and detail->'fields' ? 'parent_note')
   and not exists(select 1 from public.audit_log where target_id = :'r' and detail::text like '%Après le repas%'),
