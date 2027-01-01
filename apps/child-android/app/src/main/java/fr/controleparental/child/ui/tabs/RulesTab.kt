@@ -37,6 +37,8 @@ import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.RuleRow
 import fr.controleparental.child.ui.model.RulesUi
+import fr.controleparental.child.ui.model.RulesSummary
+import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.model.UiText
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
@@ -52,7 +54,13 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         ScreenHeader(stringResource(R.string.rules_screen_title), stringResource(R.string.rules_subtitle))
-        if (rules.empty) {
+        if (rules.reading.isNotEmpty()) {
+            ListenButton("rules:today", UiText.Joined(rules.reading, R.string.rules_read_separator).text(),
+                Modifier.fillMaxWidth(), R.string.rules_listen_today, "regles-jour")
+        }
+        if (!rules.known) {
+            ChildCard { Text(stringResource(R.string.rules_unknown)) }
+        } else if (rules.empty) {
             ChildCard { Text(stringResource(R.string.rules_none), style = MaterialTheme.typography.bodyMedium) }
         }
         if (rules.screenTime.isNotEmpty()) {
@@ -61,9 +69,11 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                 rules.screenTime.forEachIndexed { index, row ->
                     if (index > 0) SectionDivider()
                     RuleLine(row)
+                    ReadRule("time-$index", RulesSummary.spoken(row))
                 }
-                rules.screenTimeNotes.forEach {
+                rules.screenTimeNotes.forEachIndexed { index, it ->
                     Text(it.text(), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
+                    ReadRule("bonus-$index", it)
                 }
             }
         }
@@ -73,6 +83,7 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                 rules.schedules.forEachIndexed { index, row ->
                     if (index > 0) SectionDivider()
                     RuleLine(row)
+                    ReadRule("schedule-$index", RulesSummary.spoken(row))
                 }
             }
         }
@@ -82,6 +93,7 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                 rules.apps.forEachIndexed { index, row ->
                     if (index > 0) SectionDivider()
                     RuleLine(row)
+                    ReadRule("app-$index", RulesSummary.spoken(row))
                 }
             }
         }
@@ -89,14 +101,22 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
             ChildCard {
                 CardTitle(stringResource(R.string.rules_always_title), ChildIcons.CheckCircle, iconBg = c.successSoft, iconTint = c.successInk)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rules.alwaysAllowed.forEach { Pill(it.text(), PillStyle.SUCCESS) }
+                    rules.alwaysAllowed.forEachIndexed { index, label ->
+                        Column {
+                            Pill(label.text(), PillStyle.SUCCESS)
+                            ReadRule("always-$index", RulesSummary.alwaysSpoken(label))
+                        }
+                    }
                 }
             }
         }
         if (rules.others.isNotEmpty()) {
             ChildCard {
                 CardTitle(stringResource(R.string.rules_other_title), ChildIcons.Info, iconBg = c.neutralBg, iconTint = c.neutralInk)
-                rules.others.forEach { Text(stringResource(R.string.mydata_list_item, it.text()), style = MaterialTheme.typography.bodyMedium) }
+                rules.others.forEachIndexed { index, line ->
+                    Text(stringResource(R.string.mydata_list_item, line.text()), style = MaterialTheme.typography.bodyMedium)
+                    ReadRule("other-$index", line)
+                }
             }
         }
         rules.filter?.let { filter ->
@@ -114,6 +134,7 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                 if (filter.hint.isNotEmpty()) {
                     Text(UiText.Joined(filter.hint, R.string.sentence_separator).text(), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
                 }
+                ReadRule("filter", RulesSummary.filterSpoken(filter))
                 OutlinedButton(
                     onClick = { actions.openFilterScreen() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -130,6 +151,11 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+@Composable
+private fun ReadRule(id: String, text: UiText) {
+    ListenButton("rules:$id", text.text(), tag = "regle-$id")
 }
 
 @Composable

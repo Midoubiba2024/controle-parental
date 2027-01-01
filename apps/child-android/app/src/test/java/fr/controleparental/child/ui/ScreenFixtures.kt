@@ -155,7 +155,7 @@ object ScreenFixtures {
             highlightedMessageId = "m1",
             chat = conversation,
             extraTime = ExtraTimeUi(RequestState.NONE),
-            rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter),
+            rules = RulesSummary.of(rules, appLabel = { labels[it] }, filter = filter, date = java.time.LocalDate.of(2027, 1, 1)),
             shared = shared(teen = !young),
             settings = SettingsUi(permissions(allPermissionsOk), showRestrictedSettings = restricted, calls = calls, versionName = "0.1.0 (build 42)", versionCode = 42),
         )

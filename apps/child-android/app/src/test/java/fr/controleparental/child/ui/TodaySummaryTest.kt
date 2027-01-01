@@ -7,6 +7,9 @@ import fr.controleparental.child.enforce.ScheduleWindowData
 import fr.controleparental.child.enforce.TimeGrantData
 import fr.controleparental.child.enforce.TodayStatus
 import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.model.RulesSummary
+import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.R
 import fr.controleparental.child.ui.theme.HomeSky
 import fr.controleparental.child.ui.components.litPetals
 import org.junit.Assert.assertEquals
@@ -51,6 +54,25 @@ class TodaySummaryTest {
         assertNull(TodaySummary.of(rules(60), snap, now + 60_000, zone).play)
         assertNull(TodaySummary.of(rules(60), snap.copy(dayStartMs = 0), now, zone).play)
         assertNull(TodaySummary.of(rules(60), null, now, zone).play)
+    }
+
+    @Test fun uneLongueLectureNePerdAucuneRegle() {
+        val text = "Jeux. Limite de 30 minutes. ".repeat(200)
+        val parts = fr.controleparental.child.attention.MessageReader.pieces(text, 4000)
+        assertEquals(text, parts.joinToString(""))
+        assertEquals(true, parts.all { it.length <= 4000 })
+    }
+
+    @Test fun laVoixNeLitQueLeJourChoisiEtLaFinDeLaNuitPrecedente() {
+        val date = java.time.LocalDate.of(2026, 12, 8)
+        val r = rules(60, ScheduleWindowData(2, 1200, 420), ScheduleWindowData(8, 600, 660))
+            .copy(weekdayLimits = mapOf(2 to 30))
+        val reading = RulesSummary.of(r, { null }, null, date).reading
+        val days = reading.filterIsInstance<UiText.Joined>().flatMap { it.parts }.filterIsInstance<UiText.DayName>()
+        assertEquals(listOf(UiText.DayName(2)), days)
+        assertEquals(1, reading.count { it is UiText.Res && it.id == R.string.rules_read_end })
+        assertEquals(0, reading.count { it is UiText.Res && it.id == R.string.rules_read_window })
+        assertEquals(true, RulesSummary.of(null, { null }, null, date).reading.isEmpty())
     }
 
     @Test fun quatreCielsEtCoucherDuParent() {

@@ -685,7 +685,8 @@ fun MyDataScreen(
     val dayStart = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).let { it.toLocalDate().atStartOfDay(it.zone).toInstant().toEpochMilli() }
     val rules = todaySnapshot?.rules ?: cachedRules
     val rulesUi = remember(rules, filterUi, dayStart) {
-        RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
+        RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi,
+            date = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate())
     }
     val today = TodaySummary.of(rules, todaySnapshot?.takeIf { supervisionVisible && usageGranted }, nowMs, ZoneId.systemDefault())
 

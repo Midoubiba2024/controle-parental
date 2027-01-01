@@ -36,6 +36,24 @@ class ReglesClairesTest {
     private val jeu = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
     private val ages = listOf(AgeProfile.YOUNG_CHILD, AgeProfile.PRETEEN)
 
+    @Test fun hautParleurDuJourEtParRegle() {
+        var age by mutableStateOf(ages.first())
+        compose.setContent {
+            ChildTheme { ChildApp(ScreenFixtures.state(profile = age), ChildActions.NONE, ChildTab.RULES,
+                onTab = {}, onSosCardVisible = {}) }
+        }
+        for (profile in ages) {
+            age = profile
+            compose.onNodeWithTag("regles-jour").assertExists()
+            compose.onNodeWithTag("regle-time-0").assertExists()
+            compose.onNodeWithTag("regle-app-0").assertExists()
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/lecture-regles-$profile.png")
+        }
+        compose.onNodeWithTag("regles-jour").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals("rules:today", fr.controleparental.child.attention.MessageReader.state.value.key)
+    }
+
     @Test fun jouerSelonLeMoteur() {
         var state by mutableStateOf(ScreenFixtures.state())
         compose.setContent {

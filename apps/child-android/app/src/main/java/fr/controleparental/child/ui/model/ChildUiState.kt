@@ -128,6 +128,7 @@ data class RulesUi(
     val alwaysAllowed: List<UiText> = emptyList(),
     val others: List<UiText> = emptyList(),
     val filter: FilterUi? = null,
+    val reading: List<UiText> = emptyList(),
 ) {
     val empty: Boolean
         get() = screenTime.isEmpty() && schedules.isEmpty() && apps.isEmpty() && alwaysAllowed.isEmpty() && others.isEmpty()
