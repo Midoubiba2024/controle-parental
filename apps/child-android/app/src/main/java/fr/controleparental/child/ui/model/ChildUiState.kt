@@ -96,6 +96,7 @@ data class TodayUi(
     val earlierMinutes: Int? = null,
     val apps: List<TodayStatus.App> = emptyList(),
     val play: TodayStatus.Play? = null,
+    val arrivals: List<ExpectedArrival> = emptyList(),
 )
 
 data class ParentMessageUi(

@@ -855,4 +855,8 @@
     <string name="finish_early">J’ai fini</string>
     <string name="finish_praise_young">Bravo ! Tu as choisi de faire une pause avant la fin.</string>
     <string name="finish_praise">Bien joué, tu as choisi ton moment pour arrêter.</string>
+    <string name="arrival_when">On t’attend à %1$s</string>
+    <string name="arrival_zone">%1$s · heure de Paris</string>
+    <string name="arrival_hour">%1$d h</string>
+    <string name="arrival_time">%1$d h %2$02d</string>
 </resources>

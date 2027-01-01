@@ -6,6 +6,7 @@ import fr.controleparental.child.enforce.ScheduleData
 import fr.controleparental.child.enforce.ScheduleWindowData
 import fr.controleparental.child.enforce.TimeGrantData
 import fr.controleparental.child.enforce.TodayStatus
+import fr.controleparental.child.ui.model.ExpectedArrival
 import fr.controleparental.child.ui.model.TodaySummary
 import fr.controleparental.child.ui.model.RulesSummary
 import fr.controleparental.child.ui.model.UiText
@@ -83,6 +84,18 @@ class TodaySummaryTest {
         val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
         val blocked = fr.controleparental.child.enforce.Decision(true, fr.controleparental.child.enforce.BlockReason.BLOCK_APP)
         assertEquals(false, TodaySummary.canFinish(today.copy(play = TodayStatus.Play(app, blocked))))
+    }
+
+    @Test fun attentesDeParisDuJourSansSupposerLaPosition() {
+        val school = ExpectedArrival("École", 8 * 60, 62)
+        val home = ExpectedArrival("Maison", 17 * 60, 4)
+        val items = listOf(home, school, home.copy(days = null), home.copy(days = 1))
+        assertEquals(listOf(school, home), ExpectedArrival.upcoming(items, dayStart, true, null))
+        assertEquals(listOf(home), ExpectedArrival.upcoming(items, now - 3_600_000L, true, null))
+        assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, now, true, null))
+        assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, dayStart, false, null))
+        val vacation = policy(null).copy(vacationFrom = "2026-12-01", vacationUntil = "2026-12-08")
+        assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, dayStart, true, vacation))
     }
 
     @Test fun quatreCielsEtCoucherDuParent() {

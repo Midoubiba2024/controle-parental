@@ -61,6 +61,7 @@ class LocationRepository(private val store: SupervisionStore) {
         val notifyEnter: Boolean, val notifyExit: Boolean,
         /** Arrivée attendue (minutes depuis minuit) : les parents sont prévenus si elle n'est pas signalée. */
         val expectedMinute: Int? = null,
+        val expectedDays: Int? = null,
     )
 
     /**
@@ -123,7 +124,8 @@ class LocationRepository(private val store: SupervisionStore) {
                 radiusM = o.optDouble("radius_m", 150.0).toFloat(),
                 notifyEnter = o.optBoolean("notify_enter", true),
                 notifyExit = o.optBoolean("notify_exit", false),
-                expectedMinute = if (o.isNull("expected_minute")) null else o.optInt("expected_minute"),
+                expectedMinute = o.optInt("expected_minute", -1).takeIf { it in 0..1439 },
+                expectedDays = o.optInt("expected_days", 0).takeIf { it in 1..127 },
             )
         }
         return out

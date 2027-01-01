@@ -124,6 +124,16 @@ fun HomeTab(
                 verticalArrangement = Arrangement.spacedBy(BlockGap),
             ) {
                 TodayDetails(state.today, state.rules.known)
+                state.today.arrivals.forEach { arrival ->
+                    ChildCard(Modifier.testTag("arrivee")) {
+                        val h = arrival.minute / 60
+                        val min = arrival.minute % 60
+                        val time = if (min == 0) stringResource(R.string.arrival_hour, h)
+                            else stringResource(R.string.arrival_time, h, min)
+                        Text(stringResource(R.string.arrival_when, time), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.arrival_zone, arrival.name), color = ChildThemeColors.current.inkSecondary)
+                    }
+                }
                 PlayCard(state.today, actions)
                 if (state.supervisionVisible && TodaySummary.canFinish(state.today)) FinishEarly(state.today)
                 state.extraTime?.let { ExtraTimeBlock(it, actions) }

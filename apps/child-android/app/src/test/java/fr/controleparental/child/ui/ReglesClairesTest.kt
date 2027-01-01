@@ -75,6 +75,22 @@ class ReglesClairesTest {
         }
     }
 
+    @Test fun heureEtLieuNeutresAuxDeuxAges() {
+        var age by mutableStateOf(ages.first())
+        compose.setContent {
+            val base = ScreenFixtures.state(profile = age)
+            val arrival = fr.controleparental.child.ui.model.ExpectedArrival("Maison", 1020, 127)
+            val state = base.copy(today = base.today.copy(arrivals = listOf(arrival)))
+            ChildTheme { ChildApp(state, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) }
+        }
+        for (profile in ages) {
+            age = profile
+            compose.onNodeWithTag("arrivee").performScrollTo()
+            compose.onNodeWithText("On t’attend à 17 h", useUnmergedTree = true).assertExists()
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/arrivee-$profile.png")
+        }
+    }
+
     @Test fun jouerSelonLeMoteur() {
         var state by mutableStateOf(ScreenFixtures.state())
         compose.setContent {
