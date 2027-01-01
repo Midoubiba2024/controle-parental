@@ -38,6 +38,12 @@ class SosScreen(context: Context) {
     /** Le bandeau ou la carte SOS au premier plan est-il lisible (écran allumé, aucun appel) ? */
     fun cardCanBeSeen(): Boolean = SosFollow.cardCanBeSeen(displayOn = displayOn(), inCall = inCall())
 
+    /** Même écran éteint, mais jamais pendant un appel ou en mode discret. */
+    fun canVibrate(): Boolean = runCatching {
+        val audio = appContext.getSystemService(AudioManager::class.java) ?: return@runCatching false
+        inCall() == false && doNotDisturb() == false && audio.ringerMode != AudioManager.RINGER_MODE_SILENT
+    }.getOrDefault(false)
+
     /**
      * Écran PRINCIPAL réellement allumé (Display.STATE_ON). PowerManager.isInteractive
      * ne suffit pas : il reste vrai quand le capteur de proximité éteint l'écran

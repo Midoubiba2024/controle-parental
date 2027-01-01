@@ -538,6 +538,7 @@ fun MyDataScreen(
                 is SosDelivery.Read.Ok -> {
                     last = read.snapshot; unreadableSince = null
                     if (!fresh && !SosDelivery.followable(read.snapshot, elapsed)) { sosActive = null; return@LaunchedEffect }
+                    sosFollow.signalHelpOnce(active.id, read.snapshot) { SosNotifier.vibrateHelp(context, sosScreen) }
                     sosConfirmed = true
                 }
                 SosDelivery.Read.Absent -> when {
