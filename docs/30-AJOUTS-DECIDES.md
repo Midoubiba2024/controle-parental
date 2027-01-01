@@ -32,6 +32,7 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 - ⬜ n° 3 : fin du temps plus jolie et plus calme
 - ⬜ n° 4 : écouter ses règles avec un haut-parleur
 - ⬜ n° 26 : bouton « J'ai fini », pour la fierté, sans bonus
+- ⬜ Message « Bravo ! Tu as choisi de faire une pause avant la fin » : gardé, le parent l'active ou l'éteint pour chaque enfant dans son application
 - ⬜ n° 37 : petite note du parent sur une règle (« pourquoi », « jusqu'à quand »)
 - ⬜ n° 38 : « Tu es attendue à 17 h » sur l'accueil de l'enfant
 
@@ -42,6 +43,8 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 - ⬜ Cœurs et réponse à un message précis, des deux côtés
 - ⬜ n° 8 : voir si son message est parti (enveloppe, puis avion en papier)
 - ⬜ Les couleurs choisies par l'enfant dans la conversation du parent
+- ⬜ La messagerie de l'enfant a autant d'options que celle du parent : recherche, choix de la période, messages non lus, plus anciens, pièces jointes, émojis
+- ⬜ L'enfant peut effacer un message reçu, un message envoyé, plusieurs à la fois, ou tout l'historique de ses échanges avec ses parents, avec une confirmation
 
 ## 4. Coran
 
