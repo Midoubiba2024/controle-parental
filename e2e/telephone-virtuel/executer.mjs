@@ -16,7 +16,8 @@ import { appendFileSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Base } from "./lib/base.mjs";
-import { Telephone } from "./lib/telephone.mjs";
+import { APPLI, Telephone } from "./lib/telephone.mjs";
+import { arretsBrutaux } from "./lib/arrets.mjs";
 import { NonVerifiable, horodatage } from "./lib/outils.mjs";
 import { ecrire } from "./lib/rapport.mjs";
 import { choisirEtapes, horsDemande } from "./lib/selection.mjs";
@@ -202,8 +203,25 @@ async function derouler() {
     r.detail = panne ? `Étape précédente en échec : ${panne.message}` : "Vérification non atteinte (budget de temps ou scénario incomplet).";
   }
   await ctx.console?.fermer().catch(() => {});
+  controlerArrets();
   const v = publier();
   journal(`Terminé : ${v.reussis}/${v.total} réussies, ${v.echoues} échec(s) du socle, ${v.defautsConnus.length} défaut(s) connu(s), ${v.nonVerifiables} non vérifiable(s).`);
+}
+
+/** S17.6, après tous les scénarios et même dans un essai partiel : Android relance le service après un
+ *  plantage, l'essai peut donc finir vert alors que l'écran s'est fermé devant l'enfant. */
+function controlerArrets() {
+  const debut = Date.now();
+  let journalSysteme = "";
+  try { journalSysteme = readFileSync(join(dossier, "journaux", "logcat.txt"), "utf8"); } catch { /* dit plus bas : contrôle impossible */ }
+  const arrets = arretsBrutaux(journalSysteme, APPLI);
+  const lisible = journalSysteme.includes(APPLI);
+  const statut = arrets.length ? "echoue" : lisible ? "reussi" : "non_verifiable";
+  const detail = arrets.length ? `${arrets.length} arrêt(s) : ${arrets.slice(0, 3).join(" ; ")}`
+    : lisible ? "Aucun arrêt brutal dans le journal système de tout l'essai." : "Le journal système ne mentionne pas l'application : contrôle impossible.";
+  const fonction = "L'application enfant ne s'est jamais arrêtée toute seule pendant l'essai";
+  resultats.push({ id: "S17.6", scenario: "S17", fonction, statut, detail, dureeS: Math.round((Date.now() - debut) / 1000) });
+  journal(`${{ reussi: "OK    ", echoue: "ÉCHEC ", non_verifiable: "N/V   " }[statut]} S17.6 ${fonction} — ${detail}`);
 }
 
 principal().catch((e) => { journal(`ERREUR FATALE : ${e.stack || e}`); publier(); process.exitCode = 2; });
