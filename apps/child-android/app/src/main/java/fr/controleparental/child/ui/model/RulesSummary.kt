@@ -50,7 +50,7 @@ object RulesSummary {
             .sortedWith(compareBy({ it.targetType != "category" }, { it.targetValue }))
             .mapNotNull { r ->
                 val label = targetLabel(r.targetType, r.targetValue, appLabel)
-                when (r.action) {
+                val row = when (r.action) {
                     "block" -> RuleRow(label, UiText.Res(R.string.rules_app_blocked), pill = PillStyle.WARNING)
                     "limit" -> RuleRow(
                         label,
@@ -64,9 +64,13 @@ object RulesSummary {
                     )
                     else -> null
                 }
+                row?.copy(detail = parentNote(r.parentNote))
             }
         val always = rules.appRules.filter { it.action == "always_allow" }
-            .map { targetLabel(it.targetType, it.targetValue, appLabel) }
+            .map {
+                RuleRow(targetLabel(it.targetType, it.targetValue, appLabel),
+                    UiText.Res(R.string.rules_always_title), detail = parentNote(it.parentNote))
+            }
 
         val kinds = rules.schedules.map { it.kind }.toSet()
         val others = buildList<UiText> {
@@ -99,7 +103,7 @@ object RulesSummary {
                     UiText.TimeOfDay(window.startMinute), UiText.TimeOfDay(window.endMinute))))
             }
             apps.forEach { add(spoken(it)) }
-            always.forEach { add(alwaysSpoken(it)) }
+            always.forEach { add(spoken(it)) }
             addAll(others.filterNot {
                 it is UiText.Res && ((it.id == R.string.rule_school_mode && effective.schedules.none { s -> s.kind == "school" }) ||
                     (it.id == R.string.rule_allowed_slots && effective.schedules.none { s -> s.kind == "allowed" }))
@@ -122,7 +126,8 @@ object RulesSummary {
         listOfNotNull(row.label, row.value, row.detail), R.string.rules_read_separator,
     )
 
-    fun alwaysSpoken(label: UiText) = UiText.Res(R.string.rules_read_always, listOf(label))
+    private fun parentNote(note: String?): UiText? =
+        note?.let { UiText.Res(R.string.rules_parent_note, listOf(it)) }
 
     fun filterSpoken(filter: FilterUi) = UiText.Joined(listOf(UiText.Res(R.string.filter_screen_title),
         UiText.Res(if (filter.on) R.string.rules_filter_on else R.string.rules_filter_off)) + filter.hint,

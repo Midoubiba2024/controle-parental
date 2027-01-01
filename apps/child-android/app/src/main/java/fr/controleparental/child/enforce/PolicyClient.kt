@@ -61,7 +61,10 @@ class PolicyClient(private val store: SupervisionStore) {
             null
         }
         val limArr = rows(client.get("screen_time_limits", "child_id=eq.$cid&select=day_of_week,limit_minutes")) ?: return null
-        val arArr = rows(client.get("app_rules", "child_id=eq.$cid&select=target_type,target_value,action,daily_limit_minutes")) ?: return null
+        val appQuery = "child_id=eq.$cid&select=target_type,target_value,action,daily_limit_minutes"
+        val withNote = client.get("app_rules", "$appQuery,parent_note")
+        val arArr = rows(if (isMissingColumn(withNote, "parent_note")) client.get("app_rules", appQuery) else withNote)
+            ?: return null
         val schArr = rows(client.get("child_schedules",
             "child_id=eq.$cid&enabled=is.true&select=schedule:schedules(id,kind,schedule_windows(dow_mask,start_minute,end_minute))")) ?: return null
         // Bonus « d'aujourd'hui » = accordés depuis minuit à l'heure DU TÉLÉPHONE
@@ -428,6 +431,7 @@ class PolicyClient(private val store: SupervisionStore) {
                     val r = arr.optJSONObject(i) ?: continue
                     appRules += AppRuleData(
                         targetType = r.optString("target_type"),
+                        parentNote = if (r.isNull("parent_note")) null else r.optString("parent_note").trim().ifEmpty { null },
                         targetValue = r.optString("target_value"),
                         action = r.optString("action"),
                         dailyLimitMinutes = if (r.isNull("daily_limit_minutes")) null else r.optInt("daily_limit_minutes"),

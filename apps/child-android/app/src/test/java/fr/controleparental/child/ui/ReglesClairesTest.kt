@@ -91,6 +91,22 @@ class ReglesClairesTest {
         }
     }
 
+    @Test fun noteSousLaRegleEtDansLaLecture() {
+        var age by mutableStateOf(ages.first())
+        compose.setContent {
+            ChildTheme { ChildApp(ScreenFixtures.state(profile = age), ChildActions.NONE, ChildTab.RULES,
+                onTab = {}, onSosCardVisible = {}) }
+        }
+        val note = "Après le repas, jusqu’à dimanche."
+        for (profile in ages) {
+            age = profile
+            compose.onNodeWithText(note, substring = true).performScrollTo()
+            val reading = ScreenFixtures.state(profile = profile).rules.reading
+            org.junit.Assert.assertTrue(reading.any { it.resolve(context).contains(note) })
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/note-$profile.png")
+        }
+    }
+
     @Test fun jouerSelonLeMoteur() {
         var state by mutableStateOf(ScreenFixtures.state())
         compose.setContent {

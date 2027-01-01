@@ -93,6 +93,7 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
                 rules.apps.forEachIndexed { index, row ->
                     if (index > 0) SectionDivider()
                     RuleLine(row)
+                    row.detail?.let { Text(it.text(), style = MaterialTheme.typography.bodyMedium, color = c.inkSecondary) }
                     ReadRule("app-$index", RulesSummary.spoken(row))
                 }
             }
@@ -101,10 +102,11 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
             ChildCard {
                 CardTitle(stringResource(R.string.rules_always_title), ChildIcons.CheckCircle, iconBg = c.successSoft, iconTint = c.successInk)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rules.alwaysAllowed.forEachIndexed { index, label ->
+                    rules.alwaysAllowed.forEachIndexed { index, row ->
                         Column {
-                            Pill(label.text(), PillStyle.SUCCESS)
-                            ReadRule("always-$index", RulesSummary.alwaysSpoken(label))
+                            Pill(row.label.text(), PillStyle.SUCCESS)
+                            row.detail?.let { Text(it.text(), style = MaterialTheme.typography.bodyMedium, color = c.inkSecondary) }
+                            ReadRule("always-$index", RulesSummary.spoken(row))
                         }
                     }
                 }

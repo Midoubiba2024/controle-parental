@@ -47,7 +47,7 @@ object ScreenFixtures {
         ),
         weekdayLimits = mapOf(0 to 180, 6 to 180),
         appRules = listOf(
-            AppRuleData("category", "game", "limit", 60),
+            AppRuleData("category", "game", "limit", 60, "Après le repas, jusqu’à dimanche."),
             AppRuleData("category", "video", "limit", 45),
             AppRuleData("category", "social", "block", null),
             AppRuleData("package", "fr.exemple.telephone", "always_allow", null),

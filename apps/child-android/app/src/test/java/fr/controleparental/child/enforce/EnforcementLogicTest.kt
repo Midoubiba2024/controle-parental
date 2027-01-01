@@ -353,6 +353,19 @@ class EnforcementLogicTest {
         assertTrue(tomorrow.grantsToday.isEmpty())
     }
 
+    @Test fun noteFacultativeDansLesReglesEtLesAnciensCaches() {
+        val json = org.json.JSONObject("""{"appRules":[
+            {"target_type":"category","target_value":"game","action":"limit","daily_limit_minutes":30,"parent_note":"Après le repas"},
+            {"target_type":"package","target_value":"fr.exemple.jeu","action":"block"},
+            {"target_type":"package","target_value":"fr.exemple.dessin","action":"always_allow","parent_note":null}]}""")
+        val rules = PolicyClient.parseRuleSet(json)
+        assertEquals(listOf("Après le repas", null, null), rules.appRules.map { it.parentNote })
+        val ui = fr.controleparental.child.ui.model.RulesSummary.of(rules, { null }, null)
+        assertEquals("Après le repas", (ui.apps.first().detail as fr.controleparental.child.ui.model.UiText.Res).args.single())
+        assertNull(ui.apps.last().detail)
+        assertNull(ui.alwaysAllowed.single().detail)
+    }
+
     @Test fun anAppAllowedForTodayIsParsedAndAddsNoTime() {
         val json = org.json.JSONObject("""{"grants":[
             {"bonus_minutes":0,"scope_package":null,"allow_package":"com.jeu","created_at":"2026-12-01T10:00:00+00:00"},

@@ -28,6 +28,8 @@ data class AppRuleData(
     val targetValue: String,
     val action: String,                   // "block" | "allow" | "limit" | "always_allow"
     val dailyLimitMinutes: Int?,
+    /** Explication facultative, sans effet sur la décision. */
+    val parentNote: String? = null,
 )
 
 data class ScheduleWindowData(

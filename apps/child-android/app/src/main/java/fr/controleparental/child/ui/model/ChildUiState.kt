@@ -126,7 +126,7 @@ data class RulesUi(
     val screenTimeNotes: List<UiText> = emptyList(),
     val schedules: List<RuleRow> = emptyList(),
     val apps: List<RuleRow> = emptyList(),
-    val alwaysAllowed: List<UiText> = emptyList(),
+    val alwaysAllowed: List<RuleRow> = emptyList(),
     val others: List<UiText> = emptyList(),
     val filter: FilterUi? = null,
     val reading: List<UiText> = emptyList(),
