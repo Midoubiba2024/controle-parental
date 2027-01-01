@@ -82,7 +82,7 @@ Avec le micro, seulement dans cet onglet et après un appui :
 Étape 4, le bonus et le bilan :
 - ⬜ Temps d'écran gagné = temps récité sans faute × coefficient, réglé par le parent dans son application, entier ou à virgule
 - ⬜ Trois coefficients, valeurs de départ choisies par le parent : passage au choix × 2, il avance dans le Coran × 4, même passage répété × 1
-- ⬜ Deux autres : sourate de la semaine × 6 et récitation par cœur × 5 ; chaque valeur réglable de 0 à 10 ; un seul s'applique à la fois, le plus avantageux
+- ⬜ Deux autres : sourate de la semaine × 5 et récitation par cœur × 10 ; chaque valeur réglable de 0 à 20 ; un seul s'applique à la fois, le plus avantageux
 - ⬜ Apprendre et réviser ne sont pas pénalisés : « répété » commence à la 4e fois du même jour, et un ancien passage revu après 7 jours compte normalement
 - ⬜ Côté enfant : beau et facile à comprendre, il voit ce que le passage rapporte avant de commencer
 - ⬜ Bonus donné tout seul, sans demander aux parents, autant de fois que l'enfant récite ; plafond par jour seulement si le parent en met un ; l'heure du coucher reste respectée
