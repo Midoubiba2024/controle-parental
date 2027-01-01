@@ -60,15 +60,13 @@ class DeviceWakeService : PushService() {
 
 object DeviceWakeClient {
     private const val PREFS = "device_wake_push"
-    private const val KEY_REGISTERED_ENDPOINT = "registered_endpoint"
-    private const val KEY_STATE = "wake_state"
-    private const val KEY_REASON = "wake_reason"
     private const val GMS_PACKAGE = "com.google.android.gms"
 
     enum class UnavailableReason(val code: String) {
         SERVER_NOT_READY("server_not_ready"),
         NO_GOOGLE_PLAY_SERVICES("no_google_play_services"),
         NO_DISTRIBUTOR("no_distributor"),
+        GOOGLE_TIMEOUT("google_timeout"),
         ENDPOINT_REJECTED("endpoint_rejected"),
         NETWORK("network"),
         VAPID_REQUIRED("vapid_required"),
@@ -87,15 +85,19 @@ object DeviceWakeClient {
         data class Unavailable(val reason: UnavailableReason) : WakeStatus
     }
 
-    /** État courant du réveil instantané, affiché dans « Appareil ». Le relevé normal reste toujours en secours. */
-    fun status(context: Context): WakeStatus {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return when (prefs.getString(KEY_STATE, null)) {
-            "active" -> if (!prefs.getString(KEY_REGISTERED_ENDPOINT, null).isNullOrBlank()) WakeStatus.Active else WakeStatus.Pending
-            "unavailable" -> WakeStatus.Unavailable(UnavailableReason.fromCode(prefs.getString(KEY_REASON, null)))
-            else -> WakeStatus.Pending
-        }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var current: WakeRegistration? = null
+
+    @Synchronized
+    private fun registration(context: Context): WakeRegistration {
+        val app = context.applicationContext ?: context
+        return current ?: WakeRegistration(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)) {
+            scope.launch { runCatching { register(app) } }
+        }.also { current = it }
     }
+
+    /** Le relevé normal reste toujours en secours. */
+    fun status(context: Context): WakeStatus = registration(context).status()
 
     fun mapFailedReason(reason: FailedReason): UnavailableReason = when (reason) {
         FailedReason.NETWORK -> UnavailableReason.NETWORK
@@ -104,21 +106,9 @@ object DeviceWakeClient {
         FailedReason.INTERNAL_ERROR -> UnavailableReason.INTERNAL_ERROR
     }
 
-    fun recordFailure(context: Context, reason: UnavailableReason) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_STATE, "unavailable")
-            .putString(KEY_REASON, reason.code)
-            .remove(KEY_REGISTERED_ENDPOINT)
-            .apply()
-    }
+    fun recordFailure(context: Context, reason: UnavailableReason) = registration(context).fail(reason)
 
-    internal fun recordActive(context: Context, endpoint: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_STATE, "active")
-            .putString(KEY_REGISTERED_ENDPOINT, endpoint)
-            .remove(KEY_REASON)
-            .apply()
-    }
+    internal fun recordActive(context: Context, endpoint: String) = registration(context).active(endpoint)
 
     private fun hasGooglePlayServices(context: Context): Boolean = runCatching {
         val info = context.packageManager.getApplicationInfo(GMS_PACKAGE, 0)
@@ -134,11 +124,13 @@ object DeviceWakeClient {
         val app = context.applicationContext ?: context
         val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return false
         val e = store.load() ?: return false
+        val attempt = registration(app)
+        if (!attempt.begin()) return false
         val client = SupabaseClient(store, Http.syncClient)
         val result = client.rpc("device_push_vapid_key", JSONObject().put("p_device_id", e.deviceId))
         val body = (result as? SupabaseClient.GetResult.Ok)?.body
         if (body == null) {
-            if (status(app) !is WakeStatus.Active) recordFailure(app, UnavailableReason.NETWORK)
+            attempt.fail(UnavailableReason.NETWORK)
             return false
         }
         val json = runCatching { JSONObject(body) }.getOrNull()
@@ -201,6 +193,9 @@ object DeviceWakeClient {
             }
             runCatching {
                 UnifiedPush.saveDistributor(app, chosen)
+                registration(app).waitFor(
+                    if (chosen == app.packageName) UnavailableReason.GOOGLE_TIMEOUT else UnavailableReason.INTERNAL_ERROR,
+                )
                 UnifiedPush.register(app, vapid = vapid)
             }.onFailure {
                 recordFailure(app, UnavailableReason.INTERNAL_ERROR)
@@ -213,6 +208,8 @@ object DeviceWakeClient {
         val store = runCatching { SupervisionStore(app) }.getOrNull() ?: return false
         val e = store.load() ?: return false
         val client = SupabaseClient(store, Http.syncClient)
+        // Google a répondu. Un échec du dépôt de l'adresse relève désormais du serveur.
+        registration(app).waitFor(UnavailableReason.NETWORK)
         val args = JSONObject()
             .put("p_device_id", e.deviceId)
             .put("p_endpoint", endpoint)
@@ -237,7 +234,7 @@ object DeviceWakeClient {
     ) {
         val app = context.applicationContext ?: context
         if (notifyDistributor) runCatching { UnifiedPush.unregister(app) }
-        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        registration(app).clear()
         val store = runCatching { SupervisionStore(app) }.getOrNull()
         val live = store?.load()
         if (store != null && live != null) {
@@ -264,6 +261,5 @@ object DeviceWakeClient {
                 }
             }
         }
-        prefs.edit().clear().apply()
     }
 }
