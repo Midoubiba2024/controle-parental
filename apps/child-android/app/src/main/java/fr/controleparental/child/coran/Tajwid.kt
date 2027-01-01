@@ -14,7 +14,7 @@ data class AyaMarks(val page: Int, val spans: List<RuleSpan>) {
 
         fun parse(line: String, text: String): AyaMarks {
             fun boundary(at: Int) = at == text.length ||
-                (text[at].type != CharCategory.NON_SPACING_MARK && text[at] !in "ۥۦ")
+                (text[at].category != CharCategory.NON_SPACING_MARK && text[at] !in "ۥۦ")
             val fields = line.split(' ')
             val page = fields.first().toInt()
             require(page in 1..604)
