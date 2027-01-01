@@ -55,7 +55,8 @@ import fr.controleparental.child.ui.model.PillStyle
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
-import java.text.DateFormat
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -207,7 +208,7 @@ private fun JournalPage(journal: JournalUi, actions: ChildActions) {
             )
             row.detail?.let { Text(it.text(), style = MaterialTheme.typography.bodySmall) }
             Text(
-                listOfNotNull(row.actor.text(), row.atMs?.let(::dateTime)).joinToString(stringResource(R.string.list_separator)),
+                listOfNotNull(row.actor.text(), row.atMs?.let { dateTime(it) }).joinToString(stringResource(R.string.list_separator)),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.inkSecondary,
             )
@@ -393,5 +394,10 @@ private fun noticeText(n: NoticeUi): String = when (n.kind) {
     else -> stringResource(R.string.notice_profile_changed)
 }
 
-private fun dateTime(ms: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+@Composable
+private fun dateTime(ms: Long): String {
+    val context = LocalContext.current
+    val date = Date(ms)
+    return stringResource(R.string.home_date_time,
+        DateFormat.getMediumDateFormat(context).format(date), DateFormat.getTimeFormat(context).format(date))
+}

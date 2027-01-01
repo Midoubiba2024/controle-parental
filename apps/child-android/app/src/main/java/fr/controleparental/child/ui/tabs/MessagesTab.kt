@@ -488,18 +488,19 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions) {
     }
 }
 
-/** « Tes parents · hier à 18:42 », « Toi · 18:45 · lu par tes parents ». */
+/** Le même repère sur l'accueil et dans les deux sens de la conversation. */
+@Composable
+internal fun ParentMessages.When.label(): String {
+    val date = stringResource(R.string.home_message_day_month, dayOfMonth, month)
+    val time = UiText.TimeOfDay(minuteOfDay).text()
+    return if (day == ParentMessages.Day.YESTERDAY) stringResource(R.string.messages_when_yesterday, time, date)
+    else stringResource(R.string.messages_when_date, date, time)
+}
+
 @Composable
 private fun meta(m: ChatMessageUi): String {
     val author = stringResource(if (m.mine) R.string.messages_author_me else R.string.messages_author_parents)
-    val w = m.sentWhen ?: return author
-    val time = UiText.TimeOfDay(w.minuteOfDay).text()
-    val whenText = when (w.day) {
-        ParentMessages.Day.TODAY -> time
-        ParentMessages.Day.YESTERDAY -> stringResource(R.string.messages_when_yesterday, time)
-        ParentMessages.Day.OTHER ->
-            stringResource(R.string.messages_when_date, stringResource(R.string.home_message_day_month, w.dayOfMonth, w.month), time)
-    }
+    val whenText = m.sentWhen?.label() ?: return author
     return if (m.mine && m.read) stringResource(R.string.messages_meta_read, author, whenText)
     else stringResource(R.string.messages_meta, author, whenText)
 }

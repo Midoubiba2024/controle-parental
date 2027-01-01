@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.readableWidth
-import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.ChildActions
@@ -264,25 +263,12 @@ internal fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     }
 }
 
-/** LOT 24 — titre d'un message : l'heure seule le jour même, sinon « hier à … » / « le 09/12 à … ». */
+/** Si l'ancien message ne porte qu'une heure, ne pas inventer son jour. */
 @Composable
-fun messageHeader(message: ParentMessageUi): String {
-    val w = message.sentWhen
-    return when {
-        w != null -> {
-            val time = UiText.TimeOfDay(w.minuteOfDay).text()
-            when (w.day) {
-                ParentMessages.Day.TODAY -> stringResource(R.string.home_message_header_time, time)
-                ParentMessages.Day.YESTERDAY -> stringResource(R.string.home_message_header_yesterday, time)
-                ParentMessages.Day.OTHER -> stringResource(
-                    R.string.home_message_header_date,
-                    stringResource(R.string.home_message_day_month, w.dayOfMonth, w.month), time,
-                )
-            }
-        }
-        message.minuteOfDay != null -> stringResource(R.string.home_message_header_time, UiText.TimeOfDay(message.minuteOfDay).text())
-        else -> stringResource(R.string.parent_message_title)
-    }
+private fun messageHeader(message: ParentMessageUi): String {
+    val stamp = message.sentWhen?.label() ?: message.minuteOfDay?.let { UiText.TimeOfDay(it).text() }
+    return if (stamp == null) stringResource(R.string.parent_message_title)
+    else stringResource(R.string.home_message_header_time, stamp)
 }
 
 /** Messages de cet appairage qui ne sont plus mis en avant : un appui ouvre l'onglet « Messages ». */

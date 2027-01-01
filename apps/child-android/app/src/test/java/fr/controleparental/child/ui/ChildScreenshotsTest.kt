@@ -260,6 +260,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             )
             out += Scenario("mon-journal-clair-100", false, 1f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
             out += Scenario("mon-journal-sombre-200", true, 2f, app(c.with(preado, c.journalPage), ChildTab.SHARED))
+            out += Scenario("mes-demandes-sombre-200", true, 2f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("mes-demandes-clair-100", false, 1f, app(c.with(preado, c.requestsPage), ChildTab.SHARED))
             out += Scenario("partage-tes-droits-clair-100", false, 1f, app(c.with(preado, c.rights), ChildTab.SHARED))
             // LOT 38 — appels : écran d'accord dans ses états, et interrupteur de « Réglages ».

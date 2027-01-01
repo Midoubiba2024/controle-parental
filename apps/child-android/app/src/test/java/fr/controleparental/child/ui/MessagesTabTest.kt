@@ -77,6 +77,9 @@ class MessagesTabTest {
         afficher(ChildTab.MESSAGES)
         compose.onNodeWithText("Tu es bien rentrée ?").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Tes parents · hier à", substring = true).assertExists()
+        compose.onNodeWithText("(31/12)", substring = true).assertExists()
+        compose.onNodeWithText("Toi · le 01/01 à", substring = true).assertExists()
+        compose.onNodeWithText("Tes parents · le 01/01 à", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("lu par tes parents", substring = true).assertExists()
     }
 

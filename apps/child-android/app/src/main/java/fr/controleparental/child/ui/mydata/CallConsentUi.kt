@@ -50,7 +50,10 @@ data class CallConsentUi(
 
     fun stateText(zone: ZoneId): UiText = UiText.Res(
         if (answered == false) R.string.calls_refused else state.text,
-        listOfNotNull(dateMs?.let { Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)) }),
+        dateMs?.let {
+            val local = Instant.ofEpochMilli(it).atZone(zone)
+            listOf(local.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)), UiText.TimeOfDay(local.hour * 60 + local.minute))
+        }.orEmpty(),
     )
 
     companion object {
