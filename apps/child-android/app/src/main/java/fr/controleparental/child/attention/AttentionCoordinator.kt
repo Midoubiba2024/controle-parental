@@ -643,11 +643,13 @@ object AttentionCoordinator {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val publicVersion = NotificationCompat.Builder(app, channelId)
+            .setSubText(app.getString(R.string.amana_supervision))
             .setContentTitle(app.getString(R.string.attention_notification_title))
             .setContentText(app.getString(R.string.attention_notification_public))
             .setSmallIcon(R.drawable.ic_notification)
             .build()
         val b = NotificationCompat.Builder(app, channelId)
+            .setSubText(app.getString(R.string.amana_supervision))
             .setContentTitle(app.getString(R.string.attention_notification_title))
             .setContentText(p.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(p.text))

@@ -89,7 +89,8 @@ class CallConsentUiTest {
         try {
             Locale.setDefault(Locale.FRANCE)
             for (c in listOf(partage, arrete)) {
-                assertEquals(listOf("26 décembre 2026"), (ui(c).stateText(ZoneOffset.UTC) as UiText.Res).args)
+                assertEquals(listOf("26 décembre 2026", UiText.TimeOfDay(9 * 60)), (ui(c).stateText(ZoneOffset.UTC) as UiText.Res).args)
+                assertEquals(listOf("26 décembre 2026", UiText.TimeOfDay(10 * 60)), (ui(c).stateText(ZoneOffset.ofHours(1)) as UiText.Res).args)
             }
         } finally {
             Locale.setDefault(avant)

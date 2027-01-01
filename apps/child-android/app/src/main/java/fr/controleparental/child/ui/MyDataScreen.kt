@@ -499,7 +499,7 @@ fun MyDataScreen(
     var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
     var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    // Part de la carte SOS réellement à l'écran (onglet Accueil affiché, carte pas sortie par
+    // Part de la carte d’état du SOS réellement à l’écran (hors boutons fixes, carte pas sortie par
     // le défilement) ; null = pas encore mesurée.
     var sosCardFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(sosActive?.id, lifecycle) {
@@ -602,7 +602,7 @@ fun MyDataScreen(
     LaunchedEffect(resumeTick) {
         while (true) {
             nowMs = System.currentTimeMillis()
-            delay(HOME_REFRESH_MS)
+            delay(minOf(HOME_REFRESH_MS, 60_000L - nowMs % 60_000L))
         }
     }
     val todaySnapshot by TodayStatus.state.collectAsState()
@@ -614,9 +614,10 @@ fun MyDataScreen(
     val reportIntervalMin = remember(nowMs, reportWritten) { reportPrefs.intervalMin(enrollment.deviceId) }
     // LOT 30 — console d'un parent ouverte en ce moment (échéance en mémoire, horloge monotone).
     val directWindow by DirectMode.window.collectAsState()
-    val directNow = remember(nowMs, directWindow) {
+    val supervisionVisible = remember(nowMs, directWindow, resumeTick) { SupervisionService.supervisionVisible(context) }
+    val directNow = remember(nowMs, directWindow, supervisionVisible) {
         DirectMode.showsLiveLine(
-            directWindow, enrollment.deviceId, BootClock.elapsedMs(), SupervisionService.supervisionVisible(context),
+            directWindow, enrollment.deviceId, BootClock.elapsedMs(), supervisionVisible,
         )
     }
 
@@ -809,6 +810,7 @@ fun MyDataScreen(
 
     val state = ChildUiState(
         profile = AgeProfile.fromWire(profile.ageProfile),
+        supervisionVisible = supervisionVisible,
         childName = profile.displayName,
         reinforced = protections.isDeviceOwner,
         sos = sosUi,
@@ -895,7 +897,8 @@ fun MyDataScreen(
 
     /**
      * LOT 24 — Après le renvoi RÉUSSI d'un SOS en cours (même identifiant) : s'il était clos
-     * côté serveur sans que l'écran le sache, un NOUVEAU SOS part aussitôt ; sinon sa position.
+     * côté serveur sans que l'écran le sache, ou effacé de l'historique par un parent, un NOUVEAU
+     * SOS part aussitôt ; sinon sa position.
      */
     suspend fun afterResend(id: String) {
         val read = runCatching { locationRepo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)

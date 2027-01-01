@@ -10,7 +10,7 @@ import java.time.ZoneId
  * LOT 16 — Bloc « Aujourd'hui » de l'accueil, d'après les données RÉELLES :
  *  - la limite du jour vient du moteur de règles (bonus compris) ;
  *  - le temps restant n'est donné que si le moteur l'a calculé récemment, le même
- *    jour ([TodayStatus]) : sinon pas d'anneau (jamais de chiffre supposé) ;
+ *    jour ([TodayStatus]) : sinon la fleur reste à sa place, sans chiffre supposé ;
  *  - la prochaine pause est le début de la prochaine « pause du soir » d'aujourd'hui.
  */
 object TodaySummary {
@@ -18,22 +18,33 @@ object TodaySummary {
     /** Au-delà, le calcul du moteur est jugé trop ancien pour être affiché. */
     const val FRESH_MS = 5 * 60_000L
 
+    /**
+     * L'écran relit l'heure toutes les 20 s, le moteur calcule toutes les 15 s : un calcul peut donc
+     * être un peu PLUS RÉCENT que l'heure de l'écran. Il reste valable (sinon le temps restant
+     * disparaissait et revenait sans arrêt). Au-delà, l'heure du téléphone a été reculée.
+     */
+    const val CLOCK_LAG_MS = 60_000L
+
     fun of(rules: RuleSet?, snapshot: TodayStatus.Snapshot?, nowMs: Long, zone: ZoneId): TodayUi {
         val local = Instant.ofEpochMilli(nowMs).atZone(zone)
         val dow = local.dayOfWeek.value % 7
         val minute = local.hour * 60 + local.minute
         val dayStart = local.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        val fresh = snapshot != null && snapshot.dayStartMs == dayStart && nowMs - snapshot.atWallMs in 0..FRESH_MS
+        val fresh = snapshot != null && snapshot.dayStartMs == dayStart && nowMs - snapshot.atWallMs in -CLOCK_LAG_MS..FRESH_MS
         val limit = if (fresh) snapshot!!.limitMinutes
         else rules?.let { PolicyEngine.effectiveGlobalLimitMinutes(it.forDay(dayStart), dow) }
         val remaining = if (fresh && limit != null) {
             val leftMs = limit * 60_000L - snapshot!!.usedMs
             ((leftMs + 59_999L) / 60_000L).toInt().coerceIn(0, limit)
         } else null
-        val others = if (remaining == null) 0 else (snapshot!!.othersMs / 60_000L).toInt()
+        val earlier = if (remaining == null) 0 else (snapshot!!.earlierMs / 60_000L).toInt()
+        val others = if (remaining == null) 0 else ((snapshot!!.othersMs - snapshot.earlierMs) / 60_000L).toInt()
+        val effective = rules?.forVacation(local.toLocalDate().toString())
         return TodayUi(
-            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(rules?.forVacation(local.toLocalDate().toString()), dow, minute),
-            otherDevicesMinutes = others.takeIf { it > 0 },
+            localTime = local.toLocalDateTime(),
+            bedtime = nextPause(effective, dow, 12 * 60 - 1),
+            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
+            otherDevicesMinutes = others.takeIf { it > 0 }, earlierMinutes = earlier.takeIf { it > 0 },
         )
     }
 

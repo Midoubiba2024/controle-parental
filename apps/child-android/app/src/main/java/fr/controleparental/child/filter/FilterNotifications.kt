@@ -80,6 +80,7 @@ object FilterNotifications {
             else -> Triple(R.string.filter_notification_title, R.string.filter_notification_text, false)
         }
         return Notification.Builder(context, CHANNEL_STATUS)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(context.getString(title))
             .setContentText(context.getString(text))
             .setSmallIcon(R.drawable.ic_notification)
@@ -97,6 +98,7 @@ object FilterNotifications {
     private fun alert(context: Context, title: Int, text: String, intent: PendingIntent, action: Notification.Action?, silent: Boolean = true): Boolean {
         if (!canAlert(context)) return false
         val b = Notification.Builder(context, CHANNEL_ALERT)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(context.getString(title))
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -162,6 +164,7 @@ object FilterNotifications {
         val title = context.resources.getQuantityString(R.plurals.filter_blocked_title, newSites, newSites)
         val text = context.getString(R.string.filter_blocked_text)
         val n = Notification.Builder(context, CHANNEL_BLOCKED)
+            .setSubText(context.getString(R.string.amana_supervision))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

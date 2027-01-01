@@ -1,10 +1,13 @@
 package fr.controleparental.child.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +34,8 @@ fun ListenButton(messageId: String, text: String, modifier: Modifier = Modifier)
     OutlinedButton(
         onClick = { MessageReader.toggle(context, messageId, text) },
         modifier = modifier.heightIn(min = 48.dp).testTag("messages-ecouter"),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
+        border = BorderStroke(1.dp, LocalContentColor.current),
     ) {
         Icon(ChildIcons.Speaker, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))

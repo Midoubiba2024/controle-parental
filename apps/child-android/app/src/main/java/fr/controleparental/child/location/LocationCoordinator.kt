@@ -444,6 +444,7 @@ class LocationCoordinator(context: Context) {
             Config.EMERGENCY_NUMBER,
         )
         val n = NotificationCompat.Builder(appContext, SOS_NOTICE_CHANNEL)
+            .setSubText(appContext.getString(R.string.amana_supervision))
             .setContentTitle(appContext.getString(R.string.sos_no_position_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

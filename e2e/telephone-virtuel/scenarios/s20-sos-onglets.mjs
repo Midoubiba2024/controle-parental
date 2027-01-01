@@ -18,13 +18,16 @@ export const estComposeur = (paquet) => /dialer|incallui|telecom|phone/.test(paq
  */
 export async function boutonsDUrgence(tel) {
   const { hauteur } = await tel.taille();
-  const ecran = (await tel.lireEcran()).filter((e) => e.paquet === APPLI && e.y > hauteur * 0.03 && e.y < hauteur * 0.9);
+  const appli = (await tel.lireEcran()).filter((e) => e.paquet === APPLI);
+  const accueil = appli.find((e) => e.identifiant.endsWith("onglet-accueil") || egal(e.texte, "nav_home"));
+  const ecran = appli.filter((e) => e.y > hauteur * 0.03 && e.y < (accueil?.haut ?? hauteur));
   const premier = (liste) => liste.sort((a, b) => a.y - b.y)[0];
-  const sos = premier(ecran.filter((e) => e.cliquable && (estTexte(e.texte, "sos_button") || egal(e.texte, "sos_button_big"))));
+  // « SOS » seul ne suffit pas : Android doit aussi transmettre ce que fait le bouton (lecteur d'écran).
+  const sos = premier(ecran.filter((e) => e.cliquable && estTexte(e.texte, "sos_button")));
   const urgence = premier(ecran.filter((e) => e.cliquable && estTexte(e.texte, "sos_call_emergency") && /112/.test(e.texte)));
   const reperes = (motif) => ecran.filter((e) => motif.test(e.identifiant));
   const bord = Math.min(...ecran.filter((e) => e.texte).map((e) => e.gauche));
-  return { sos, urgence, cadres: reperes(/(sos|urgence)-bouton$/), versions: reperes(/version-appli$/), bord };
+  return { sos, urgence, accueil, hauteur, cadres: reperes(/(sos|urgence)-bouton$/), versions: reperes(/version-appli$/), bord };
 }
 
 /** Place des deux boutons et des lignes de version, pour savoir si l'écran bouge encore. */
@@ -62,6 +65,14 @@ export async function verifierOnglet(tel, nom, version, capture) {
     exiger(urgence.cliquable && urgence.actif, `${onglet} : l'appel d'urgence n'est pas utilisable.`);
   }
   exiger(cadres.length === (accueil ? 2 : 0), `${onglet} : ${cadres.length} bouton(s) SOS ou 112 à l'écran (attendu : ${accueil ? "un de chaque" : "aucun, ils sont sur l'accueil"}) : ${places}.`);
+  if (accueil) {
+    const gauche = cadres.find((e) => e.identifiant.endsWith("sos-bouton"));
+    const droite = cadres.find((e) => e.identifiant.endsWith("urgence-bouton"));
+    exiger(gauche && droite && gauche.droite < droite.gauche && gauche.haut === droite.haut && gauche.bas === droite.bas,
+      `${onglet} : secours mal alignés ou superposés (${places}).`);
+    exiger(lecture.accueil && gauche.bas < lecture.accueil.haut && gauche.bas > lecture.hauteur / 2,
+      `${onglet} : les secours doivent rester en bas, au-dessus des onglets (${places}).`);
+  }
   exiger(versions.length === 1, `${onglet} : ${versions.length} ligne(s) de version à l'écran sans défiler (attendu : 1).`);
   const [ligne] = versions;
   exiger([T("app_version_named", version), T("app_version_short", version)].map(normaliser).includes(normaliser(ligne.texte)),
@@ -105,7 +116,7 @@ export default {
     "S20.1": "Accueil : un seul bouton SOS et un seul appel d'urgence (112), à l'écran sans faire défiler, utilisables, et rien ne les recouvre ; Mes règles, Mes données, Réglages : aucun des deux ; sur chaque page, le numéro de version de l'appli est écrit une fois, en haut à gauche",
     "S20.2": "Depuis « Réglages », un appui sur « Accueil » montre l'appel d'urgence, qui ouvre le composeur avec le 112 pré-rempli, sans appeler",
     "S20.3": "Depuis « Mes règles », un appui sur « Accueil » puis un sur SOS envoient l'alerte, et l'accueil montre aussitôt où elle en est",
-    "S20.4": "Accueil défilé jusqu'en bas : un appui sur « Accueil » ramène le SOS et l'appel d'urgence à l'écran",
+    "S20.4": "Accueil défilé jusqu'en bas : le SOS et le 112 restent visibles, même après le retour en haut",
   },
 
   async executer({ tel, base, verifier, etat, journal }) {
@@ -166,16 +177,22 @@ export default {
     await verifier("S20.4", async () => {
       await tel.lancerAppli();
       await ouvrirOnglet(tel, "nav_home");
+      const avant = await boutonsDUrgence(tel);
+      const placeBarre = (vue) => position({ cadres: vue.cadres, versions: [] });
       for (let i = 0; i < 4; i++) await tel.glisserVersLeBas();
       await dormir(800);
-      await tel.capture("sos-accueil-defile", "Accueil défilé jusqu'en bas");
+      await tel.capture("sos-accueil-defile", "Accueil défilé jusqu'en bas, les secours restent fixes");
+      const bas = await boutonsDUrgence(tel);
+      exiger(bas.sos?.actif && bas.urgence?.actif && bas.cadres.length === 2, "Les deux secours doivent rester utilisables en bas de page.");
+      exiger(placeBarre(avant) === placeBarre(bas), "Les secours se sont déplacés pendant le défilement.");
       await ouvrirOnglet(tel, "nav_home", { depuisLeHaut: false });
       const { sos, urgence, cadres } = await boutonsDUrgence(tel);
-      await tel.capture("sos-accueil-ramene", "Un appui sur « Accueil » : le SOS et le 112 sont de nouveau à l'écran");
+      exiger(placeBarre(bas) === placeBarre({ cadres }), "Les secours ont bougé au retour en haut.");
+      await tel.capture("sos-accueil-ramene", "Retour en haut, les deux secours restent fixes");
       exiger(sos?.actif, "Accueil défilé, puis « Accueil » : aucun bouton SOS à l'écran.");
       exiger(urgence?.actif, "Accueil défilé, puis « Accueil » : l'appel d'urgence n'est pas à l'écran.");
       exiger(cadres.length === 2, `Accueil : ${cadres.length} boutons SOS ou 112 (attendu : un de chaque).`);
-      return `Accueil défilé, puis « ${T("nav_home")} » : « ${sos.texte} » et « ${urgence.texte} » de nouveau à l'écran.`;
+      return `Accueil défilé, puis « ${T("nav_home")} » : « ${sos.texte} » et « ${urgence.texte} » toujours à l'écran.`;
     });
     await tel.accueil();
   },

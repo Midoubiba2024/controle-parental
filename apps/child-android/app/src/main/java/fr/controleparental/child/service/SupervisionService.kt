@@ -746,6 +746,7 @@ class SupervisionService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSubText(getString(R.string.amana_supervision))
             .setContentTitle(getString(R.string.supervision_notification_title))
             .setContentText(getString(R.string.supervision_notification_text))
             .setSmallIcon(R.drawable.ic_notification)

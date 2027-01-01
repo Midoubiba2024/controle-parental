@@ -7,9 +7,9 @@
     </style>
 
     <!-- LOT 16 — Écran de démarrage (API SplashScreen, rétroportée jusqu'à Android 8) :
-         le logo sur le fond de la charte, puis le thème normal. -->
+         le logo sur son fond crème ou bleu nuit, puis le thème normal. -->
     <style name="Theme.ControleParental.Demarrage" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/charte_fond</item>
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_demarrage</item>
         <item name="postSplashScreenTheme">@style/Theme.ControleParental</item>
     </style>

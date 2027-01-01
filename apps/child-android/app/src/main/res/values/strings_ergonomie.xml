@@ -29,8 +29,6 @@
     <string name="app_version_dated">Version %1$d · éditée le %2$s à %3$s</string>
 
     <!-- Messages des parents sur l'accueil : jamais l'heure seule pour un autre jour -->
-    <string name="home_message_header_yesterday">Message de tes parents · hier à %1$s</string>
-    <string name="home_message_header_date">Message de tes parents · le %1$s à %2$s</string>
     <string name="home_message_day_month">%1$02d/%2$02d</string>
     <plurals name="home_older_messages">
         <item quantity="one">Message précédent de tes parents (%1$d)</item>

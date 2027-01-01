@@ -41,7 +41,7 @@
 
     <!-- Où en est le partage : même phrase sur l'écran d'accord et dans « Réglages » -->
     <string name="calls_state_off">Coupé : aucun appel n\'est envoyé à tes parents.</string>
-    <string name="calls_state_stopped">Tes parents ont arrêté le partage le %1$s. Tu peux le réactiver si tu veux.</string>
+    <string name="calls_state_stopped">Tes parents ont arrêté le partage le %1$s à %2$s. Tu peux le réactiver si tu veux.</string>
     <string name="calls_state_age">Ton âge a changé : ton ancien accord ne compte plus. C\'est toi qui choisis.</string>
     <string name="calls_state_new_texts">Les explications ont changé : ton ancien accord ne compte plus. Lis-les, puis choisis.</string>
     <string name="calls_state_terms">Un de tes parents doit d\'abord accepter les nouveaux textes dans son application. Tu pourras choisir ensuite.</string>
@@ -49,7 +49,7 @@
     <string name="calls_state_update">Ton accord n\'est pas enregistré : l\'application doit d\'abord se mettre à jour. Réessaie plus tard.</string>
     <string name="calls_state_waiting">Ton accord part dès que le téléphone a du réseau. Rien n\'est partagé avant.</string>
     <string name="calls_state_no_permission">Tu as accepté, mais il manque l\'autorisation d\'Android. Rien n\'est partagé.</string>
-    <string name="calls_state_shared">Activé depuis le %1$s. Tes parents voient le type, la date, l\'heure, la durée et le numéro entier de tes appels, chiffré sur le serveur.</string>
+    <string name="calls_state_shared">Activé depuis le %1$s à %2$s. Tes parents voient le type, la date, l\'heure, la durée et le numéro entier de tes appels, chiffré sur le serveur.</string>
 
     <!-- Interrupteur de « Appareil », et ligne de « Tes droits » dans « Mes données » -->
     <string name="calls_card_title">Partager le détail de mes appels</string>

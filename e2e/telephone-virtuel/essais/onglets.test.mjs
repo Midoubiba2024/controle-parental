@@ -36,8 +36,8 @@ function telephoneAvec(poses, ...gauches) {
     taille: async () => ({ largeur: 720, hauteur: 1280 }),
     lireEcran: async () => [
       element(T("app_version_named", 100), "version-appli", await lire(), 120),
-      element(T("sos_button_big"), "sos-bouton", 60, 330, true),
-      element(T("sos_call_emergency", "112"), "urgence-bouton", 60, 640, true),
+      element(T("sos_button_spoken", T("sos_button_big"), T("sos_button")), "sos-bouton", 60, 1090, true),
+      element(T("sos_call_emergency", "112"), "urgence-bouton", 420, 1090, true),
       ...poses.map(([repere, haut]) => element("", repere, 60, haut, true)),
       element(T("nav_home"), "nav_home", 0, 1200, true),
       element(T("nav_rules"), "nav_rules", 200, 1200, true),
@@ -53,6 +53,13 @@ test("écran lu trop tôt : la bonne place, relue, est acceptée", async () => {
 
 test("ligne de version durablement mal placée : échec", async () => {
   await assert.rejects(verifierOnglet(telephone(247), "nav_home", 100, "essai"), /n'est pas à gauche \(247 px sur 720\)/);
+});
+
+test("bouton annoncé « SOS » sans dire ce qu'il fait : échec", async () => {
+  const tel = telephone(35);
+  const lire = tel.lireEcran;
+  tel.lireEcran = async () => (await lire()).map((e) => e.identifiant.endsWith("sos-bouton") ? { ...e, texte: T("sos_button_big") } : e);
+  await assert.rejects(verifierOnglet(tel, "nav_home", 100, "essai"), /SOS/);
 });
 
 test("SOS et 112 en double sur l'accueil : échec", async () => {

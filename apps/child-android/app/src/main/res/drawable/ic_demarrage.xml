@@ -1,33 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LOT 16 — Logo de l'écran de démarrage : carré arrondi terracotta (150 dp) et trait
-     crème, centré dans le cercle de 192 dp prévu par Android (zone de 288 dp). -->
-<!-- Tracé du bouclier repris de Feather (MIT) : apps/child-android/licences/. -->
+<!-- Tous les tracés restent dans le disque central de rayon 96 dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="288dp"
-    android:height="288dp"
-    android:viewportWidth="288"
-    android:viewportHeight="288">
-    <path
-        android:fillColor="@color/ic_launcher_background"
-        android:pathData="M106.5,69 H181.5 A37.5,37.5 0 0 1 219,106.5 V181.5 A37.5,37.5 0 0 1 181.5,219 H106.5 A37.5,37.5 0 0 1 69,181.5 V106.5 A37.5,37.5 0 0 1 106.5,69 Z" />
-    <group
-        android:scaleX="3.515625"
-        android:scaleY="3.515625"
-        android:translateX="101.8125"
-        android:translateY="101.8125">
-        <path
-            android:fillColor="#00000000"
-            android:pathData="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-            android:strokeColor="@color/ic_launcher_trait"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="1.9" />
-        <path
-            android:fillColor="#00000000"
-            android:pathData="M12 15.5s-3.2-1.9-3.2-4.1a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1c0 2.2-3.2 4.1-3.2 4.1z"
-            android:strokeColor="@color/ic_launcher_trait"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:strokeWidth="1.9" />
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="288" android:viewportHeight="288">
+    <group android:scaleX="0.39" android:scaleY="0.39"
+        android:translateX="78.48" android:translateY="68">
+        <path android:fillColor="@color/amana_encre" android:fillType="evenOdd"
+            android:pathData="@string/amana_trace_encre" />
+        <path android:fillColor="@color/amana_terre" android:fillType="evenOdd"
+            android:pathData="@string/amana_trace_terre" />
+        <path android:fillColor="@color/amana_or" android:fillType="evenOdd"
+            android:pathData="@string/amana_trace_or" />
     </group>
+    <!-- Signature latine du logo, au trait arrondi. -->
+    <path android:fillColor="@android:color/transparent" android:strokeColor="@color/amana_encre"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2.5"
+        android:pathData="M103,208 L110,191 L117,208 M106,202 L114,202
+            M122,208 V196 M122,201 C122,194 131,194 131,201 V208 M131,201 C131,194 140,194 140,201 V208
+            M156,196 V208 M156,202 C156,194 145,194 145,202 C145,210 156,210 156,202
+            M162,208 V196 M162,201 C162,194 172,194 172,201 V208
+            M188,196 V208 M188,202 C188,194 177,194 177,202 C177,210 188,210 188,202" />
 </vector>

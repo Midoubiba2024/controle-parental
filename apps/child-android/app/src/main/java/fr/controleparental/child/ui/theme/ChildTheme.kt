@@ -22,13 +22,15 @@ import androidx.compose.ui.unit.sp
 import fr.controleparental.child.R
 
 /**
- * LOT 16 — Thème « Supervision familiale » de l'app enfant : palette de la charte en
+ * Thème Amana de l'app enfant : palette de la charte en
  * clair ET en sombre, police Nunito EMBARQUÉE (res/font, licence OFL :
  * apps/child-android/licences/Nunito-OFL.txt), tailles en sp (elles suivent la taille
  * de texte choisie sur le téléphone), formes arrondies.
  */
 @Immutable
 data class ChildColors(
+    val dark: Boolean,
+    val young: Boolean,
     val border: Color,
     val inkSecondary: Color,
     val brandDark: Color,
@@ -51,13 +53,19 @@ data class ChildColors(
     val messageBg: Color,
     val messageBorder: Color,
     val messageTitle: Color,
+    val homeMessage: Color,
+    val homeCoran: Color,
+    val onHomeCard: Color,
+    val gold: Color,
+    val onGold: Color,
     val nightBg: Color,
     val nightInk: Color,
     val neutralBg: Color,
     val neutralInk: Color,
 ) {
     companion object {
-        fun from(p: Palette) = ChildColors(
+        fun from(p: Palette, dark: Boolean = false, young: Boolean = false) = ChildColors(
+            dark = dark, young = young,
             border = Color(p.bordure), inkSecondary = Color(p.secondaire),
             brandDark = Color(p.marqueFonce), brandSoft = Color(p.marqueDoux),
             teal = Color(p.sarcelle), onTeal = Color(p.surSarcelle), tealSoft = Color(p.sarcelleDoux), tealInk = Color(p.sarcelleEncre),
@@ -65,6 +73,8 @@ data class ChildColors(
             sos = Color(p.sos), onSos = Color(p.surSos), sosText = Color(p.sosTexte), sosSoft = Color(p.sosDoux), sosSoftInk = Color(p.sosDouxEncre),
             warningBg = Color(p.attentionFond), warningInk = Color(p.attentionEncre),
             messageBg = Color(p.messageFond), messageBorder = Color(p.messageBordure), messageTitle = Color(p.messageTitre),
+            homeMessage = Color(p.carteBleue), homeCoran = Color(p.carteTerre), onHomeCard = Color(p.surCarteColoree),
+            gold = Color(p.boutonOr), onGold = Color(p.surBoutonOr),
             nightBg = Color(p.nuitFond), nightInk = Color(p.nuitEncre),
             neutralBg = Color(p.neutreFond), neutralInk = Color(p.neutreEncre),
         )
@@ -111,12 +121,20 @@ val ChildTypography = Typography(
     labelSmall = style(14, 18, FontWeight.Bold),
 )
 
-val ChildShapes = Shapes(
+private val ChildShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
+    medium = RoundedCornerShape(15.dp),
+    large = RoundedCornerShape(15.dp),
     extraLarge = RoundedCornerShape(28.dp),
+)
+
+private val YoungShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(20.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 private fun lightScheme(p: Palette) = lightColorScheme(
@@ -154,13 +172,18 @@ private fun darkScheme(p: Palette) = darkColorScheme(
 )
 
 @Composable
-fun ChildTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val palette = if (darkTheme) Palette.Sombre else Palette.Clair
-    CompositionLocalProvider(LocalChildColors provides ChildColors.from(palette)) {
+fun ChildTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    look: Look = Look.AMANA,
+    young: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val palette = androidx.compose.runtime.remember(darkTheme, look, young) { look.palette(darkTheme, young) }
+    CompositionLocalProvider(LocalChildColors provides ChildColors.from(palette, darkTheme, young)) {
         MaterialTheme(
             colorScheme = if (darkTheme) darkScheme(palette) else lightScheme(palette),
             typography = ChildTypography,
-            shapes = ChildShapes,
+            shapes = if (young) YoungShapes else ChildShapes,
             content = content,
         )
     }

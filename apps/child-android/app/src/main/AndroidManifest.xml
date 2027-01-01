@@ -280,6 +280,7 @@
              supervision toujours visible (aucun usage furtif). -->
         <receiver
             android:name=".service.AdminReceiver"
+            android:label="@string/amana_supervision"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
             android:exported="true">
             <meta-data

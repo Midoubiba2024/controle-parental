@@ -25,8 +25,8 @@ import fr.controleparental.child.ui.ReadableColumn
 import java.util.Calendar
 
 /**
- * LOT 16 — Contenu de l'écran de PAUSE à la charte « Supervision familiale » (fond
- * crème ou sombre selon le téléphone, police Nunito, boutons arrondis de 56 dp). Vues
+ * LOT 16 — Contenu de l'écran de PAUSE à la charte Amana (fond
+ * clair ou sombre selon le téléphone, police Nunito, boutons arrondis de 56 dp). Vues
  * classiques : l'écran de pause est une fenêtre superposée (BlockOverlay), hors de
  * Compose. Mêmes textes et mêmes boutons qu'avant (LOT 13a) : motif en clair, demande
  * seulement si elle peut avoir un effet, retour à l'accueil, et l'APPEL D'URGENCE
@@ -98,7 +98,7 @@ class PauseScreenView(private val context: Context) {
                     cornerRadius = dp(16).toFloat()
                     setColor(color(R.color.ic_launcher_background))
                 }
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                contentDescription = context.getString(R.string.amana_name)
                 layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { bottomMargin = dp(8) }
             },
         )

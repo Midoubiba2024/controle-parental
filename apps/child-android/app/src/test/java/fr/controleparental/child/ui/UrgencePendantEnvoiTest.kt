@@ -81,22 +81,40 @@ class UrgencePendantEnvoiTest {
 
     /**
      * De « au repos » à « envoi en cours » : le 112 et le bouton SOS ne changent ni de place ni de
-     * taille, et le bouton SOS dit [pendant] (à l'écran, il ne reste rien de ce qu'il disait avant).
+     * taille, et le bouton SOS dit [pendant]. En paysage, le groupe plus court se recentre.
      */
     private fun rienNeBouge(quoi: String, boutonSos: String, pendant: List<Int>) {
         envoi = false
         compose.waitForIdle()
         val avant = listOf("urgence-bouton", boutonSos).associateWith(::cadre)
+        val titreAvant = cadre(TAG_SOS_TEXT)
         val ecritAvant = lignes(TAG_EMERGENCY_TEXT)
+        val explication = lignes("explication-urgence")
+        assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
         envoi = true
         compose.waitForIdle()
         assertEquals("$quoi : le bouton a changé de place ou de taille pendant l'envoi", avant, listOf("urgence-bouton", boutonSos).associateWith(::cadre))
+        val titre = cadre(TAG_SOS_TEXT)
+        if (ApplicationProvider.getApplicationContext<Context>().resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            assertEquals(titreAvant.size, titre.size)
+            assertEquals(titreAvant.top, titre.top, 0f)
+            assertEquals("$quoi : SOS Envoi… doit être centré", cadre(boutonSos).center.x,
+                (titre.left + cadre("explication-sos").right) / 2f, 1f)
+        } else {
+            assertEquals(titreAvant, titre)
+        }
+        assertEquals(explication, lignes("explication-urgence"))
+        assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
+        assertEquals(texte(R.string.sos_sending), lignes("explication-sos").single())
         assertEquals("$quoi : l'appel d'urgence s'écrit autrement pendant l'envoi", ecritAvant, lignes(TAG_EMERGENCY_TEXT))
         assertTrue("$quoi : « 112 » est coupé : $ecritAvant", ecritAvant.any { "112" in it })
         // Et l'envoi se voit, en entier, dans le bouton.
-        val (mot, bouton) = cadre(TAG_SOS_TEXT) to cadre(boutonSos)
+        val (mot, bouton) = cadre("explication-sos") to cadre(boutonSos)
         assertTrue("$quoi : le mot dépasse du bouton ($mot dans $bouton)", bouton.contains(mot.topLeft) && mot.right <= bouton.right && mot.bottom <= bouton.bottom)
-        assertEquals("$quoi : mots du bouton SOS", pendant.map(::texte), motsLus(boutonSos))
+        // Android ne transmet que le PREMIER texte d'un bouton : tout doit tenir dans un seul.
+        val (mot1, mot2) = pendant.map(::texte)
+        val attendu = ApplicationProvider.getApplicationContext<Context>().getString(R.string.sos_button_spoken, mot1, mot2)
+        assertEquals("$quoi : mots du bouton SOS", listOf(attendu), motsLus(boutonSos))
     }
 
     private fun blocDeLAccueil() {
@@ -107,6 +125,9 @@ class UrgencePendantEnvoiTest {
             rienNeBouge("accueil ${if (profil) "du jeune enfant" else "du préado"}, texte à ${(t * 100).toInt()} %", "sos-bouton", listOf(R.string.sos_button_big, R.string.sos_sending))
         }
     }
+
+    @Test @Config(qualifiers = "w720dp-h360dp-land")
+    fun paysagePendantEnvoi() = blocDeLAccueil()
 
     @Test @Config(qualifiers = "w320dp-h640dp")
     fun `accueil, téléphone étroit - le 112 ne bouge pas pendant l'envoi`() = blocDeLAccueil()

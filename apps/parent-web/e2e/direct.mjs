@@ -270,14 +270,26 @@ async function attendreBattements(page, etat) {
   }, "réception des battements par le serveur et de leurs réponses par la page");
 }
 
+/** Heure de la page (horloge simulée), en ms. */
+const heure = (page) => page.evaluate(() => Date.now());
+
 /** Avance les deux horloges par pas plus courts que le délai d'abandon, même
- * quand le battement tombe au tout début du pas. */
+ * quand le battement tombe au tout début du pas.
+ * L'horloge de la page continue aussi de tourner seule : quand les deux avancent au même
+ * instant, runFor peut perdre une partie du pas (1,5 à 11 s mesurées). La page prenait alors du
+ * retard sur le serveur simulé, et un battement dû manquait au compte. Ce retard est rattrapé
+ * tout de suite : chaque pas dure au moins le temps demandé. */
 async function avancer(page, etat, ms) {
   await attendreBattements(page, etat);
   for (let reste = ms; reste > 0; reste -= 10 * S) {
     const pas = Math.min(reste, 10 * S);
+    const fin = (await heure(page)) + pas;
     etat.avance += pas;
     await page.clock.runFor(pas);
+    for (let essai = 0, retard; (retard = fin - (await heure(page))) > 0; essai++) {
+      assert.ok(essai < 5, `l'horloge de la page garde ${retard} ms de retard`);
+      await page.clock.runFor(retard);
+    }
     await attendreBattements(page, etat);
   }
   await page.waitForLoadState("networkidle").catch(() => {});

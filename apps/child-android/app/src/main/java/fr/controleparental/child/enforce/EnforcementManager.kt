@@ -341,6 +341,7 @@ class EnforcementManager(private val context: Context) {
                     atWallMs = now,
                     dayStartMs = local.toLocalDate().atStartOfDay(local.zone).toInstant().toEpochMilli(),
                     othersMs = SharedUsage.othersMs(others, today),
+                    earlierMs = SharedUsage.earlierMs(others, today),
                 ),
             )
         }

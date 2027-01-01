@@ -34,9 +34,8 @@ class SosExtrasSender(context: Context) {
     private val supervision by lazy { SupervisionStore(appContext) }
 
     /** Envoie les messages dus. Rend vrai s'il en reste à reprendre plus tard. */
-    suspend fun flush(): Boolean = lock.withLock {
+    internal suspend fun flush(client: SupabaseClient = SupabaseClient(supervision)): Boolean = lock.withLock {
         if (!supervision.isEnrolled) return@withLock false
-        val client = SupabaseClient(supervision)
         val now = System.currentTimeMillis()
         val notes = store.notes(now)
         // Le serveur connaît-il le SOS ? Sinon on le lui demande (le SOS a pu partir

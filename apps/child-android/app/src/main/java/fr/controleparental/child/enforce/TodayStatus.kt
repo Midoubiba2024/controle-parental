@@ -24,6 +24,8 @@ object TodayStatus {
         val dayStartMs: Long,
         /** Part de [usedMs] passée sur les autres appareils de l'enfant (limite commune). */
         val othersMs: Long = 0L,
+        /** Part de [othersMs] d'avant le nouvel appairage d'aujourd'hui (appareil retiré depuis). */
+        val earlierMs: Long = 0L,
     )
 
     private val _state = MutableStateFlow<Snapshot?>(null)

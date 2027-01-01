@@ -1,18 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- LOT 16 — Charte, déclinaison sombre (contrastes AA : PaletteContrastTest). -->
 <resources>
-    <color name="charte_fond">#1E1B1A</color>
-    <color name="charte_carte">#2A2523</color>
-    <color name="charte_bordure">#4A403B</color>
-    <color name="charte_encre">#F3ECE6</color>
-    <color name="charte_secondaire">#C9BBB2</color>
-    <color name="charte_marque">#E8957E</color>
-    <color name="charte_sur_marque">#3A120A</color>
+    <color name="charte_fond">#14222A</color>
+    <color name="charte_carte">#1E323C</color>
+    <color name="charte_bordure">#3F5662</color>
+    <color name="charte_encre">#FBF3E6</color>
+    <color name="charte_secondaire">#D8CDBB</color>
+    <color name="charte_marque">#F0C78E</color>
+    <color name="charte_sur_marque">#2A1B05</color>
     <color name="charte_sarcelle">#8FD0CA</color>
     <color name="charte_sur_sarcelle">#06302D</color>
     <color name="charte_sos">#C62828</color>
     <color name="charte_sos_texte">#FF8A80</color>
     <color name="charte_attention_fond">#3D2A1C</color>
     <color name="charte_attention_encre">#F5C9A8</color>
-    <color name="ic_launcher_background">#C9604A</color>
+    <color name="ic_launcher_background">#14222A</color>
+    <color name="amana_encre">#FBF3E6</color>
+    <color name="amana_terre">#F29D82</color>
+    <color name="amana_or">#F6C788</color>
 </resources>

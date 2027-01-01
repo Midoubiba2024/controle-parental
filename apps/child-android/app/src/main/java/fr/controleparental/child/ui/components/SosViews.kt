@@ -1,13 +1,21 @@
 package fr.controleparental.child.ui.components
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,9 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -30,8 +41,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.controleparental.child.Config
@@ -43,85 +59,164 @@ import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
-/**
- * LOT 16 — Bloc SOS de l'accueil (préado / ado, ou [young] pour le jeune enfant) : le
- * gros bouton SOS, l'appel d'urgence (112) JUSTE dessous (à côté si l'écran est bas) — jamais masqué, quel que soit
- * l'état du réseau —, puis l'état VRAI de l'alerte (LOT 14) et les conseils d'appel.
- */
+/** Barre réservée par l'accueil, hors de la colonne défilante et au-dessus des onglets. */
 @Composable
-fun SosSection(sos: SosUi, actions: ChildActions, young: Boolean, modifier: Modifier = Modifier) {
+fun SosSection(
+    sos: SosUi,
+    actions: ChildActions,
+    young: Boolean,
+    modifier: Modifier = Modifier,
+    onReturnToTop: () -> Unit = {},
+) {
     val c = ChildThemeColors.current
-    val sosTitle = stringResource(R.string.sos_title)
-    val sosButton: @Composable (Modifier) -> Unit = { place ->
-        Button(
-            onClick = { actions.sos() },
-            enabled = !sos.busy,
-            modifier = place.heightIn(min = if (young && !lowScreen()) 150.dp else 76.dp).testTag("sos-bouton"),
-            shape = RoundedCornerShape(if (young) 28.dp else 18.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = c.sos, contentColor = c.onSos,
-                disabledContainerColor = c.sos.copy(alpha = 0.75f), disabledContentColor = c.onSos,
-            ),
-        ) {
-            // Texte du téléphone très agrandi : le mot « SOS » garde toute la largeur (jamais coupé).
-            if (LocalDensity.current.fontScale < LARGE_FONT_SCALE) {
-                Icon(ChildIcons.Sos, contentDescription = null, modifier = Modifier.size(if (young) 56.dp else 34.dp))
-                Spacer(Modifier.width(14.dp))
+    val title = stringResource(R.string.sos_title)
+    val sosWord = stringResource(R.string.sos_button_big)
+    val sending = stringResource(R.string.sos_sending)
+    val alert = stringResource(R.string.sos_button)
+    val call = stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER)
+    val explanation = call.removeSuffix(Config.EMERGENCY_NUMBER).trimEnd()
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val stacked = !landscape && LocalDensity.current.fontScale > 1f
+    val measure = rememberTextMeasurer()
+    val heading = MaterialTheme.typography.displaySmall
+    val caption = MaterialTheme.typography.labelSmall
+    BoxWithConstraints(
+        modifier.fillMaxWidth().testTag("barre-secours").semantics { contentDescription = title }.background(MaterialTheme.colorScheme.surface)
+            .readableWidth().padding(top = 8.dp, bottom = 12.dp),
+    ) {
+        // Mesure en pixels avec la police et le zoom réels, y compris « Envoi… ».
+        // On réserve le même espace dans les deux états. Aucune ellipse ni coupe de mot.
+        val density = LocalDensity.current
+        val edge = if (maxWidth <= 340.dp) 4.dp else 10.dp
+        val room = constraints.maxWidth - with(density) { 8.dp.roundToPx() + 2 * edge.roundToPx() }
+        val gap = with(density) { 5.dp.roundToPx() }
+        val sosPadding = with(density) { 2 * 8.dp.roundToPx() }
+        // Les 2 dp de bordure laissent encore 8 dp libres de chaque côté.
+        val callPadding = with(density) { 2 * 10.dp.roundToPx() }
+        fun width(text: String, style: TextStyle) = measure.measure(text, style, softWrap = false).size.width
+        val titleSize = if (young) 27f else 25f
+        val detailSize = if (landscape) 16f else 14f
+        fun style(base: TextStyle, size: Float) = base.copy(fontSize = size.sp, lineHeight = (size * 1.18f).sp)
+        fun needed(title: String, detail: String, padding: Int, big: TextStyle, small: TextStyle): Int {
+            val word = width(title, big)
+            val text = when {
+                landscape -> width(detail, small)
+                stacked -> detail.split(' ').maxOf { width(it, small) }
+                else -> twoLineWidth(detail) { width(it, small) }
             }
-            Column {
-                Text(
-                    stringResource(R.string.sos_button_big),
-                    modifier = Modifier.testTag(TAG_SOS_TEXT),
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = if (young) 40.sp else 28.sp, lineHeight = if (young) 44.sp else 30.sp,
-                    ),
+            return padding + 2 + if (stacked) maxOf(word, text) else word + gap + text
+        }
+        var factor = 1f
+        var big = style(heading, titleSize)
+        var small = style(caption, detailSize)
+        var left = needed(sosWord, alert, sosPadding, big, small)
+        var right = needed(Config.EMERGENCY_NUMBER, explanation, callPadding, big, small)
+        // En paysage, la phrase entière doit tenir sur une seule ligne même au zoom maximal.
+        while ((left + right > room || right >= room / 2) && factor > 0.3f) {
+            factor -= 0.025f
+            big = style(heading, titleSize * factor)
+            small = style(caption, detailSize * factor)
+            left = needed(sosWord, alert, sosPadding, big, small)
+            right = needed(Config.EMERGENCY_NUMBER, explanation, callPadding, big, small)
+        }
+        val preferred = if (stacked) twoLineWidth(alert) { width(it, small) } + sosPadding + 2 else left
+        val sosWidth = maxOf(room / 2 + 1, left, minOf(maxOf(preferred, (room * 0.54f).toInt()), room - right))
+        // Seule l'explication change. Mesurer les deux textes sans exposer de doublon à TalkBack.
+        val available = sosWidth - sosPadding - (if (stacked) 0 else width(sosWord, big) + gap)
+        val limits = Constraints(maxWidth = available.coerceAtLeast(1))
+        val idle = measure.measure(alert, small, constraints = limits).size
+        val busy = measure.measure(sending, small, constraints = limits).size
+        // En paysage, le groupe entier tient sur une ligne et se centre sur sa largeur réelle.
+        val detailWidth = if (landscape && sos.busy) busy.width else maxOf(idle.width, busy.width)
+        val space = with(density) { detailWidth.toDp() }
+        val height = with(density) { maxOf(idle.height, busy.height).toDp() }
+        val shape = RoundedCornerShape(if (young) 20.dp else 15.dp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = edge).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { actions.sos(); onReturnToTop() },
+                enabled = !sos.busy,
+                modifier = Modifier.width(with(density) { sosWidth.toDp() }).heightIn(min = 60.dp).fillMaxHeight().testTag("sos-bouton"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp), shape = shape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = c.sos, contentColor = c.onSos,
+                    disabledContainerColor = c.sos, disabledContentColor = c.onSos,
+                ),
+            ) {
+                val detail = if (sos.busy) sending else alert
+                // Un seul texte : d'une liste, Android ne transmet que le premier. Un lecteur d'écran
+                // lirait « SOS » sans dire à qui l'alerte part, ni que l'envoi est en cours.
+                val spoken = stringResource(R.string.sos_button_spoken, sosWord, detail)
+                RescueLabel(stacked, Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) },
+                    title = { Text(sosWord, Modifier.testTag(TAG_SOS_TEXT), style = big) },
+                    detail = {
+                        Box(Modifier.width(space).heightIn(min = height),
+                            contentAlignment = if (stacked) Alignment.Center else Alignment.CenterStart) {
+                            Text(detail, Modifier.testTag("explication-sos"), style = small,
+                                textAlign = if (stacked) TextAlign.Center else TextAlign.Start)
+                        }
+                    },
                 )
-                val style = MaterialTheme.typography.labelLarge.copy(fontSize = if (young) 20.sp else 16.sp)
-                SteadyContent(
-                    sos.busy, Alignment.TopStart,
-                    idle = { Text(stringResource(R.string.sos_button), style = style) },
-                    sending = { Text(stringResource(R.string.sos_sending), style = style) },
+            }
+            OutlinedButton(
+                onClick = { actions.dial(Config.EMERGENCY_NUMBER) },
+                modifier = Modifier.weight(1f).heightIn(min = 60.dp).fillMaxHeight().testTag("urgence-bouton"),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp), shape = shape, border = BorderStroke(2.dp, c.sos),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = c.sosText),
+            ) {
+                // Le numéro vient en premier à l'écran. TalkBack garde la phrase entière dans l'ordre habituel.
+                RescueLabel(stacked, Modifier.clearAndSetSemantics { text = AnnotatedString(call) },
+                    title = { Text(Config.EMERGENCY_NUMBER, Modifier.testTag(TAG_EMERGENCY_TEXT), style = big) },
+                    detail = { Text(explanation, Modifier.testTag("explication-urgence"), style = small, textAlign = if (stacked) TextAlign.Center else TextAlign.Start) },
                 )
             }
         }
-    }
-    ChildCard(modifier = modifier.semantics { contentDescription = sosTitle }, radius = if (young) 28.dp else 22.dp) {
-        if (lowScreen()) {
-            // Téléphone couché : côte à côte, pour tenir en entier sans défiler.
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                sosButton(Modifier.weight(1f))
-                EmergencyButton(actions, Modifier.weight(1f))
-            }
-        } else {
-            sosButton(Modifier.fillMaxWidth())
-            EmergencyButton(actions, Modifier.fillMaxWidth())
-        }
-        SosStatus(sos, actions)
-        // LOT 20 — message, photos, « Appeler papa / maman » : APRÈS le SOS et le 112,
-        // jamais au-dessus d'eux (carte dans son propre fichier, location/SosExtrasCard.kt).
-        SosExtrasCard(sosId = sos.extrasSosId, serverKnows = sos.extrasServerKnows)
     }
 }
 
-/** Bouton d'appel d'urgence (112) : bordure rouge, texte rouge foncé (contraste AA). */
+private fun twoLineWidth(label: String, width: (String) -> Int): Int =
+    label.indices.filter { label[it] == ' ' }.minOfOrNull {
+        maxOf(width(label.substring(0, it)), width(label.substring(it + 1)))
+    } ?: width(label)
+
 @Composable
-fun EmergencyButton(actions: ChildActions, modifier: Modifier = Modifier) {
-    val c = ChildThemeColors.current
-    OutlinedButton(
-        onClick = { actions.dial(Config.EMERGENCY_NUMBER) },
-        modifier = modifier.heightIn(min = 52.dp).testTag("urgence-bouton"),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(2.dp, c.sos),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = c.sosText),
-    ) {
-        Icon(ChildIcons.Phone, contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            stringResource(R.string.sos_call_emergency, Config.EMERGENCY_NUMBER),
-            modifier = Modifier.testTag(TAG_EMERGENCY_TEXT),
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 17.sp),
-            textAlign = TextAlign.Center,
-        )
+private fun RescueLabel(stacked: Boolean, modifier: Modifier, title: @Composable () -> Unit, detail: @Composable () -> Unit) {
+    if (stacked) {
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            title()
+            detail()
+        }
+    } else {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            title()
+            detail()
+        }
+    }
+}
+
+/**
+ * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
+ * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
+ * lire.
+ */
+@Composable
+private fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
+    val callback = rememberUpdatedState(onVisible)
+    // Onglet quitté : la carte n'est plus à l'écran (null = « pas mesurée »).
+    DisposableEffect(Unit) { onDispose { callback.value(null) } }
+    return this.onGloballyPositioned { c ->
+        // Part de la carte réellement à l'écran (boundsInWindow est rognée par la zone de défilement).
+        callback.value(if (c.size.height > 0) (c.boundsInWindow().height / c.size.height).coerceIn(0f, 1f) else 0f)
+    }
+}
+
+/** Seule la carte d'état contribue à l'accusé de lecture, jamais les boutons ni les compléments. */
+@Composable
+internal fun SosDetails(sos: SosUi, actions: ChildActions, onVisible: (Float?) -> Unit) {
+    if (sos.failed || sos.stage != null || sos.alreadySent || sos.showCallSomeone || sos.noPhone != SosCard.NoPhone.NONE) {
+        ChildCard(Modifier.testTag("etat-sos").trackSosCard(onVisible)) { SosStatus(sos, actions) }
+    }
+    if (sos.extrasSosId != null) {
+        ChildCard { SosExtrasCard(sosId = sos.extrasSosId, serverKnows = sos.extrasServerKnows) }
     }
 }
 
@@ -179,32 +274,6 @@ private fun SosStatus(sos: SosUi, actions: ChildActions) {
     }
 }
 
-/**
- * LOT 36 — Contenu d'un bouton SOS : [idle], ou [sending] pendant l'envoi, écrit au même endroit.
- * [idle] garde alors sa place, invisible et muet pour un lecteur d'écran : le bouton ne change pas
- * de taille, et l'appel d'urgence (112), dessous, ne bouge pas et reste lisible.
- */
-@Composable
-private fun SteadyContent(busy: Boolean, alignment: Alignment, idle: @Composable () -> Unit, sending: @Composable () -> Unit) {
-    Box {
-        Box(if (busy) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier) { idle() }
-        if (busy) Box(Modifier.matchParentSize(), contentAlignment = alignment) { sending() }
-    }
-}
-
-/**
- * Écran bas (téléphone couché) ou texte très agrandi : le bloc SOS passe AVANT le bonjour, pour
- * être entier dès l'ouverture de l'accueil, sans défiler.
- */
-@Composable
-fun sosBeforeGreeting(): Boolean = lowScreen() || LocalDensity.current.fontScale >= LARGE_FONT_SCALE
-
-@Composable
-private fun lowScreen(): Boolean = LocalConfiguration.current.screenHeightDp < 480
-
 /** Repères de test (et d'UI Automator) des textes « SOS » et « Appel d'urgence 112 ». */
 const val TAG_SOS_TEXT = "texte-sos"
 const val TAG_EMERGENCY_TEXT = "texte-urgence"
-
-/** Au-delà de cette taille de texte du téléphone, les pictogrammes cèdent la place au mot « SOS ». */
-private const val LARGE_FONT_SCALE = 1.3f

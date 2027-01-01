@@ -140,12 +140,18 @@ object ScreenFixtures {
         return ChildUiState(
             profile = profile,
             childName = "Léa",
+            supervisionVisible = true,
             reinforced = false,
             sos = sos,
-            today = if (young) TodayUi(60, 30, 20 * 60) else TodayUi(120, 75, 21 * 60),
-            messages = listOf(ParentMessageUi("m1", "Pense à finir tes devoirs avant de jouer.", 18 * 60 + 42,
+            today = TodayUi(
+                localTime = java.time.LocalDateTime.of(2027, 1, 1, 15, 10),
+                bedtime = if (young) 20 * 60 else 21 * 60,
+                limitMinutes = if (young) 60 else 120, remainingMinutes = if (young) 30 else 75,
+                nextPauseMinuteOfDay = if (young) 20 * 60 else 21 * 60,
+            ),
+            messages = listOf(ParentMessageUi("m1", "Pense à finir tes devoirs avant de jouer.", 14 * 60 + 42,
                 sentAtMs = 1L, sentWhen = fr.controleparental.child.ui.model.ParentMessages.When(
-                    fr.controleparental.child.ui.model.ParentMessages.Day.TODAY, 10, 12, 18 * 60 + 42))),
+                    fr.controleparental.child.ui.model.ParentMessages.Day.TODAY, 1, 1, 14 * 60 + 42))),
             highlightedMessageId = "m1",
             chat = conversation,
             extraTime = ExtraTimeUi(RequestState.NONE),
@@ -164,17 +170,20 @@ object ScreenFixtures {
     val conversation = ChatUi(
         loaded = true,
         items = listOf(
-            message("m1", "Pense à finir tes devoirs avant de jouer.", mine = false, read = false, day = ParentMessages.Day.TODAY, minute = 18 * 60 + 42),
-            message("c1", "Tout va bien", mine = true, read = true, day = ParentMessages.Day.TODAY, minute = 17 * 60 + 5),
+            message("m1", "Pense à finir tes devoirs avant de jouer.", mine = false, read = false, day = ParentMessages.Day.TODAY, minute = 14 * 60 + 42),
+            message("c1", "Tout va bien", mine = true, read = true, day = ParentMessages.Day.TODAY, minute = 14 * 60 + 5),
             message("m0", "Tu es bien rentrée ?", mine = false, read = true, day = ParentMessages.Day.YESTERDAY, minute = 17 * 60),
         ),
     )
 
     private fun message(id: String, body: String, mine: Boolean, read: Boolean, day: ParentMessages.Day, minute: Int) =
-        ChatMessageUi(id, body, mine, sentAtMs = 1L, read = read, sentWhen = ParentMessages.When(day, 10, 12, minute))
+        ChatMessageUi(id, body, mine, sentAtMs = 1L, read = read, sentWhen = if (day == ParentMessages.Day.TODAY)
+            ParentMessages.When(day, 1, 1, minute) else ParentMessages.When(day, 31, 12, minute))
 
     val sosEnvoye = SosUi(stage = R.string.sos_stage_recorded, advice = R.string.sos_advice_no_device, showCallSomeone = true)
     /** LOT 20 — SOS envoyé, avec la carte des compléments (message, photos, « Appeler papa »). */
     val sosAvecComplements = sosEnvoye.copy(extrasSosId = "sos-fictif-lea", extrasServerKnows = true)
+    /** SOS clos par le parent : l'état et la carte des compléments restent un moment à l'écran. */
+    val sosTermine = SosUi(stage = R.string.sos_stage_resolved, extrasSosId = "sos-fictif-lea", extrasServerKnows = true)
     val sosEchoue = SosUi(failed = true, showCallSomeone = true, noPhone = SosCard.NoPhone.NONE)
 }

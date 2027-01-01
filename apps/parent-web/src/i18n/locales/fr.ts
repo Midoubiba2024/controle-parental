@@ -861,7 +861,7 @@ const fr = {
         save: "Enregistrer",
         weekdayTitle: "Limite par jour de la semaine",
         // {duration} = durée formatée.
-        exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
+        exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — non comptées dans la limite",
         sharedTitle: "Téléphone et tablette",
         sharedToggle: "Compter ensemble le temps de tous les appareils de l’enfant",
         sharedHint: "Avec une limite de 2 h, une heure sur le téléphone et une heure sur la tablette font 2 h. Cela vaut aussi pour les limites par catégorie et par application. Décoché : chaque appareil a sa propre limite. Sans effet si l’enfant n’a qu’un appareil.",
@@ -1316,7 +1316,7 @@ const fr = {
         reactivationShown: "Demande envoyée {ago} — notification « Réactiver » affichée sur le téléphone.",
         reactivationBlocked: "Demande envoyée {ago}, mais les alertes du filtrage ne peuvent pas s’afficher sur le téléphone (notifications de l’appli, ou seulement le canal « Filtrage désactivé », coupées) : la demande ne peut pas y apparaître. Parlez-en avec l’enfant.",
         notificationsBlocked: "Les alertes du filtrage ne peuvent pas s’afficher sur le téléphone (notifications de l’appli, ou seulement le canal « Filtrage désactivé », coupées) : une demande de réactivation ne pourrait pas s’y afficher. Parlez-en avec l’enfant.",
-        reactivationHonest: "Android ne permet pas de rallumer un filtrage à distance : l’enfant doit toucher lui-même « Réactiver » sur son téléphone, et parfois donner à nouveau son accord. Après un redémarrage du téléphone, le filtrage repart seul si cet accord existe toujours. Pour éviter les coupures, activez « VPN permanent » sur le téléphone : Réglages > Réseau et Internet > VPN, roue dentée à côté de « Supervision familiale », puis « VPN permanent » (le chemin peut varier selon la marque). Ne cochez pas « Bloquer les connexions sans VPN » : le reste d’Internet serait coupé.",
+        reactivationHonest: "Android ne permet pas de rallumer un filtrage à distance : l’enfant doit toucher lui-même « Réactiver » sur son téléphone, et parfois donner à nouveau son accord. Après un redémarrage du téléphone, le filtrage repart seul si cet accord existe toujours. Pour éviter les coupures, activez « VPN permanent » sur le téléphone : Réglages > Réseau et Internet > VPN, roue dentée à côté de « ⁧أمانة⁩ Amana », puis « VPN permanent » (le chemin peut varier selon la marque). Ne cochez pas « Bloquer les connexions sans VPN » : le reste d’Internet serait coupé.",
         silentSince: "Dernier signal {ago}. Vérifiez que le téléphone est allumé et connecté.",
         lastSeen: "dernier signal {when}",
         antiBypass: "<b>En toute transparence</b> : ce qui s’affiche ici est ce que le téléphone a lui-même signalé. Une coupure, une suspension ou un contournement qu’il détecte sont montrés ici et à l’enfant, jamais en cachette. Un téléphone éteint, en veille ou hors connexion ne peut rien signaler : après 45 minutes sans nouvelles, l’état est non confirmé. Certains contournements ne sont pas détectables (une appli qui interroge elle-même un serveur de noms, par exemple).",
@@ -3171,8 +3171,8 @@ const fr = {
         progress: "Étape {step} sur 4",
         previous: "Étape précédente",
         next: "Étape suivante",
-        effects: "Android suspend les applis bloquées et protège Supervision familiale contre la désinstallation, l’arrêt forcé et l’effacement des données sur Android 11 et plus. Le VPN reste actif si le filtre est voulu. Le 112, les appels, les SMS, Internet, le mode sans échec et la remise à zéro restent accessibles. L’enfant est prévenu.",
-        prepare: "Avec votre enfant, ouvrez Supervision familiale à jour et activez le verrouillage de l’écran à distance. Gardez un seul utilisateur Android, sans profil secondaire. Vérifiez la synchronisation et vos moyens de reconnexion avant de retirer temporairement les comptes à la demande de l’assistant. Aucune réinitialisation nécessaire.",
+        effects: "Android suspend les applis bloquées et protège Amana contre la désinstallation, l’arrêt forcé et l’effacement des données sur Android 11 et plus. Le VPN reste actif si le filtre est voulu. Le 112, les appels, les SMS, Internet, le mode sans échec et la remise à zéro restent accessibles. L’enfant est prévenu.",
+        prepare: "Avec votre enfant, ouvrez Amana à jour et activez le verrouillage de l’écran à distance. Gardez un seul utilisateur Android, sans profil secondaire. Vérifiez la synchronisation et vos moyens de reconnexion avant de retirer temporairement les comptes à la demande de l’assistant. Aucune réinitialisation nécessaire.",
         cable: "Sur le téléphone, dans À propos, touchez sept fois Numéro de build. Dans les options pour les développeurs, activez le débogage USB. Branchez ce seul téléphone au PC Windows avec un câble de données et autorisez ce PC. Sur Samsung, le Bloqueur automatique peut refuser la connexion.",
         run: "Sur le PC, extrayez le ZIP et double-cliquez sur Activer-ModeRenforce.cmd. Si Windows affiche « Windows a protégé votre ordinateur », choisissez Informations complémentaires, puis Exécuter quand même. Suivez les vérifications, puis tapez ACTIVER. Dès la confirmation, remettez les comptes et coupez le débogage USB dans les 30 minutes avant le verrouillage éventuel des réglages. Rétablissez le Bloqueur automatique sur Samsung.",
         download: "Télécharger l’assistant Windows (ZIP)",
@@ -3489,7 +3489,7 @@ const fr = {
     },
     overview: {
       tiles: {
-        exempt: "+ {duration} hors limite",
+        exempt: "+ {duration} non comptées (téléphone, applications toujours autorisées)",
         screenTimeDate: "Temps d’écran du {date}",
         screenTimeToday: "Temps d’écran aujourd’hui",
         installedApps: "Applications installées",

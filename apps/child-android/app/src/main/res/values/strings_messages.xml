@@ -30,7 +30,7 @@
 
     <string name="messages_author_me">Toi</string>
     <string name="messages_author_parents">Tes parents</string>
-    <string name="messages_when_yesterday">hier à %1$s</string>
+    <string name="messages_when_yesterday">hier à %1$s (%2$s)</string>
     <string name="messages_when_date">le %1$s à %2$s</string>
     <!-- %1$s = auteur, %2$s = quand. -->
     <string name="messages_meta">%1$s · %2$s</string>

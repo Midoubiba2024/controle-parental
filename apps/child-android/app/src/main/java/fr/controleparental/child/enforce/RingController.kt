@@ -367,6 +367,7 @@ object RingController {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         fun ringing() = NotificationCompat.Builder(app, CHANNEL)
+            .setSubText(app.getString(R.string.amana_supervision))
             .setContentTitle(app.getString(R.string.ring_notification_title))
             .setContentText(app.getString(R.string.ring_notification_text))
             .setSmallIcon(R.drawable.ic_notification)

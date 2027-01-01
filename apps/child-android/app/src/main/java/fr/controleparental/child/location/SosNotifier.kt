@@ -111,6 +111,7 @@ object SosNotifier {
             }
             val body = context.getString(text)
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSubText(context.getString(R.string.amana_supervision))
                 .setContentTitle(context.getString(title))
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))

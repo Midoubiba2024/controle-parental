@@ -1053,7 +1053,7 @@ button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { op
   background: var(--c-side); border-color: var(--c-side-border); color: var(--c-side-ink);
 }
 .overview > .cols-4 > .tile:first-child .tile-value { color: var(--c-side-strong); }
-.overview > .cols-4 > .tile:first-child :is(.tile-label, .trend-caption) { color: var(--c-side-ink); }
+.overview > .cols-4 > .tile:first-child :is(.tile-label, .tile-foot, .trend-caption) { color: var(--c-side-ink); }
 .overview > .cols-4 > .tile:first-child .tile-ic { background: var(--c-auth-point-bg); color: var(--c-auth-point-ink); }
 .overview-charts, .overview-actions { grid-template-columns: minmax(0, 1.72fr) minmax(310px, 1fr); }
 .overview-charts .card-head { gap: 14px; }

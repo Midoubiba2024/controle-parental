@@ -5,7 +5,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * LOT 16 — Toutes les notifications de l'application portent SA petite icône (le logo),
+ * LOT 16 — Toutes les notifications de l'application portent SA petite icône (le bouclier de supervision),
  * jamais une icône du système : l'enfant reconnaît toujours d'où vient la notification
  * (transparence, et règle Google des applications de surveillance).
  */
@@ -23,6 +23,15 @@ class NotificationIconTest {
         assertTrue("aucun setSmallIcon trouvé : contrôle inopérant", appels.size >= 10)
         val autres = appels.filter { it.second != "R.drawable.ic_notification" }
         assertTrue("icônes de notification hors logo : $autres", autres.isEmpty())
+    }
+
+    @Test fun chaqueNotificationNommeLaSupervision() {
+        for (f in sources()) {
+            val source = f.readText()
+            val notifications = Regex("""\.setSmallIcon\(""").findAll(source).count()
+            val signatures = Regex("""\.setSubText\([^\n]*R\.string\.amana_supervision\)\)""").findAll(source).count()
+            assertTrue("${f.name} : $signatures mentions de supervision pour $notifications notifications", signatures == notifications)
+        }
     }
 
     @Test fun plusAucuneIconeSystemeCommeIconeDeLAppli() {

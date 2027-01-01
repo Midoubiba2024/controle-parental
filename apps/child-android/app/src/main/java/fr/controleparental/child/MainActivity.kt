@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import fr.controleparental.child.data.SupabaseClient
@@ -246,7 +247,7 @@ private fun LegacyAppBanner(onUninstall: () -> Unit) {
 
 /** Bandeau : notifications refusées ou canal de supervision coupé (couleurs « attention »). */
 @Composable
-private fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
+internal fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
     val c = ChildThemeColors.current
     Card(
         modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -260,7 +261,7 @@ private fun NotificationsOffBanner(onOpenSettings: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) {
+            Button(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp).testTag("notifications-retablir")) {
                 Text(stringResource(R.string.notifications_off_button), style = MaterialTheme.typography.labelMedium)
             }
         }

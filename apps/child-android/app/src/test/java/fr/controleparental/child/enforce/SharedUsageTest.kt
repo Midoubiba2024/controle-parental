@@ -60,6 +60,23 @@ class SharedUsageTest {
         assertTrue("de loin en loin", SharedUsage.due(100_000 + 600_000, 100_000, null, share, wall + 600_000))
     }
 
+    @Test fun timeBeforeTodaysNewPairingCountsAndIsToldApart() {
+        // 1 h 24 le matin sur l'ancien appairage, 34 min depuis : la limite de 1 h 30 est dépassée,
+        // comme dans l'application des parents.
+        val reply = """{"shared": true, "others": 1, "counted_ms": 5040000, "by_category": {"game": 5040000}, "by_app": {}, "active": 0, "earlier_ms": 5040000}"""
+        val morning = SharedUsage.parseReply(reply, day)!!
+        assertEquals(84 * MIN, morning.earlierMs)
+        assertEquals(84 * MIN, SharedUsage.earlierMs(morning, day))
+        assertEquals(0L, SharedUsage.earlierMs(morning, "2026-12-27"))
+        assertEquals(118 * MIN, SharedUsage.total(QuotaUsage.Totals(34 * MIN, emptyMap()), morning, day).totalMs)
+        assertEquals(morning, SharedUsage.parse(SharedUsage.serialize(morning)))
+        val share = SharedUsage.Share(day, 1, emptyMap(), emptyMap(), 1_000_000_000L)
+        assertFalse("un appareil retiré ne compte plus rien de nouveau", SharedUsage.due(160_000, 100_000, morning, share, 1_000_000_000L))
+        assertTrue("avec une tablette appairée", SharedUsage.due(160_000, 100_000, morning.copy(devices = 2, active = 1), share, 1_000_000_000L))
+        val ancienCache = """{"day":"$day","devices":1,"ms":60000,"categories":{},"apps":{}}"""
+        assertEquals("cache de la version précédente", SharedUsage.Others(day, 1, MIN), SharedUsage.parse(ancienCache))
+    }
+
     @Test fun requestReplyAndCacheRoundTrip() {
         val a = SharedUsage.args("appareil-1", SharedUsage.Share(day, 5, mapOf("game" to 5L), mapOf("com.jeu" to 5L), 0))
         assertEquals("appareil-1", a.getString("p_device"))

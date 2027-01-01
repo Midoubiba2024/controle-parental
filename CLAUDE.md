@@ -9,6 +9,9 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
 - `supabase/` — serveur Supabase (migrations numérotées, RLS partout, RPC) ;
 - `e2e/telephone-virtuel` — essais de bout en bout sur émulateur (docs/16-TELEPHONE-VIRTUEL.md).
 
+À lire en premier : `docs/30-AJOUTS-DECIDES.md` (fiche mémoire : tout ce que le parent a décidé d'ajouter,
+à tenir à jour à chaque décision).
+
 À lire avant de coder : `docs/01-CAHIER-DES-CHARGES.md`, `docs/02-CONFORMITE.md`,
 `docs/14-APPAIRAGE.md`, `docs/10-INSTALLATION.md`, `docs/16-TELEPHONE-VIRTUEL.md`.
 

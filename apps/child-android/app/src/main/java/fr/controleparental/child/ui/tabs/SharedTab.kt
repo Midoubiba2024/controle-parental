@@ -77,6 +77,7 @@ fun SharedTab(shared: SharedUi, actions: ChildActions, compliance: ComplianceUi 
     ) {
         // « Mes données » : le nom que donnent les notices légales et la console à cet écran.
         ScreenHeader(stringResource(R.string.mydata_title), stringResource(R.string.shared_screen_title))
+        Text(stringResource(R.string.amana_supervision), style = MaterialTheme.typography.labelMedium)
         Text(stringResource(R.string.mydata_intro), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
 
         ChildCard(color = c.successSoft, contentColor = c.successInk, borderColor = null, radius = 18.dp) {
@@ -219,21 +220,19 @@ private fun SharedRow(item: SharedItemUi) {
 private fun SafetySection(safety: SafetyUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     ChildCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { CardTitle(stringResource(R.string.safety_title), ChildIcons.Heart) }
-            Spacer(Modifier.width(8.dp))
-            Pill(
-                stringResource(
-                    when {
-                        !safety.analysisEnabled -> R.string.safety_status_not_enabled
-                        safety.pauseActive -> R.string.safety_status_paused
-                        safety.listenerEnabled -> R.string.safety_status_active
-                        else -> R.string.safety_status_needs_access
-                    },
-                ),
-                if (safety.analysisEnabled && safety.listenerEnabled && !safety.pauseActive) PillStyle.SUCCESS else PillStyle.WARNING,
-            )
-        }
+        // L'état sous le titre : à côté, il ne lui laissait que quelques lettres par ligne.
+        CardTitle(stringResource(R.string.safety_title), ChildIcons.Heart)
+        Pill(
+            stringResource(
+                when {
+                    !safety.analysisEnabled -> R.string.safety_status_not_enabled
+                    safety.pauseActive -> R.string.safety_status_paused
+                    safety.listenerEnabled -> R.string.safety_status_active
+                    else -> R.string.safety_status_needs_access
+                },
+            ),
+            if (safety.analysisEnabled && safety.listenerEnabled && !safety.pauseActive) PillStyle.SUCCESS else PillStyle.WARNING,
+        )
         Text(
             stringResource(
                 if (safety.analysisEnabled && safety.listenerEnabled && !safety.pauseActive) R.string.safety_explanation_active

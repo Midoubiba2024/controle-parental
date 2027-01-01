@@ -35,6 +35,8 @@ object SosExtras {
         val text: String?,
         val createdWallMs: Long,
         val state: State = State.PENDING,
+        // Repère local du bouton de réassurance. Une saisie identique reste indépendante.
+        val presetText: Boolean = false,
     )
 
     /** Texte libre normalisé (espaces, caractères de contrôle) ; null s'il est vide ou trop long. */
@@ -62,6 +64,11 @@ object SosExtras {
      */
     fun recentQuick(notes: List<Note>, sosId: String, quick: String, nowWallMs: Long, windowMs: Long = QUICK_REPEAT_MS): Note? =
         notes.filter { it.sosId == sosId && it.quick == quick && kotlin.math.abs(nowWallMs - it.createdWallMs) < windowMs }
+            .maxByOrNull { it.createdWallMs }
+
+    fun recentPreset(notes: List<Note>, sosId: String, text: String, nowWallMs: Long): Note? =
+        notes.filter { it.presetText && it.sosId == sosId && it.text == text &&
+            kotlin.math.abs(nowWallMs - it.createdWallMs) < QUICK_REPEAT_MS }
             .maxByOrNull { it.createdWallMs }
 
     /** Message valide : un code rapide connu, ou un texte libre accepté. */
@@ -109,7 +116,7 @@ object SosExtras {
     fun encode(notes: List<Note>): String = JSONArray().apply {
         notes.forEach { n ->
             put(JSONObject().put("id", n.id).put("sos", n.sosId).put("q", n.quick ?: JSONObject.NULL)
-                .put("t", n.text ?: JSONObject.NULL).put("at", n.createdWallMs).put("s", n.state.name))
+                .put("t", n.text ?: JSONObject.NULL).put("at", n.createdWallMs).put("s", n.state.name).put("preset", n.presetText))
         }
     }.toString()
 
@@ -124,6 +131,7 @@ object SosExtras {
                 quick = if (o.isNull("q")) null else o.optString("q"),
                 text = if (o.isNull("t")) null else o.optString("t"),
                 createdWallMs = o.optLong("at"),
+                presetText = o.optBoolean("preset"),
                 state = runCatching { State.valueOf(o.optString("s")) }.getOrDefault(State.PENDING),
             )
         }

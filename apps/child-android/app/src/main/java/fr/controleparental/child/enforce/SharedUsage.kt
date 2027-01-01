@@ -26,13 +26,20 @@ object SharedUsage {
         val atWallMs: Long,
     )
 
-    /** Somme des AUTRES appareils pour le jour [day] ; [devices] = 0 : aucun, ou limite par appareil. */
+    /**
+     * Somme des AUTRES appareils pour le jour [day] ; [devices] = 0 : aucun, ou limite par appareil.
+     * [earlierMs] = part de [countedMs] relevée avant le nouvel appairage, sur un appareil retiré depuis
+     * (migration 0119) : une somme donnée par le serveur, l'appli ne lit rien d'avant son appairage.
+     * [active] = appareils encore appairés parmi [devices].
+     */
     data class Others(
         val day: String,
         val devices: Int,
         val countedMs: Long = 0L,
         val byCategory: Map<String, Long> = emptyMap(),
         val byApp: Map<String, Long> = emptyMap(),
+        val earlierMs: Long = 0L,
+        val active: Int = devices,
     )
 
     /** Échange toutes les minutes quand un autre appareil compte et que celui-ci sert. */
@@ -54,12 +61,16 @@ object SharedUsage {
     fun othersMs(others: Others?, day: String): Long =
         if (others == null || others.devices == 0 || others.day != day) 0L else others.countedMs
 
+    /** Part de [othersMs] d'avant le nouvel appairage d'aujourd'hui. */
+    fun earlierMs(others: Others?, day: String): Long = if (othersMs(others, day) == 0L) 0L else others!!.earlierMs
+
     /** [last] = 0 : jamais. Temps de l'horloge depuis le démarrage pour [now] et [last]. */
     fun due(now: Long, last: Long, others: Others?, share: Share?, nowWall: Long): Boolean {
         if (share == null) return false
         if (last == 0L) return true
         val inUse = nowWall - share.atWallMs in 0 until 2 * ACTIVE_MS
-        val every = if (others != null && others.devices > 0 && inUse) ACTIVE_MS else IDLE_MS
+        // Un appareil retiré ne compte plus rien de nouveau : inutile de demander chaque minute.
+        val every = if (others != null && others.devices > 0 && others.active > 0 && inUse) ACTIVE_MS else IDLE_MS
         return now - last >= every
     }
 
@@ -74,16 +85,26 @@ object SharedUsage {
     fun parseReply(body: String, day: String): Others? = runCatching {
         val o = JSONObject(body)
         if (!o.getBoolean("shared")) Others(day, 0)
-        else Others(day, o.getInt("others"), o.getLong("counted_ms").coerceAtLeast(0L), map(o.optJSONObject("by_category")), map(o.optJSONObject("by_app")))
+        else {
+            val counted = o.getLong("counted_ms").coerceAtLeast(0L)
+            Others(
+                day, o.getInt("others"), counted, map(o.optJSONObject("by_category")), map(o.optJSONObject("by_app")),
+                o.optLong("earlier_ms").coerceIn(0L, counted), o.optInt("active", o.getInt("others")),
+            )
+        }
     }.getOrNull()
 
     fun serialize(o: Others): String = JSONObject()
         .put("day", o.day).put("devices", o.devices).put("ms", o.countedMs)
-        .put("categories", json(o.byCategory, Int.MAX_VALUE)).put("apps", json(o.byApp, Int.MAX_VALUE)).toString()
+        .put("categories", json(o.byCategory, Int.MAX_VALUE)).put("apps", json(o.byApp, Int.MAX_VALUE))
+        .put("earlier", o.earlierMs).put("active", o.active).toString()
 
     fun parse(s: String?): Others? = if (s.isNullOrEmpty()) null else runCatching {
         val o = JSONObject(s)
-        Others(o.getString("day"), o.getInt("devices"), o.getLong("ms"), map(o.optJSONObject("categories")), map(o.optJSONObject("apps")))
+        Others(
+            o.getString("day"), o.getInt("devices"), o.getLong("ms"), map(o.optJSONObject("categories")), map(o.optJSONObject("apps")),
+            o.optLong("earlier"), o.optInt("active", o.getInt("devices")),
+        )
     }.getOrNull()
 
     /** Les plus gros temps d'abord, si la limite du serveur obligeait un jour à choisir. */

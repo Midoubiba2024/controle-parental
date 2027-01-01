@@ -1,9 +1,27 @@
 package fr.controleparental.child.ui.tabs
 
-import androidx.compose.foundation.Canvas
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import java.time.LocalDateTime
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import fr.controleparental.child.ui.components.AvatarPicture
+import fr.controleparental.child.ui.theme.Avatar
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.shape.CircleShape
+import fr.controleparental.child.ui.components.AppLogo
+import fr.controleparental.child.ui.components.Zellige
+import fr.controleparental.child.ui.components.ShortVersionLine
+import java.time.format.DateTimeFormatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
+import fr.controleparental.child.ui.components.SkyHorizon
+import fr.controleparental.child.ui.theme.HomeSky
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,23 +30,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -39,27 +48,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import fr.controleparental.child.ui.components.ListenButton
 import fr.controleparental.child.ui.components.readableWidth
-import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.ChildActions
-import fr.controleparental.child.ui.components.AppLogo
 import fr.controleparental.child.ui.components.BlockGap
-import fr.controleparental.child.ui.components.CardTitle
-import fr.controleparental.child.ui.components.CardButton
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.PrimaryButton
 import fr.controleparental.child.ui.components.ScreenPadding
-import fr.controleparental.child.ui.components.ShortVersionLine
 import fr.controleparental.child.ui.components.SosSection
-import fr.controleparental.child.ui.components.sosBeforeGreeting
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import fr.controleparental.child.ui.components.SosDetails
 import fr.controleparental.child.ui.model.ChildUiState
 import fr.controleparental.child.ui.model.ExtraTimeUi
 import fr.controleparental.child.ui.model.ParentMessageUi
@@ -71,183 +79,185 @@ import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
-/**
- * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
- * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
- * lire.
- */
-@Composable
-fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
-    val callback = rememberUpdatedState(onVisible)
-    // Onglet quitté : la carte n'est plus à l'écran (null = « pas mesurée »).
-    DisposableEffect(Unit) { onDispose { callback.value(null) } }
-    return this.onGloballyPositioned { c ->
-        // Part de la carte réellement à l'écran (boundsInWindow est rognée par la zone de défilement).
-        callback.value(if (c.size.height > 0) (c.boundsInWindow().height / c.size.height).coerceIn(0f, 1f) else 0f)
-    }
-}
-
-/** Onglet « Accueil » (préado / ado, et profil pas encore connu) — maquette Main.dc.html. */
+/** Les deux âges partagent la même disposition des secours et du bandeau de supervision. */
 @Composable
 fun HomeTab(
     state: ChildUiState,
     actions: ChildActions,
     scroll: ScrollState,
     onSosCardVisible: (Float?) -> Unit,
-    deviceButton: @Composable () -> Unit = {},
+    deviceButton: @Composable () -> Unit,
+    topBanner: @Composable () -> Unit,
+    avatar: Avatar,
+    onStyle: () -> Unit,
+    onOpenShared: () -> Unit,
+    onOpenCoran: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).readableWidth().padding(ScreenPadding),
-        verticalArrangement = Arrangement.spacedBy(BlockGap),
-    ) {
-        val sosFirst = sosBeforeGreeting()
-        if (!sosFirst) Greeting(state, deviceButton)
-        SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
-        if (sosFirst) Greeting(state, deviceButton)
-        TodayCard(state.today, state.rules.known)
-        // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres
-        // (de cet appairage) se lisent dans l'onglet « Messages ».
-        state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
-        state.extraTime?.let { ExtraTimeBlock(it, actions) }
-        val older = state.messages.filter { it.id != state.highlightedMessageId }
-        if (older.isNotEmpty()) OlderMessages(older.size, actions)
+    val young = state.profile.simpleHome
+    val sky = HomeSky.of(state.today)
+    val scope = rememberCoroutineScope()
+    val sos = state.sos
+    LaunchedEffect(sos.failed, sos.stage, sos.alreadySent, sos.busy) {
+        if (sos.failed || sos.stage != null || sos.alreadySent || sos.busy) scroll.scrollTo(0)
     }
-}
-
-/** Numéro de version, puis « Bonjour », l'état de la supervision et la roue « Appareil » (même ligne : le SOS ne descend pas). */
-@Composable
-private fun Greeting(state: ChildUiState, deviceButton: @Composable () -> Unit) {
-    val c = ChildThemeColors.current
-    // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
-    ShortVersionLine(state.settings.versionCode)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        AppLogo(46.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (state.reinforced) c.tealSoft else c.neutralBg)
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxWidth().testTag("page-accueil").verticalScroll(scroll).readableWidth()) {
+            Column(
+                Modifier.fillMaxWidth().background(Color(sky.top(ChildThemeColors.current.dark)))
+                    .padding(horizontal = ScreenPadding).padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    stringResource(
-                        R.string.home_status,
-                        stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.reinforced) c.tealInk else c.neutralInk,
-                )
+                ShortVersionLine(state.settings.versionCode, color = Color(sky.ink(ChildThemeColors.current.dark)))
+                // Un SOS en cours passe avant tout. Une fois terminé, sa carte ne doit pas repousser
+                // hors de l'écran le bouton qui rétablit la notification de supervision.
+                if (sos.ended) topBanner()
+                SosDetails(sos, actions, onSosCardVisible)
+                Greeting(state, sky, avatar, onStyle, deviceButton)
+                if (!sos.ended) topBanner()
             }
+            SkyHorizon(sky, TodaySummary.ringFraction(state.today), flower = state.today.limitMinutes != null)
+            Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = ScreenPadding),
+                verticalArrangement = Arrangement.spacedBy(BlockGap),
+            ) {
+                TodayDetails(state.today, state.rules.known)
+                state.extraTime?.let { ExtraTimeBlock(it, actions) }
+                // Seul le message récent de cet appairage peut être mis en avant.
+                state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
+                HomeCoranCard(onOpenCoran)
+                if (young) {
+                    TextButton(onClick = onOpenShared, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.home_young_shared_link), style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    val older = state.messages.count { it.id != state.highlightedMessageId }
+                    if (older > 0) OlderMessages(older, actions)
+                }
+            }
+            Spacer(Modifier.fillMaxWidth().height(1.dp).testTag("fin-accueil"))
         }
-        deviceButton()
+        SosSection(sos, actions, young, onReturnToTop = { scope.launch { scroll.scrollTo(0) } })
     }
 }
 
 @Composable
-private fun TodayCard(today: TodayUi, rulesKnown: Boolean) {
+private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle: () -> Unit, deviceButton: @Composable () -> Unit) {
+    val c = ChildThemeColors.current
+    val ink = Color(sky.ink(c.dark))
+    val young = state.profile.simpleHome
+    val name = state.childName
+    val greeting = when {
+        sky.evening -> name?.let { stringResource(R.string.home_evening_name, it) } ?: stringResource(R.string.home_evening)
+        young -> name?.let { stringResource(R.string.home_young_greeting_name, it) } ?: stringResource(R.string.home_young_greeting)
+        else -> name?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting)
+    }
+    val now = state.today.localTime
+    val large = LocalDensity.current.fontScale >= 1.3f
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val label = stringResource(R.string.style_avatar_button, stringResource(avatar.title))
+            AvatarPicture(avatar, Modifier.testTag("accueil-style").clickable(role = Role.Button, onClick = onStyle)
+                .semantics { contentDescription = label })
+            Column(Modifier.weight(1f)) {
+                if (!large) {
+                    Text(greeting, color = ink, style = MaterialTheme.typography.headlineSmall)
+                    HomeDateTime(now, ink)
+                }
+            }
+            AppLogo(36.dp, lightLetters = c.dark || sky.evening)
+            Box(Modifier.background(MaterialTheme.colorScheme.surface, CircleShape)) { deviceButton() }
+        }
+        if (large) {
+            Text(greeting, color = ink, style = MaterialTheme.typography.headlineSmall)
+            HomeDateTime(now, ink)
+        }
+        val visible = state.supervisionVisible
+        val statusInk = if (visible) MaterialTheme.colorScheme.onSurface else c.warningInk
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                .background(if (visible) MaterialTheme.colorScheme.surface else c.warningBg).padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(10.dp).background(if (visible) c.success else c.warningInk, CircleShape))
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(stringResource(if (visible) R.string.home_young_status else R.string.home_status_unavailable),
+                    color = statusInk, style = MaterialTheme.typography.labelSmall)
+                val mode = stringResource(if (state.reinforced) R.string.supervision_level_reinforced else R.string.supervision_level_standard)
+                Text(stringResource(R.string.home_status, mode), color = statusInk, style = MaterialTheme.typography.bodySmall)
+            }
+            Zellige(Color(0xFFCF9C66))
+        }
+    }
+}
+
+/** Le choix dépend de la place laissée par l'image et le logo, et du zoom du téléphone. */
+@Composable
+private fun HomeDateTime(now: LocalDateTime, ink: Color) {
+    val locale = LocalConfiguration.current.locales[0]
+    fun date(pattern: String) = now.format(DateTimeFormatter.ofPattern(pattern, locale))
+        .replaceFirstChar { it.titlecase(locale) }
+    val time = UiText.TimeOfDay(now.hour * 60 + now.minute).text()
+    val full = stringResource(R.string.home_date_time, date(stringResource(R.string.home_date_format)), time)
+    val style = MaterialTheme.typography.bodySmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.testTag("date-accueil").clearAndSetSemantics { contentDescription = full }) {
+        fun fits(text: String) = measurer.measure(text, style, softWrap = false).size.width <= constraints.maxWidth
+        val label = if (fits(full)) full else {
+            val shortDate = date(DateFormat.getBestDateTimePattern(locale, "EMMMd"))
+            val compact = stringResource(R.string.home_date_time, shortDate, time)
+            if (fits(compact)) compact else stringResource(R.string.home_date_time_stacked, shortDate, time)
+        }
+        Text(label, Modifier.testTag("date-affichee"), color = ink, style = style)
+    }
+}
+
+@Composable
+private fun TodayDetails(today: TodayUi, rulesKnown: Boolean) {
     val c = ChildThemeColors.current
     val limit = today.limitMinutes
+    val left = today.remainingMinutes
     val pause = today.nextPauseMinuteOfDay
-    if (limit == null && pause == null && !rulesKnown) return
-    ChildCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val fraction = TodaySummary.ringFraction(today)
-            if (fraction != null && limit != null && today.remainingMinutes != null) {
-                TimeRing(fraction, today.remainingMinutes, limit)
-                Spacer(Modifier.width(16.dp))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CardTitle(
-                    stringResource(R.string.home_today_title),
-                    icon = if (fraction == null) ChildIcons.Clock else null,
-                    iconBg = c.tealSoft,
-                    iconTint = c.tealInk,
-                )
-                if (limit != null) {
-                    Text(stringResource(R.string.home_limit, durationText(limit).text()), style = MaterialTheme.typography.bodyMedium)
-                    if (today.remainingMinutes == null) {
-                        Text(
-                            stringResource(R.string.home_usage_unknown),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary,
-                        )
-                    }
-                    if (today.otherDevicesMinutes != null) {
-                        Text(
-                            stringResource(R.string.home_other_devices, durationText(today.otherDevicesMinutes).text()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.inkSecondary,
-                        )
-                    }
-                } else if (rulesKnown) {
-                    Text(stringResource(R.string.home_no_limit), style = MaterialTheme.typography.bodyMedium)
-                }
-                if (pause != null) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(c.nightBg)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(ChildIcons.Moon, contentDescription = null, tint = c.nightInk, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.home_next_pause, UiText.TimeOfDay(pause).text()),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.nightInk,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Anneau du temps restant (sarcelle sur fond doux), d'après le moteur de règles. */
-@Composable
-fun TimeRing(
-    fraction: Float,
-    remainingMinutes: Int,
-    limitMinutes: Int,
-    sizeDp: Int = 116,
-    labelRes: Int = R.string.home_remaining,
-    showText: Boolean = true,
-) {
-    val c = ChildThemeColors.current
-    val remaining = durationText(remainingMinutes).text()
-    val description = stringResource(R.string.home_remaining_a11y, remaining, durationText(limitMinutes).text())
-    Box(
-        Modifier.size(sizeDp.dp).clearAndSetSemantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
+    if (limit == null && pause == null && (!rulesKnown || c.young)) return
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 12.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(c.tealSoft, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            if (fraction > 0f) {
-                drawArc(c.teal, -90f, 360f * fraction, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        if (limit != null) {
+            // Une seule présentation, que le temps utilisé soit déjà connu ou non : seuls les mots changent.
+            val remaining = left?.let { durationText(it).text() }
+            val total = durationText(limit).text()
+            val title = if (remaining == null) stringResource(R.string.home_computing)
+                else stringResource(if (c.young) R.string.home_young_still else R.string.home_remaining, remaining)
+            val under = stringResource(if (remaining == null) R.string.home_limit else R.string.home_total, total)
+            val spoken = if (remaining == null) stringResource(R.string.home_computing_a11y, total)
+                else stringResource(R.string.home_remaining_a11y, remaining, total)
+            Column(
+                Modifier.testTag("temps-restant").clearAndSetSemantics { contentDescription = spoken },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(title, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                Text(under, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
+        } else if (rulesKnown && !c.young) {
+            Text(stringResource(R.string.home_today_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.home_no_limit), textAlign = TextAlign.Center)
         }
-        if (showText) {
-            // Texte DANS le dessin : taille fixe (il ne déborde pas de l'anneau quand le texte
-            // du téléphone est agrandi) ; le lecteur d'écran lit la description complète.
-            val density = LocalDensity.current
-            val big = with(density) { 24.dp.toSp() }
-            val small = with(density) { 14.dp.toSp() }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(remaining, style = MaterialTheme.typography.headlineSmall.copy(fontSize = big, lineHeight = big * 1.15f), maxLines = 1)
+        listOf(R.string.home_earlier_today to today.earlierMinutes, R.string.home_other_devices to today.otherDevicesMinutes)
+            .forEach { (text, minutes) ->
+                if (minutes != null) Text(stringResource(text, durationText(minutes).text()), style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkSecondary, textAlign = TextAlign.Center)
+            }
+        if (pause != null) {
+            Row(
+                Modifier.clip(MaterialTheme.shapes.medium).background(c.brandSoft).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ChildIcons.Moon, contentDescription = null, tint = c.brandDark, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    stringResource(labelRes),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = small, lineHeight = small * 1.2f),
-                    color = c.inkSecondary,
-                    maxLines = 1,
+                    stringResource(if (c.young) R.string.home_young_bedtime else R.string.home_next_pause, UiText.TimeOfDay(pause).text()),
+                    style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
+                    color = c.brandDark,
                 )
             }
         }
@@ -255,52 +265,46 @@ fun TimeRing(
 }
 
 @Composable
-private fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
+internal fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
     val c = ChildThemeColors.current
-    ChildCard(color = c.messageBg, borderColor = c.messageBorder) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(ChildIcons.Message, bg = c.brandSoft, tint = c.brandDark, size = 34.dp, iconSize = 18.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                messageHeader(message),
-                style = MaterialTheme.typography.labelMedium,
-                color = c.messageTitle,
-            )
-        }
+    ChildCard(color = c.homeMessage, contentColor = c.onHomeCard, borderColor = null) {
+        MessageHeading(message)
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
         ListenButton(message.id, message.body)
-        OpenMessagesButton(actions)
+        PrimaryButton(
+            text = stringResource(R.string.home_open_messages), onClick = actions::openMessages,
+            modifier = Modifier.testTag("messages-ouvrir"),
+            container = MaterialTheme.colorScheme.surface, content = MaterialTheme.colorScheme.onSurface,
+            minHeight = if (c.young) 56.dp else 48.dp,
+        )
     }
 }
 
-/** LOT 24 — titre d'un message : l'heure seule le jour même, sinon « hier à … » / « le 09/12 à … ». */
+/** Si l'ancien message ne porte qu'une heure, ne pas inventer son jour. */
 @Composable
-fun messageHeader(message: ParentMessageUi): String {
-    val w = message.sentWhen
-    return when {
-        w != null -> {
-            val time = UiText.TimeOfDay(w.minuteOfDay).text()
-            when (w.day) {
-                ParentMessages.Day.TODAY -> stringResource(R.string.home_message_header_time, time)
-                ParentMessages.Day.YESTERDAY -> stringResource(R.string.home_message_header_yesterday, time)
-                ParentMessages.Day.OTHER -> stringResource(
-                    R.string.home_message_header_date,
-                    stringResource(R.string.home_message_day_month, w.dayOfMonth, w.month), time,
-                )
+private fun MessageHeading(message: ParentMessageUi) {
+    val title = stringResource(R.string.parent_message_title)
+    val stamp = message.sentWhen?.label() ?: message.minuteOfDay?.let { UiText.TimeOfDay(it).text() }
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val gold = ChildThemeColors.current.gold
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Les ornements laissent la priorité aux deux lignes, même sur un petit téléphone.
+        fun width(text: String) = measurer.measure(text, style, softWrap = false).size.width
+        val spare = constraints.maxWidth - maxOf(width(title), stamp?.let { width(it) } ?: 0)
+        val room = with(LocalDensity.current) { spare.toDp() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (room >= 44.dp) {
+                IconBadge(ChildIcons.Message, bg = gold, tint = ChildThemeColors.current.onGold, size = 34.dp, iconSize = 18.dp)
+                Spacer(Modifier.width(10.dp))
             }
+            Column(Modifier.weight(1f)) {
+                Text(title, Modifier.testTag("titre-message-accueil"), style = style)
+                if (stamp != null) Text(stamp, Modifier.testTag("date-message-accueil"), style = style)
+            }
+            if (room >= 86.dp && LocalDensity.current.fontScale <= 1f) Zellige(gold)
         }
-        message.minuteOfDay != null -> stringResource(R.string.home_message_header_time, UiText.TimeOfDay(message.minuteOfDay).text())
-        else -> stringResource(R.string.parent_message_title)
     }
-}
-
-/** « Ouvrir et répondre » : mène à l'onglet « Messages ». */
-@Composable
-fun OpenMessagesButton(actions: ChildActions) {
-    CardButton(
-        stringResource(R.string.home_open_messages), onClick = actions::openMessages,
-        modifier = Modifier.fillMaxWidth().testTag("messages-ouvrir"),
-    )
 }
 
 /** Messages de cet appairage qui ne sont plus mis en avant : un appui ouvre l'onglet « Messages ». */
@@ -333,8 +337,9 @@ fun ExtraTimeBlock(extra: ExtraTimeUi, actions: ChildActions) {
             text = stringResource(if (extra.sending) R.string.sos_sending else R.string.home_request_more_time),
             onClick = { actions.requestExtraTime() },
             icon = ChildIcons.PlusCircle,
-            container = c.teal,
-            content = c.onTeal,
+            modifier = if (c.young) Modifier else Modifier.border(1.dp, c.gold, MaterialTheme.shapes.medium),
+            container = if (c.young) c.gold else MaterialTheme.colorScheme.surface,
+            content = if (c.young) c.onGold else MaterialTheme.colorScheme.onSurface,
             enabled = extra.canRequest,
         )
     }
