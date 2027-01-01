@@ -17,6 +17,7 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 - 🔨 n° 35 : le ciel bouge un peu quand on incline le téléphone
 - 🔨 Grande fleur du temps restant : ronde à 6 ans, rosace dorée à 12 ans ; le temps est toujours écrit
 - 🔨 SOS et 112 en bas de l'accueil, fixes juste au-dessus des onglets, toujours visibles
+- 🔨 Message rapide après un SOS : « C'était une erreur, tout va bien » ; seul un parent ferme le SOS
 - 🔨 Carte « Mon Coran » sur l'accueil, pour reprendre à la dernière aya
 - 🔨 « Mon style » : image, couleurs (Amana, Princesse, Océan, Forêt, Nuit étoilée), taille du texte
 - 🔨 n° 1 : deux styles selon l'âge, doux à 6 ans, plus sobre à 12 ans
