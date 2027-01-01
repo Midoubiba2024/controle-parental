@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +52,7 @@ import java.util.UUID
 
 /**
  * LOT 20 — Compléments du SOS, affichés SOUS la carte SOS une fois le SOS parti
- * (jamais avant, jamais à la place du bouton « Appeler le 112 », qui reste au-dessus) :
+ * (jamais avant, jamais à la place du bouton « Appeler le 112 », qui reste dans la barre fixe) :
  *  - « Ajouter un message » : messages rapides en un appui, ou texte libre (200 car.) ;
  *    l'enfant voit l'état de chacun (envoyé / en attente) ;
  *  - « Appeler papa / maman » : composeur du système, numéro pré-rempli — l'enfant
@@ -69,13 +70,13 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     val scope = rememberCoroutineScope()
     val store = remember { SosExtrasStore(context) }
     val sender = remember { SosExtrasSender(context) }
-    var notes by remember { mutableStateOf(store.notes(System.currentTimeMillis()).filter { it.sosId == sosId }) }
+    var notes by remember(sosId) { mutableStateOf(store.notes(System.currentTimeMillis()).filter { it.sosId == sosId }) }
     var contacts by remember { mutableStateOf(store.contacts()) }
     var channels by remember { mutableStateOf(store.channels()) }
     var text by rememberSaveable(sosId) { mutableStateOf("") }
     var open by rememberSaveable(sosId) { mutableStateOf(false) }
     var dialFailed by remember { mutableStateOf(false) }
-    var photos by remember { mutableStateOf(store.photos(System.currentTimeMillis()).filter { it.sosId == sosId }) }
+    var photos by remember(sosId) { mutableStateOf(store.photos(System.currentTimeMillis()).filter { it.sosId == sosId }) }
     var photoProblem by remember { mutableStateOf<Int?>(null) }
     var preparing by remember { mutableStateOf(false) }
     // Fichier de la photo en cours de prise (appareil photo du système), dans le cache PRIVÉ de l'appli.
@@ -83,7 +84,8 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
     // LOT 24 — horloge du retour affiché sur les boutons rapides (fenêtre d'anti-rebond),
     // appui répété sur un message déjà parti, et liste « Tes messages » ramenée à l'écran.
     var nowWall by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var quickRepeated by remember { mutableStateOf(false) }
+    var repeatedId by remember(sosId) { mutableStateOf<String?>(null) }
+    val reassurance = stringResource(R.string.sos_reassurance)
     val notesInView = remember { BringIntoViewRequester() }
     val focus = LocalFocusManager.current
 
@@ -92,7 +94,9 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         notes = store.notes(now).filter { it.sosId == sosId }
         photos = store.photos(now).filter { it.sosId == sosId }
         nowWall = now
-        if (quickRepeated && notes.none { it.quick != null && SosExtras.recentQuick(notes, sosId, it.quick, now) != null }) quickRepeated = false
+        repeatedId = repeatedId?.takeIf { id ->
+            notes.any { it.id == id && kotlin.math.abs(now - it.createdWallMs) < SosExtras.QUICK_REPEAT_MS }
+        }
     }
     fun flushNow() {
         scope.launch {
@@ -140,7 +144,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         if (ok && f != null) attach(listOf(Uri.fromFile(File(f)))) else f?.let { File(it).delete() }
     }
 
-    fun add(quick: String?, free: String?) {
+    fun add(quick: String?, free: String?, presetText: Boolean = false) {
         val clean = if (free != null) SosExtras.cleanText(free) else null
         if (!SosExtras.valid(quick, clean)) return
         val now = System.currentTimeMillis()
@@ -151,12 +155,17 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         // Anti-rebond : le même message rapide, pour ce SOS, n'est pas renvoyé dans la fenêtre
         // (lu dans la file elle-même : des appuis en rafale sont tous vus). Le premier part
         // tout de suite, sans aucun délai.
-        if (quick != null && SosExtras.recentQuick(store.notes(now), sosId, quick, now) != null) {
-            quickRepeated = true
+        val previous = when {
+            quick != null -> SosExtras.recentQuick(store.notes(now), sosId, quick, now)
+            presetText && clean != null -> SosExtras.recentPreset(store.notes(now), sosId, clean, now)
+            else -> null
+        }
+        repeatedId = previous?.id
+        if (previous != null) {
             reload()
             return
         }
-        store.add(SosExtras.Note(UUID.randomUUID().toString(), sosId, quick, clean, now))
+        store.add(SosExtras.Note(UUID.randomUUID().toString(), sosId, quick, clean, now, presetText = presetText))
         reload()
         flushNow()
     }
@@ -204,7 +213,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
             SosExtras.Quick.entries.forEach { q ->
                 // LOT 24 — retour immédiat SUR le bouton touché, annoncé au lecteur d'écran.
                 val recent = SosExtras.recentQuick(notes, sosId, q.code, nowWall)
-                val label = quickButtonText(q.code, recent?.state)
+                val label = quickButtonText(quickText(q.code), recent?.state)
                 OutlinedButton(
                     onClick = { add(q.code, null) },
                     modifier = Modifier
@@ -212,7 +221,19 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
                         .testTag("sos-rapide-${q.code}"),
                 ) { Text(label) }
             }
-            if (quickRepeated) {
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            val recent = SosExtras.recentPreset(notes, sosId, reassurance, nowWall)
+            val label = quickButtonText(reassurance, recent?.state)
+            FilledTonalButton(
+                onClick = { add(null, reassurance, presetText = true) },
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().testTag("sos-rassurer")
+                    .semantics { contentDescription = label; liveRegion = LiveRegionMode.Polite },
+            ) { Text(label) }
+            Text(stringResource(R.string.sos_reassurance_hint), style = MaterialTheme.typography.bodySmall)
+            if (repeatedId != null) {
                 Text(
                     stringResource(R.string.sos_quick_already),
                     style = MaterialTheme.typography.bodySmall,
@@ -296,8 +317,7 @@ private fun SentNotes(notes: List<SosExtras.Note>, modifier: Modifier = Modifier
 
 /** Texte d'un bouton rapide : le message, ou son retour (« ✓ Envoyé : … ») juste après l'appui. */
 @Composable
-private fun quickButtonText(code: String, recent: SosExtras.State?): String {
-    val text = quickText(code)
+private fun quickButtonText(text: String, recent: SosExtras.State?): String {
     return when (recent) {
         null -> text
         SosExtras.State.SENT -> stringResource(R.string.sos_quick_feedback_sent, text)

@@ -280,6 +280,8 @@
     <string name="sos_quick_danger">Je me sens en danger</string>
     <string name="sos_quick_call_me">Appelle-moi</string>
     <string name="sos_quick_battery_low">Ma batterie est faible</string>
+    <string name="sos_reassurance">C\'était une erreur, tout va bien</string>
+    <string name="sos_reassurance_hint">Tes parents seront rassurés, mais ce sont eux qui ferment le SOS.</string>
     <string name="sos_extras_text_label">Ou écris un message à tes parents</string>
     <string name="sos_extras_text_count">%1$d / %2$d caractères</string>
     <string name="sos_extras_send">Envoyer à mes parents</string>
