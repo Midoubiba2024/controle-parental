@@ -22,7 +22,8 @@ export async function boutonsDUrgence(tel) {
   const accueil = appli.find((e) => e.identifiant.endsWith("onglet-accueil") || egal(e.texte, "nav_home"));
   const ecran = appli.filter((e) => e.y > hauteur * 0.03 && e.y < (accueil?.haut ?? hauteur));
   const premier = (liste) => liste.sort((a, b) => a.y - b.y)[0];
-  const sos = premier(ecran.filter((e) => e.cliquable && (estTexte(e.texte, "sos_button") || egal(e.texte, "sos_button_big"))));
+  // « SOS » seul ne suffit pas : Android doit aussi transmettre ce que fait le bouton (lecteur d'écran).
+  const sos = premier(ecran.filter((e) => e.cliquable && estTexte(e.texte, "sos_button")));
   const urgence = premier(ecran.filter((e) => e.cliquable && estTexte(e.texte, "sos_call_emergency") && /112/.test(e.texte)));
   const reperes = (motif) => ecran.filter((e) => motif.test(e.identifiant));
   const bord = Math.min(...ecran.filter((e) => e.texte).map((e) => e.gauche));

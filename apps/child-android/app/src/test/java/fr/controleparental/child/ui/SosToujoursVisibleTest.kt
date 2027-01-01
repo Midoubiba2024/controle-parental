@@ -130,6 +130,9 @@ class SosToujoursVisibleTest {
         assertEquals(ctx.getString(if (envoi) R.string.sos_sending else R.string.sos_button), texte("explication-sos"))
         val urgence = compose.onNodeWithTag("urgence-bouton").fetchSemanticsNode()
         assertEquals(ctx.getString(R.string.sos_call_emergency, numero), urgence.config[SemanticsProperties.Text].single().text)
+        // Android ne transmet que le PREMIER texte d'un bouton : « SOS » et ce qu'il fait tiennent dans un seul.
+        assertEquals(ctx.getString(R.string.sos_button_spoken, texte(TAG_SOS_TEXT), texte("explication-sos")),
+            compose.onNodeWithTag("sos-bouton").fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
         val sos = cadreSos()
         val appel = urgence.boundsInRoot
         val dp = compose.density.density

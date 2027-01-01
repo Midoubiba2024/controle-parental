@@ -111,7 +111,10 @@ class UrgencePendantEnvoiTest {
         // Et l'envoi se voit, en entier, dans le bouton.
         val (mot, bouton) = cadre("explication-sos") to cadre(boutonSos)
         assertTrue("$quoi : le mot dépasse du bouton ($mot dans $bouton)", bouton.contains(mot.topLeft) && mot.right <= bouton.right && mot.bottom <= bouton.bottom)
-        assertEquals("$quoi : mots du bouton SOS", pendant.map(::texte), motsLus(boutonSos))
+        // Android ne transmet que le PREMIER texte d'un bouton : tout doit tenir dans un seul.
+        val (mot1, mot2) = pendant.map(::texte)
+        val attendu = ApplicationProvider.getApplicationContext<Context>().getString(R.string.sos_button_spoken, mot1, mot2)
+        assertEquals("$quoi : mots du bouton SOS", listOf(attendu), motsLus(boutonSos))
     }
 
     private fun blocDeLAccueil() {

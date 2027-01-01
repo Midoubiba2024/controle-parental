@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -170,9 +169,7 @@ fun SosExtrasCard(sosId: String?, serverKnows: Boolean) {
         flushNow()
     }
 
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        HorizontalDivider()
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.sos_extras_title), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.sos_extras_intro), style = MaterialTheme.typography.bodySmall)
         // Transparence : par quels moyens ce SOS prévient tes parents (en plus de leur console).

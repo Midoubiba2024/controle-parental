@@ -108,9 +108,12 @@ fun HomeTab(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ShortVersionLine(state.settings.versionCode, color = Color(sky.ink(ChildThemeColors.current.dark)))
+                // Un SOS en cours passe avant tout. Une fois terminé, sa carte ne doit pas repousser
+                // hors de l'écran le bouton qui rétablit la notification de supervision.
+                if (sos.ended) topBanner()
                 SosDetails(sos, actions, onSosCardVisible)
                 Greeting(state, sky, avatar, onStyle, deviceButton)
-                topBanner()
+                if (!sos.ended) topBanner()
             }
             SkyHorizon(sky, TodaySummary.ringFraction(state.today))
             Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = ScreenPadding),

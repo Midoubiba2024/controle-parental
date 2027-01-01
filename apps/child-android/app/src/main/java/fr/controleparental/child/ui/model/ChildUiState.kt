@@ -71,7 +71,10 @@ data class SosUi(
     val alreadySent: Boolean = false,
     /** LOT 24 — phrase de l'appui répété (prévenus à nouveau / déjà prévenus / compté). */
     @StringRes val alreadySentText: Int = R.string.sos_already_sent,
-)
+) {
+    /** SOS clos par le parent, sans nouvel appui en cours : sa carte n'est plus urgente. */
+    val ended: Boolean get() = stage == R.string.sos_stage_resolved && !busy && !failed && !alreadySent
+}
 
 /**
  * « Aujourd'hui » : [limitMinutes] = limite du jour (bonus compris) s'il en existe une ;

@@ -244,6 +244,8 @@
     <string name="sos_intro">Envoie une alerte à tes parents, avec ta position en direct si elle est autorisée. C\'est toi qui le déclenches, et tu vois ici si l\'alerte est bien partie. Les appels d\'urgence (%1$s) restent toujours possibles, séparément.</string>
     <!-- LOT 16 : libellé du gros bouton SOS (sous « SOS », maquettes validées). -->
     <string name="sos_button">Alerter mes parents</string>
+    <!-- Lu par un lecteur d'écran : le mot « SOS », puis ce que fait le bouton. -->
+    <string name="sos_button_spoken">%1$s, %2$s</string>
     <string name="sos_sending">Envoi…</string>
     <!-- LOT 14 — état VRAI du SOS : chaque phrase correspond à un fait confirmé par le serveur. Ne jamais promettre plus. -->
     <string name="sos_stage_checking">On vérifie que ton SOS est bien arrivé…</string>

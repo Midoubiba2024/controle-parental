@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -144,8 +143,10 @@ fun SosSection(
                 ),
             ) {
                 val detail = if (sos.busy) sending else alert
-                val spoken = listOf(AnnotatedString(sosWord), AnnotatedString(detail))
-                RescueLabel(stacked, Modifier.clearAndSetSemantics { this[SemanticsProperties.Text] = spoken },
+                // Un seul texte : d'une liste, Android ne transmet que le premier. Un lecteur d'écran
+                // lirait « SOS » sans dire à qui l'alerte part, ni que l'envoi est en cours.
+                val spoken = stringResource(R.string.sos_button_spoken, sosWord, detail)
+                RescueLabel(stacked, Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) },
                     title = { Text(sosWord, Modifier.testTag(TAG_SOS_TEXT), style = big) },
                     detail = {
                         Box(Modifier.width(space).heightIn(min = height),
