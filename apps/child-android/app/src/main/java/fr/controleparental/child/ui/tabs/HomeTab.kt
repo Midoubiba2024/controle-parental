@@ -82,6 +82,7 @@ fun HomeTab(
     deviceButton: @Composable () -> Unit,
     topBanner: @Composable () -> Unit,
     onOpenShared: () -> Unit,
+    onOpenCoran: () -> Unit,
 ) {
     val young = state.profile.simpleHome
     val sky = HomeSky.of(state.today)
@@ -110,6 +111,7 @@ fun HomeTab(
                 state.extraTime?.let { ExtraTimeBlock(it, actions) }
                 // Seul le message récent de cet appairage peut être mis en avant.
                 state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }
+                HomeCoranCard(onOpenCoran)
                 if (young) {
                     TextButton(onClick = onOpenShared, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(stringResource(R.string.home_young_shared_link), style = MaterialTheme.typography.labelMedium)
@@ -239,7 +241,8 @@ internal fun LastMessageCard(message: ParentMessageUi, actions: ChildActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(ChildIcons.Message, bg = c.gold, tint = c.onGold, size = 34.dp, iconSize = 18.dp)
             Spacer(Modifier.width(10.dp))
-            Text(messageHeader(message), style = MaterialTheme.typography.labelMedium)
+            Text(messageHeader(message), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            if (LocalDensity.current.fontScale <= 1f) Zellige(c.gold)
         }
         Text(message.body, style = MaterialTheme.typography.bodyLarge)
         ListenButton(message.id, message.body)

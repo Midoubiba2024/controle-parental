@@ -104,7 +104,7 @@ fun ChildApp(
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit = {},
     look: Look = Look.AMANA,
-    coran: @Composable () -> Unit = { CoranHost() },
+    coran: @Composable (Boolean) -> Unit = { CoranHost(it) },
 ) {
     ChildTheme(darkTheme = ChildThemeColors.current.dark, look = look, young = state.profile.simpleHome) {
         ChildTabs(state, actions, tab, onTab, onSosCardVisible, topBanner, coran)
@@ -120,7 +120,7 @@ private fun ChildTabs(
     onTab: (ChildTab) -> Unit,
     onSosCardVisible: (Float?) -> Unit,
     topBanner: @Composable () -> Unit,
-    coran: @Composable () -> Unit,
+    coran: @Composable (Boolean) -> Unit,
 ) {
     val c = ChildThemeColors.current
     // Libellés des onglets : 14 sp, agrandis au plus de 20 % avec la taille du texte du
@@ -151,10 +151,12 @@ private fun ChildTabs(
     val homeScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Retour sur l'accueil seulement : tourner le téléphone garde la place (message du SOS en cours).
+    var resumeReading by rememberSaveable { mutableStateOf(false) }
     var shownTab by rememberSaveable { mutableStateOf(tab) }
     LaunchedEffect(tab) {
         if (tab == shownTab) return@LaunchedEffect
         shownTab = tab
+        if (tab != ChildTab.CORAN) resumeReading = false
         if (tab == ChildTab.HOME) homeScroll.scrollTo(0)
     }
     Scaffold(
@@ -229,9 +231,13 @@ private fun ChildTabs(
                     ChildTab.HOME -> HomeTab(
                         state, actions, homeScroll, onSosCardVisible, deviceButton, topBanner,
                         onOpenShared = { onTab(ChildTab.SHARED) },
+                        onOpenCoran = {
+                            resumeReading = true
+                            onTab(ChildTab.CORAN)
+                        },
                     )
                     ChildTab.MESSAGES -> MessagesTab(state.chat, actions)
-                    ChildTab.CORAN -> coran()
+                    ChildTab.CORAN -> coran(resumeReading)
                     ChildTab.RULES -> RulesTab(state.rules, actions)
                     ChildTab.SHARED -> SharedTab(state.shared, actions, state.compliance, onOpenDevice = { onTab(ChildTab.SETTINGS) })
                     ChildTab.SETTINGS -> SettingsTab(state.settings, state.reinforced, actions)

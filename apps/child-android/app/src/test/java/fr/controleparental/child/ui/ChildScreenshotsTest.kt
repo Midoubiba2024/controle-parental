@@ -217,6 +217,12 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 val unlimited = state.today.copy(limitMinutes = null, remainingMinutes = null)
                 out += Scenario("fleur-$age-sans-limite", false, 1f, app(state.copy(today = unlimited), ChildTab.HOME))
             }
+            for ((age, state) in listOf("petite" to petite, "preado" to preado)) {
+                for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
+                    val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
+                    out += Scenario("cartes-$age-$suffix", dark, scale, app(state, ChildTab.HOME), "accueil-coran")
+                }
+            }
             // Les deux accueils Amana figurent déjà dans la série de référence.
             for (look in Look.entries) for (profile in AgeProfile.entries) {
                 if (look == Look.AMANA && profile in listOf(AgeProfile.PRETEEN, AgeProfile.YOUNG_CHILD)) continue

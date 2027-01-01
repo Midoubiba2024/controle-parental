@@ -81,18 +81,28 @@ class UrgencePendantEnvoiTest {
 
     /**
      * De « au repos » à « envoi en cours » : le 112 et le bouton SOS ne changent ni de place ni de
-     * taille, et le bouton SOS dit [pendant] (à l'écran, il ne reste rien de ce qu'il disait avant).
+     * taille, et le bouton SOS dit [pendant]. En paysage, le groupe plus court se recentre.
      */
     private fun rienNeBouge(quoi: String, boutonSos: String, pendant: List<Int>) {
         envoi = false
         compose.waitForIdle()
-        val avant = listOf("urgence-bouton", boutonSos, TAG_SOS_TEXT).associateWith(::cadre)
+        val avant = listOf("urgence-bouton", boutonSos).associateWith(::cadre)
+        val titreAvant = cadre(TAG_SOS_TEXT)
         val ecritAvant = lignes(TAG_EMERGENCY_TEXT)
         val explication = lignes("explication-urgence")
         assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
         envoi = true
         compose.waitForIdle()
-        assertEquals("$quoi : le bouton a changé de place ou de taille pendant l'envoi", avant, listOf("urgence-bouton", boutonSos, TAG_SOS_TEXT).associateWith(::cadre))
+        assertEquals("$quoi : le bouton a changé de place ou de taille pendant l'envoi", avant, listOf("urgence-bouton", boutonSos).associateWith(::cadre))
+        val titre = cadre(TAG_SOS_TEXT)
+        if (ApplicationProvider.getApplicationContext<Context>().resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            assertEquals(titreAvant.size, titre.size)
+            assertEquals(titreAvant.top, titre.top, 0f)
+            assertEquals("$quoi : SOS Envoi… doit être centré", cadre(boutonSos).center.x,
+                (titre.left + cadre("explication-sos").right) / 2f, 1f)
+        } else {
+            assertEquals(titreAvant, titre)
+        }
         assertEquals(explication, lignes("explication-urgence"))
         assertEquals(texte(R.string.sos_button_big), lignes(TAG_SOS_TEXT).single())
         assertEquals(texte(R.string.sos_sending), lignes("explication-sos").single())

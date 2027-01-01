@@ -127,7 +127,9 @@ fun SosSection(
         val limits = Constraints(maxWidth = available.coerceAtLeast(1))
         val idle = measure.measure(alert, small, constraints = limits).size
         val busy = measure.measure(sending, small, constraints = limits).size
-        val space = with(density) { maxOf(idle.width, busy.width).toDp() }
+        // En paysage, le groupe entier tient sur une ligne et se centre sur sa largeur réelle.
+        val detailWidth = if (landscape && sos.busy) busy.width else maxOf(idle.width, busy.width)
+        val space = with(density) { detailWidth.toDp() }
         val height = with(density) { maxOf(idle.height, busy.height).toDp() }
         val shape = RoundedCornerShape(if (young) 20.dp else 15.dp)
         Row(Modifier.fillMaxWidth().padding(horizontal = edge).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
