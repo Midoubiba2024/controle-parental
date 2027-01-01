@@ -42,6 +42,17 @@ class TodaySummaryTest {
     private fun snapshot(usedMinutes: Int, limit: Int?, at: Long = now - 60_000L, day: Long = dayStart) =
         TodayStatus.Snapshot(usedMs = usedMinutes * 60_000L, limitMinutes = limit, atWallMs = at, dayStartMs = day)
 
+    @Test fun seulLeVerdictDuMoteurDeLaMinuteCouranteEstAffiche() {
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        val play = TodayStatus.Play(app, fr.controleparental.child.enforce.Decision.ALLOW)
+        val snap = snapshot(0, 60, now).copy(play = play)
+        assertEquals(play, TodaySummary.of(rules(60), snap, now, zone).play)
+        assertNull(TodaySummary.of(null, snap, now, zone).play)
+        assertNull(TodaySummary.of(rules(60), snap, now + 60_000, zone).play)
+        assertNull(TodaySummary.of(rules(60), snap.copy(dayStartMs = 0), now, zone).play)
+        assertNull(TodaySummary.of(rules(60), null, now, zone).play)
+    }
+
     @Test fun quatreCielsEtCoucherDuParent() {
         val early = rules(null, ScheduleWindowData(tousLesJours, 20 * 60, 23 * 60))
         fun sky(h: Int, m: Int = 0, r: RuleSet? = early) =

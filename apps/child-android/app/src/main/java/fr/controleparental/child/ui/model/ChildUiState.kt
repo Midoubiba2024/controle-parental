@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui.model
 
 import fr.controleparental.child.R
+import fr.controleparental.child.enforce.TodayStatus
 
 import androidx.annotation.StringRes
 import fr.controleparental.child.enforce.ReinforcedEnforcer
@@ -93,6 +94,8 @@ data class TodayUi(
     val nextPauseMinuteOfDay: Int? = null,
     val otherDevicesMinutes: Int? = null,
     val earlierMinutes: Int? = null,
+    val apps: List<TodayStatus.App> = emptyList(),
+    val play: TodayStatus.Play? = null,
 )
 
 data class ParentMessageUi(

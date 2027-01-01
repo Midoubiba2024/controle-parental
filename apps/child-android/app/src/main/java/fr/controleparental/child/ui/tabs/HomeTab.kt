@@ -120,6 +120,7 @@ fun HomeTab(
                 verticalArrangement = Arrangement.spacedBy(BlockGap),
             ) {
                 TodayDetails(state.today, state.rules.known)
+                PlayCard(state.today, actions)
                 state.extraTime?.let { ExtraTimeBlock(it, actions) }
                 // Seul le message récent de cet appairage peut être mis en avant.
                 state.messages.firstOrNull { it.id == state.highlightedMessageId }?.let { LastMessageCard(it, actions) }

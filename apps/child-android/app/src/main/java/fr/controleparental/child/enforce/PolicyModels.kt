@@ -167,6 +167,8 @@ data class Decision(
     val scheduleReason: BlockReason? = null,
     /** Minute locale (0..1439) où commence cet horaire imminent, sinon null. */
     val scheduleStartMinuteOfDay: Int? = null,
+    /** La fin d’une commande de pause ne garantit pas la levée des autres règles. */
+    val pauseEndMinute: Int? = null,
 ) {
     companion object {
         val ALLOW = Decision(false, BlockReason.ALLOWED)

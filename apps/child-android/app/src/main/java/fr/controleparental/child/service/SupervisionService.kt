@@ -681,13 +681,13 @@ class SupervisionService : Service() {
         // Enrôlement capturé AVANT le réseau : si un démontage survient pendant la
         // synchro, rien n'est réappliqué ensuite (Unenrollment.ifStillEnrolled).
         val deviceId = SupervisionStore.current.value?.deviceId ?: return false
-        val inventory = if (full) {
-            runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
-        } else null
+        val rows = if (full) runCatching { AppInventoryCollector(this).collect() }.getOrNull() else null
+        val inventory = rows?.map { it.packageName }?.toSet()?.takeIf { it.isNotEmpty() }
         if (inventory != null) lastInstalled = inventory
         val fetched = policyClient.fetchRules()
         return Unenrollment.ifStillEnrolled(deviceId) {
+            // Le même inventaire pour l'accueil. Aucune date ni nouvelle lecture.
+            if (rows != null) manager.setApps(rows)
             // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
             // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
             runCatching { reinforced.applySupportMessages(enrolled = true) }

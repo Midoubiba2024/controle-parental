@@ -155,12 +155,12 @@ class PauseScreenView(private val context: Context) {
     }
 
     private fun detail(model: PauseScreenModel): String? {
-        model.untilMinuteOfDay?.let { minute ->
+        (model.untilMinuteOfDay ?: model.pauseEndMinute)?.let { minute ->
             val cal = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, minute / 60); set(Calendar.MINUTE, minute % 60)
             }
             // Format d'heure choisi par l'utilisateur (12 h / 24 h).
-            return context.getString(R.string.block_until, DateFormat.getTimeFormat(context).format(cal.time))
+            return context.getString(if (model.pauseEndMinute != null) R.string.play_pause_end else R.string.block_until, DateFormat.getTimeFormat(context).format(cal.time))
         }
         model.limitMinutes?.takeIf { it > 0 }?.let { limit ->
             return context.getString(R.string.block_limit_today, duration(limit))

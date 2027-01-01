@@ -1,0 +1,62 @@
+package fr.controleparental.child.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import fr.controleparental.child.R
+import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.enforce.BlockReason
+import fr.controleparental.child.enforce.Decision
+import fr.controleparental.child.enforce.TodayStatus
+import fr.controleparental.child.ui.model.AgeProfile
+import fr.controleparental.child.ui.model.ChildTab
+import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.ui.theme.ChildTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "fr-rFR-w360dp-h800dp-xhdpi")
+class ReglesClairesTest {
+    @get:Rule val compose = createComposeRule()
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val jeu = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+    private val ages = listOf(AgeProfile.YOUNG_CHILD, AgeProfile.PRETEEN)
+
+    @Test fun jouerSelonLeMoteur() {
+        var state by mutableStateOf(ScreenFixtures.state())
+        compose.setContent {
+            ChildTheme { ChildApp(state, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) }
+        }
+        compose.onNodeWithText(context.getString(R.string.play_unknown)).assertExists()
+        for (age in ages) {
+            for (reason in listOf(BlockReason.ALLOWED, BlockReason.LIMIT_GLOBAL, BlockReason.PAUSED,
+                    BlockReason.BLOCK_APP, BlockReason.SCHEDULE_DOWNTIME)) {
+                val end = 420.takeIf { reason == BlockReason.SCHEDULE_DOWNTIME }
+                val d = Decision(reason != BlockReason.ALLOWED, reason, untilMinuteOfDay = end)
+                val base = ScreenFixtures.state(profile = age)
+                state = base.copy(today = base.today.copy(play = TodayStatus.Play(jeu, d)))
+                compose.onNodeWithText(context.getString(if (d.blocked) R.string.play_no else R.string.play_yes, jeu.label)).assertExists()
+                if (d.blocked) compose.onNodeWithText(context.getString(BlockOverlay.messageRes(reason))).assertExists()
+                if (end != null) {
+                    compose.onNodeWithText(context.getString(R.string.block_until, UiText.TimeOfDay(end).resolve(context))).assertExists()
+                    compose.onNodeWithTag("jouer").performScrollTo()
+                    compose.onRoot().captureRoboImage("build/outputs/roborazzi/jouer-$age.png")
+                }
+            }
+        }
+    }
+}

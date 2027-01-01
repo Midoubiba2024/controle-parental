@@ -208,7 +208,7 @@ fun MyDataScreen(
 
     // Règles actives (lues depuis le cache chiffré, synchronisé par le service), relues à
     // chaque retour sur l'écran (LOT 16 : « Mes règles » et l'accueil restent à jour).
-    val rules = remember(resumeTick) {
+    val cachedRules = remember(resumeTick) {
         val json = PolicyCache(context).rulesJson
         if (json != null) runCatching { PolicyClient.parseRuleSet(JSONObject(json)) }.getOrNull() else null
     }
@@ -683,10 +683,11 @@ fun MyDataScreen(
 
     val pm = context.packageManager
     val dayStart = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).let { it.toLocalDate().atStartOfDay(it.zone).toInstant().toEpochMilli() }
+    val rules = todaySnapshot?.rules ?: cachedRules
     val rulesUi = remember(rules, filterUi, dayStart) {
         RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
     }
-    val today = TodaySummary.of(rules, todaySnapshot, nowMs, ZoneId.systemDefault())
+    val today = TodaySummary.of(rules, todaySnapshot?.takeIf { supervisionVisible && usageGranted }, nowMs, ZoneId.systemDefault())
 
     val permissions = buildList {
         add(
@@ -992,6 +993,8 @@ fun MyDataScreen(
             // Échec d'ouverture du composeur : l'explication se lit sur la carte SOS.
             if (!openDialer(context, number)) { dialFailed = true; tab = ChildTab.HOME }
         }
+
+        override fun chooseApp(pkg: String) { TodayStatus.selected = pkg }
 
         override fun requestExtraTime() {
             if (extraSending) return

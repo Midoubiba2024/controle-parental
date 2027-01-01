@@ -831,4 +831,15 @@
     <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version d’Amana. Touche ici puis « Mettre à jour ».</string>
     <!-- Valeur de la ligne « Version » de l'onglet Réglages : %1$s = version, %2$s = date. -->
     <string name="app_version_updated_value">%1$s · mise à jour le %2$s</string>
+    <string name="play_question">Est-ce que je peux jouer maintenant ?</string>
+    <string name="play_question_short">Jouer maintenant ?</string>
+    <string name="play_unknown">Je ne sais pas encore si tu peux jouer.</string>
+    <string name="play_yes">Oui, pour %1$s.</string>
+    <string name="play_no">Pas maintenant pour %1$s.</string>
+    <string name="play_budget">Temps disponible aujourd’hui pour cette appli : %1$s.</string>
+    <string name="play_pause_end">Fin de la pause à %1$s.</string>
+    <string name="play_unknown_end">Je ne connais pas encore l’heure de reprise.</string>
+    <string name="play_grace">Tu utilises ton petit délai en plus.</string>
+    <string name="play_choose">Choisir une application</string>
+    <string name="play_close">Fermer la liste</string>
 </resources>

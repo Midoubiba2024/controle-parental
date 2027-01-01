@@ -42,6 +42,11 @@ object TodaySummary {
         val effective = rules?.forVacation(local.toLocalDate().toString())
         return TodayUi(
             localTime = local.toLocalDateTime(),
+            apps = if (fresh) snapshot!!.apps else emptyList(),
+            // Ne pas prolonger un « oui » au changement de minute (horaire).
+            play = snapshot?.play?.takeIf {
+                fresh && rules != null && snapshot.atWallMs / 60_000L == nowMs / 60_000L
+            },
             bedtime = nextPause(effective, dow, 12 * 60 - 1),
             limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
             otherDevicesMinutes = others.takeIf { it > 0 }, earlierMinutes = earlier.takeIf { it > 0 },

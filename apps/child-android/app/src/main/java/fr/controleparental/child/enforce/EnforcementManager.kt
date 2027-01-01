@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.telephony.TelephonyManager
+import fr.controleparental.child.data.AppInventoryCollector
 import fr.controleparental.child.data.AppMeta
 import fr.controleparental.child.data.CollectionWindows
 import fr.controleparental.child.data.SupervisionStore
@@ -105,6 +106,9 @@ class EnforcementManager(private val context: Context) {
     private var ledger = RequestLedger.parse(cache.requestLedger)
     private val warned = HashMap<String, UpcomingWarning>()
     private var lastTodayPublish = 0L
+    private var lastChoice: String? = null
+    private var lastPause = false
+    private var wasHome = false
 
     // Métadonnées d'applis (catégorie, nom, « peut être une nouvelle appli ») et
     // base des applis connues : gardées en mémoire jusqu'à la prochaine synchro
@@ -114,6 +118,14 @@ class EnforcementManager(private val context: Context) {
     private val newAppCandidates = HashMap<String, Boolean>()
     private var approvedSnapshot: Set<String>? = null
     private var approvedLoaded = false
+
+    @Volatile private var apps = emptyList<TodayStatus.App>()
+
+    fun setApps(rows: List<AppInventoryCollector.AppRow>) {
+        apps = rows.mapNotNull { row ->
+            row.appLabel?.takeIf { it.isNotBlank() }?.let { TodayStatus.App(row.packageName, it, row.category == "game") }
+        }.sortedWith(compareByDescending<TodayStatus.App> { it.game }.thenBy { it.label })
+    }
 
     fun setRules(r: RuleSet) {
         rules = r
@@ -132,6 +144,7 @@ class EnforcementManager(private val context: Context) {
         synchronized(lock) {
             categories.clear(); labels.clear(); newAppCandidates.clear()
             approvedLoaded = false
+            lastTodayPublish = 0L
         }
     }
 
@@ -197,9 +210,36 @@ class EnforcementManager(private val context: Context) {
         return AttentionPolicy.sosInFront(true, sos.startedElapsedMs, sos.boot, BootClock.bootCount(context), SystemClock.elapsedRealtime())
     }
 
+    /** Même décision pour la pause et la consultation, sans armer ni consommer un avertissement. */
+    private fun decide(
+        pkg: String, now: Long, today: String, rules: RuleSet, clock: PolicyEngine.Clock,
+        exemptions: SystemExemptions, usage: Map<String, Long>, others: SharedUsage.Others?, totals: QuotaUsage.Totals,
+    ): Decision {
+        val category = categoryOf(pkg)
+        val decision = PolicyEngine.evaluate(
+            pkg = pkg,
+            category = category,
+            rules = rules,
+            clock = clock,
+            vacationActive = false,   // déjà appliqué par forVacation
+            pauseActive = cache.pauseActive,
+            usagePkgMs = (usage[pkg] ?: 0L) + SharedUsage.appMs(others, today, pkg),
+            usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
+            usageTotalMs = totals.totalMs,
+            emergencyAllow = exemptions.emergency,
+            approvedPackages = approvedBaselineFor(pkg, pkg in exemptions.essential),
+            essentialSystem = exemptions.essential,
+            grace = GraceState.parse(cache.graceState).input(now, today, pkg),
+        )
+        if (decision.reason != BlockReason.PAUSED) return decision
+        val end = cache.pauseInfo().untilEpochMs ?: return decision
+        val time = Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault())
+        return decision.copy(pauseEndMinute = time.hour * 60 + time.minute)
+    }
+
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
     fun evaluateForeground(now: Long = System.currentTimeMillis()): Evaluation? = synchronized(lock) {
-        if (!usageAccess.hasUsageAccess()) { bootstrapped = false; lastForegroundPkg = null; return null }
+        if (!usageAccess.hasUsageAccess()) { TodayStatus.clear(); bootstrapped = false; lastForegroundPkg = null; return null }
         // Écran éteint : rien à recouvrir, aucune lecture (batterie), aucun temps compté.
         if (!power.isInteractive) {
             lastForegroundPkg = null
@@ -247,22 +287,7 @@ class EnforcementManager(private val context: Context) {
         )
 
         fun evaluate(pkg: String, mayWarn: Boolean): Evaluation {
-            val category = categoryOf(pkg)
-            val decision = PolicyEngine.evaluate(
-                pkg = pkg,
-                category = category,
-                rules = rules,
-                clock = clock,
-                vacationActive = false,   // déjà appliqué par forVacation
-                pauseActive = cache.pauseActive,
-                usagePkgMs = (usage[pkg] ?: 0L) + SharedUsage.appMs(others, today, pkg),
-                usageCatMs = category?.let { totals.byCategory[it] } ?: 0L,
-                usageTotalMs = totals.totalMs,
-                emergencyAllow = exemptions.emergency,
-                approvedPackages = approvedBaselineFor(pkg, pkg in exemptions.essential),
-                essentialSystem = exemptions.essential,
-                grace = GraceState.parse(cache.graceState).input(now, today, pkg),
-            )
+            val decision = decide(pkg, now, today, rules, clock, exemptions, usage, others, totals)
             warned.entries.removeAll { (key, w) -> key == w.key(pkg) && w.rearmed(pkg, decision) }
             val warning = if (mayWarn) UpcomingWarning.due(pkg, decision, warned.keys)?.also { warned[it.key(pkg)] = it } else null
             return Evaluation(pkg, decision, PauseScreenModel.of(pkg, labelOf(pkg), decision, ledger, now), warning, failedDismiss)
@@ -318,13 +343,22 @@ class EnforcementManager(private val context: Context) {
     /**
      * LOT 16 — Temps d'écran du jour pour l'anneau de l'accueil : MÊME calcul que la
      * limite globale de l'écran de pause (QuotaUsage, limite du jour bonus compris),
-     * au plus toutes les [TODAY_PUBLISH_MS]. Sous [lock] (appelé par la boucle).
+     * toutes les [TODAY_PUBLISH_MS] et dès un changement sur l’accueil. Sous [lock] (appelé par la boucle).
      */
     private fun publishToday(now: Long) {
-        if (now - lastTodayPublish in 0 until TODAY_PUBLISH_MS) return
+        val selected = TodayStatus.selected
+        val onHome = tracker.foregroundPackage(now) == context.packageName
+        val pause = onHome && cache.pauseActive
+        val changed = onHome && (!wasHome || selected != lastChoice || pause != lastPause ||
+            now / 60_000 != lastTodayPublish / 60_000)
+        wasHome = onHome
+        if (!changed && now - lastTodayPublish in 0 until TODAY_PUBLISH_MS) return
+        lastChoice = selected
+        lastPause = pause
         lastTodayPublish = now
         runCatching {
-            val rules = this.rules.forDay(dayStart)
+            val source = this.rules
+            val rules = source.forDay(dayStart)
             val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
             val exemptions = systemPackages.exemptions()
             val own = QuotaUsage.computeByScreen(tracker.usageByScreen(now), ::categoryOf, rules, exemptions::isExempt)
@@ -334,6 +368,13 @@ class EnforcementManager(private val context: Context) {
             ownShare = SharedUsage.Share(today, own.totalMs, own.byCategory, limited.associateWith { usage[it] ?: 0L }.filterValues { it > 0L }, now)
             val others = otherDevices
             val totals = SharedUsage.total(own, others, today)
+            val choices = apps.filterNot { exemptions.isExempt(it.pkg) }
+            val app = choices.firstOrNull { it.pkg == selected } ?: choices.firstOrNull { it.game }
+            val play = if (!onHome || app == null || source === RuleSet.EMPTY || categoryOf(app.pkg) == null) null else {
+                val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
+                val decision = decide(app.pkg, now, today, rules.forVacation(today), clock, exemptions, usage, others, totals)
+                TodayStatus.Play(app, decision)
+            }
             TodayStatus.publish(
                 TodayStatus.Snapshot(
                     usedMs = totals.totalMs,
@@ -342,9 +383,10 @@ class EnforcementManager(private val context: Context) {
                     dayStartMs = local.toLocalDate().atStartOfDay(local.zone).toInstant().toEpochMilli(),
                     othersMs = SharedUsage.othersMs(others, today),
                     earlierMs = SharedUsage.earlierMs(others, today),
+                    apps = choices, play = play, rules = source.takeUnless { it === RuleSet.EMPTY },
                 ),
             )
-        }
+        }.onFailure { TodayStatus.clear() }
     }
 
     /**
