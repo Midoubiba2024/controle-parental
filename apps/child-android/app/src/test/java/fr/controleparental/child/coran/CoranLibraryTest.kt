@@ -1,7 +1,13 @@
 package fr.controleparental.child.coran
 
+import androidx.compose.ui.graphics.Color
+import fr.controleparental.child.ui.tabs.CoranPage
+import fr.controleparental.child.ui.theme.Look
+import fr.controleparental.child.ui.theme.Palette
+import fr.controleparental.child.ui.theme.ink
 import java.io.File
 import java.security.MessageDigest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,7 +25,8 @@ class CoranLibraryTest {
     private val assets = File("src/main/assets/coran")
     private val index = SuraIndex.parse(File(assets, "sourates.txt").readLines().asSequence())
     private val coran by lazy {
-        CoranLibrary.parse(index, File(assets, "hafs-texte.csv").readLines().asSequence(), File(assets, "sens-siraj.txt").readLines().asSequence())
+        CoranLibrary.parse(index, File(assets, "hafs-texte.csv").readLines().asSequence(), File(assets, "sens-siraj.txt").readLines().asSequence(),
+            File(assets, "hafs-reperes.txt").readLines().asSequence())
     }
 
     private fun empreinte(algorithme: String, octets: ByteArray) =
@@ -65,6 +72,47 @@ class CoranLibraryTest {
         assertEquals(3, coran.meanings(AyaRef(1, 1)).size)
         assertTrue(coran.meanings(AyaRef(1, 1)).all { it.word.isNotBlank() && it.meaning.isNotBlank() })
         assertEquals(emptyList<WordMeaning>(), coran.meanings(AyaRef(1, 3)))
+    }
+
+    @Test
+    fun chaqueAyaDuParagrapheAfficheConserveTousLesOctetsDuCsv() {
+        val lignes = File(assets, "hafs-texte.csv").readLines().drop(1)
+        val reperes = File(assets, "hafs-reperes.txt").readBytes()
+        assertEquals("ef885cfda90d46aa8e891f9c405b1d295a6941ffeeb31d6f8be0cab533c61a94", empreinte("SHA-256", reperes))
+        assertEquals(listOf("Al-Fatiha", "Al-Baqara", "An-Nisa"), listOf(1, 2, 4).map { index.sura(it).phonetic })
+        assertTrue(index.suras.all { it.phonetic.matches(Regex("[a-zA-Z '-]+")) })
+        var rang = 0
+        var sansCouleur = 0
+        val pages = mutableSetOf<Int>()
+        for (s in index.suras) for (portion in coran.pages(s)) {
+            val page = CoranPage(coran, s.number, portion)
+            val affiche = page.display(true, false, portion, portion.first, Color.White, Color.Yellow)
+            assertEquals(affiche.text, page.display(false, true, null, null, Color.Black, Color.Gray).text)
+            for (aya in page.ayas) {
+                val ref = AyaRef(s.number, aya.number)
+                assertEquals(rang, index.position(ref))
+                val original = lignes[rang++].split('"')[7]
+                assertArrayEquals(ref.toString(), original.toByteArray(), affiche.text.substring(aya.start, aya.textEnd).toByteArray())
+                val marques = coran.marks(ref)
+                if (marques.spans.isEmpty()) sansCouleur++
+                pages += marques.page
+            }
+        }
+        assertEquals(6236, rang)
+        assertEquals(283, sansCouleur)
+        assertEquals((1..604).toList(), pages.toList())
+    }
+
+    @Test
+    fun tajwidLisibleMemeSurUneAyaChoisieOuRecitee() {
+        for (look in Look.entries) for (sombre in listOf(false, true)) for (jeune in listOf(false, true)) {
+            val p = look.palette(sombre, jeune)
+            for (fond in listOf(p.fond, p.carte, p.sarcelleDoux, p.attentionFond)) {
+                for (regle in Tajwid.entries) {
+                    assertTrue("$look $regle $fond", Palette.contrast(regle.ink(sombre), fond) >= 4.5)
+                }
+            }
+        }
     }
 
     // --- Sons du récitateur ------------------------------------------------------------------

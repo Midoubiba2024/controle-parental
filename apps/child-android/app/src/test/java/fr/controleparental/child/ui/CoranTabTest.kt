@@ -71,6 +71,7 @@ class CoranTabTest {
         override fun close() { ui = ui!!.copy(open = null, selection = null) }
         override fun select(ayas: IntRange?) { ui = ui!!.copy(selection = ayas) }
         override fun showMeanings(on: Boolean) { ui = ui!!.copy(showMeanings = on) }
+        override fun colors(on: Boolean) { ui = ui!!.copy(colors = on) }
         override fun repeat(on: Boolean) { ui = ui!!.copy(repeat = on) }
         override fun textSize(size: Int) { ui = ui!!.copy(textSize = size) }
         override fun listen() { faits += "écouter ${ui!!.open}:${ui!!.selection}" }
@@ -110,7 +111,7 @@ class CoranTabTest {
     @Test fun laCarteRouvreLaDerniereAyaEtLongletGardeLaListe() {
         val library = CoranFixtures.ui().library!!
         contexte.getSharedPreferences("coran", Context.MODE_PRIVATE).edit().putInt("sura", 1).putInt("aya", 3).apply()
-        ouvrirDepuisAccueil(contexte.getString(R.string.coran_resume, library.index.sura(1).french, 3), "reprendre")
+        ouvrirDepuisAccueil(contexte.getString(R.string.coran_resume, library.index.sura(1).phonetic, 3), "reprendre")
         compose.onNodeWithTag("coran-aya-3").assertIsSelected().assertTextEquals(library.text(AyaRef(1, 3)) + "\u00A0\u0663")
         compose.onNodeWithTag("onglet-accueil").performClick()
         compose.onNodeWithTag("onglet-coran").performClick()
@@ -122,6 +123,29 @@ class CoranTabTest {
         ui = depart
         compose.setContent { ChildTheme { CoranTab(ui!!, gestes) } }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun couleursActivesParDefautEtDesactivablesSansChangerLesLettres() {
+        afficher(CoranFixtures.ui().copy(open = 1))
+        fun page(): TextLayoutResult {
+            val mises = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("coran-aya-1").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+            return mises.single()
+        }
+        val avant = page()
+        assertTrue(avant.layoutInput.text.spanStyles.isNotEmpty())
+        compose.onNodeWithTag("coran-tajwid").performClick()
+        compose.onNodeWithTag("coran-legende").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-legende.png")
+        compose.onNodeWithTag("coran-couleurs").performClick()
+        compose.onNodeWithTag("coran-fermer-legende").performClick()
+        val apres = page()
+        assertTrue(apres.layoutInput.text.spanStyles.isEmpty())
+        assertEquals(avant.layoutInput.text.text, apres.layoutInput.text.text)
+        assertEquals(avant.lineCount, apres.lineCount)
+        for (i in avant.layoutInput.text.indices) assertEquals(avant.getBoundingBox(i), apres.getBoundingBox(i))
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-fatiha-sans-couleurs.png")
     }
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size

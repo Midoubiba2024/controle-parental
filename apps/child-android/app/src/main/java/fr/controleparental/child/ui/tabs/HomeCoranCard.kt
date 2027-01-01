@@ -48,11 +48,9 @@ internal fun HomeCoranCard(onOpen: () -> Unit) {
             if (regular) IconBadge(ChildIcons.Book, bg = c.gold, tint = c.onGold, size = 42.dp)
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.home_coran_title), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (bookmark == null) stringResource(R.string.home_coran_choose)
-                    else stringResource(R.string.coran_resume, bookmark.first.french, bookmark.second),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (bookmark == null) {
+                    Text(stringResource(R.string.home_coran_choose), style = MaterialTheme.typography.bodyMedium)
+                } else SuraName(bookmark.first, bookmark.second)
             }
             if (regular) Zellige(if (c.young) c.gold else c.homeCoran)
             Icon(ChildIcons.ChevronRight, contentDescription = null)

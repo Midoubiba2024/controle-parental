@@ -514,14 +514,14 @@
 
     <!-- Barre d'onglets -->
     <string name="nav_home">Accueil</string>
-    <string name="nav_coran">Coran</string>
+    <string name="nav_coran">Mon Coran</string>
 
     <!-- Onglet Coran, étape 1 : lire, écouter, comprendre. Aucun micro (docs/28-CORAN.md). -->
     <string name="home_coran_title">Mon Coran</string>
     <string name="home_coran_choose">Choisir une sourate</string>
-    <string name="coran_title">Le Coran</string>
+    <string name="coran_title">Mon Coran</string>
     <string name="coran_subtitle">Lis, écoute et comprends, quand tu veux.</string>
-    <string name="coran_resume">Reprendre : %1$s, aya %2$d</string>
+    <string name="coran_resume">%1$s · Reprendre à l\'aya %2$d</string>
     <string name="coran_order_book">Ordre du livre</string>
     <string name="coran_order_small">Petites d\'abord</string>
     <plurals name="coran_sura_mecca">
@@ -554,6 +554,21 @@
     <string name="coran_your_turn">À toi : répète l\'aya %1$d</string>
     <string name="coran_unavailable">Je n\'arrive pas à avoir le son. Vérifie Internet, puis réessaie. Tu peux continuer à lire.</string>
     <string name="coran_source_text">Texte et police : Complexe du roi Fahd pour l\'impression du Coran, lecture Hafs (QuranEnc.com). Noms et découpage : Tanzil.net.</string>
+    <string name="coran_source_rules">Tajwid · github.com/cpfair/quran-tajweed (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Repères adaptés à Hafs, règles regroupées et recoupées avec Quran.com. Noms simplifiés et pages de Médine · https://tanzil.net/docs/quran_metadata (CC BY).</string>
+    <string name="coran_tajwid">Tajwid</string>
+    <string name="coran_colors">Couleurs du tajwid</string>
+    <string name="coran_legend_hint">Touche une lettre en couleur pour voir sa règle. Certaines ayas restent sans couleur.</string>
+    <string name="coran_legend_close">Fermer</string>
+    <string name="coran_madd2">مد طبيعي · Allonge 2 temps</string>
+    <string name="coran_madd45">مد متصل أو منفصل · Allonge 4 ou 5 temps</string>
+    <string name="coran_madd6">مد لازم · Allonge 6 temps</string>
+    <string name="coran_madd_stop">مد عارض أو لين · À l\'arrêt, 2, 4 ou 6 temps</string>
+    <string name="coran_ghunna">غنة · Fais résonner le son dans le nez</string>
+    <string name="coran_idgham">إدغام · Fonds les deux sons en un</string>
+    <string name="coran_ikhfa">إخفاء · Cache un peu le son</string>
+    <string name="coran_iqlab">إقلاب · Fais entendre un petit m</string>
+    <string name="coran_qalqala">قلقلة · Fais rebondir le son</string>
+    <string name="coran_silent">حروف لا تنطق · En liant, passe cette lettre</string>
     <string name="coran_source_voice">Récitation : Mahmoud Khalil Al-Husary (EveryAyah.com).</string>
     <string name="coran_source_meaning">Sens des mots : As-Sirâj, de Muhammad Al-Khudayri (Quranpedia.net).</string>
     <string name="coran_private">Ta lecture reste sur ton téléphone. À la première écoute de chaque aya, EveryAyah.com reçoit le numéro de la sourate et de l\'aya demandée, ainsi que l\'adresse Internet de ton téléphone. Aucun nom n\'est envoyé.</string>
