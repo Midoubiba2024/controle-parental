@@ -18,6 +18,10 @@ de mots, gros pictogrammes ; les autres onglets restent les mêmes. Le profil et
 relus par la synchro existante des réglages (`SafetyClient.syncSettings`), sans migration ;
 tant qu'ils ne sont pas connus, l'accueil complet s'affiche.
 
+**Coran et « Appareil » (01/01/2027)** : la barre du bas a cinq onglets, Accueil, Messages, Coran
+(docs/28-CORAN.md), Règles et Mes données. « Appareil » (les « Réglages » ci-dessus) s'ouvre par la
+roue en haut de chaque page, avec la même pastille.
+
 **Numéro de version (LOT 36)** : une ligne courte en haut à gauche des onglets, « Appli
 enfant v345 », ou « v345 » si la place manque. La forme longue, avec la date, reste dans Réglages et
 sur l'écran d'appairage. C'est le numéro de l'appli enfant ; la console a le sien.

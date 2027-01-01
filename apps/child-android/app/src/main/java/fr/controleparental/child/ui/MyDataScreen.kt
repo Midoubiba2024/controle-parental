@@ -147,6 +147,7 @@ fun MyDataScreen(
     resumeTick: Int = 0,
     messagesAskedAt: Long = 0L,
     protectionsAskedAt: Long = 0L,
+    coranAskedAt: Long = 0L,
     topBanner: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -295,6 +296,9 @@ fun MyDataScreen(
     var messagesOpenedAt by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(protectionsAskedAt) {
         if (protectionsAskedAt > 0) tab = ChildTab.SETTINGS
+    }
+    LaunchedEffect(coranAskedAt) {
+        if (coranAskedAt > 0) { tab = ChildTab.CORAN; compliance.close() }
     }
     LaunchedEffect(messagesAskedAt) {
         if (messagesAskedAt > 0 && messagesAskedAt != messagesOpenedAt) {

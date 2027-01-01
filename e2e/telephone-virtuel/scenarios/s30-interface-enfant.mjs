@@ -1,7 +1,7 @@
 // LOT 36 — Ce que l'enfant voit et entend, sur le téléphone de Léa (6 ans) :
 //  - le message des parents « En grand » ou « En petit », « Avec son » ou « Sans son » : deux choix
 //    indépendants, et un compte rendu qui dit ce que le téléphone a décidé (jamais pourquoi) ;
-//  - le numéro de version de l'appli sur les cinq onglets, sans gêner le SOS ni le 112.
+//  - le numéro de version de l'appli sur chaque page, sans gêner le SOS ni le 112.
 // Joué juste après S27. Les messages d'abord, téléphone sur l'accueil d'Android ; le composeur
 // ensuite : il fait attendre les messages « En grand » 2 minutes. Le 112 n'est JAMAIS appelé.
 // Un message SANS choix du son (console d'avant) reste vérifié par S23.
@@ -222,7 +222,7 @@ export default {
         await attendreEcranPrincipal(tel);
         const lus = [];
         for (const nom of ONGLETS) lus.push(await verifierOnglet(tel, nom, version, "interface-lea"));
-        return `Sur les 5 onglets de Léa : ${lus.join(" ; ")}.`;
+        return `Sur chaque page de Léa : ${lus.join(" ; ")}.`;
       });
 
       await verifier("S30.7", async () => {

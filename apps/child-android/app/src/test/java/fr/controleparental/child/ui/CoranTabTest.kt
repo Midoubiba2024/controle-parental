@@ -1,0 +1,171 @@
+package fr.controleparental.child.ui
+
+import android.content.Context
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ApplicationProvider
+import fr.controleparental.child.R
+import fr.controleparental.child.coran.AyaRef
+import fr.controleparental.child.coran.ListeningStep
+import fr.controleparental.child.coran.ListeningUi
+import fr.controleparental.child.enforce.BlockOverlay
+import fr.controleparental.child.enforce.BlockReason
+import fr.controleparental.child.enforce.PauseScreenModel
+import fr.controleparental.child.enforce.PauseScreenView
+import fr.controleparental.child.enforce.RequestState
+import fr.controleparental.child.ui.model.ChildTab
+import fr.controleparental.child.ui.tabs.CoranActions
+import fr.controleparental.child.ui.tabs.CoranTab
+import fr.controleparental.child.ui.tabs.CoranUi
+import fr.controleparental.child.ui.theme.ChildTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** LOT Coran, étape 1 : ce que l'enfant voit et touche. Le son réel s'écoute sur un téléphone. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "fr-rFR-w360dp-h740dp")
+class CoranTabTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val contexte = ApplicationProvider.getApplicationContext<Context>()
+    private var ui by mutableStateOf<CoranUi?>(null)
+    private val faits = mutableListOf<String>()
+
+    private val gestes = object : CoranActions {
+        override fun open(sura: Int, aya: Int?) { ui = ui!!.copy(open = sura, selection = aya?.let { it..it }) }
+        override fun close() { ui = ui!!.copy(open = null, selection = null) }
+        override fun select(ayas: IntRange?) { ui = ui!!.copy(selection = ayas) }
+        override fun showMeanings(on: Boolean) { ui = ui!!.copy(showMeanings = on) }
+        override fun repeat(on: Boolean) { ui = ui!!.copy(repeat = on) }
+        override fun listen() { faits += "écouter ${ui!!.open}:${ui!!.selection}" }
+        override fun stop() { faits += "arrêter" }
+    }
+
+    private fun afficher(depart: CoranUi) {
+        ui = depart
+        compose.setContent { ChildTheme { CoranTab(ui!!, gestes) } }
+        compose.waitForIdle()
+    }
+
+    private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    @Test
+    fun `de la liste à l'aya - lire, choisir plusieurs ayas, écouter`() {
+        afficher(CoranFixtures.ui())
+        compose.onNodeWithTag("coran-sourate-1").performClick()
+        val bibliotheque = ui!!.library!!
+        compose.onNodeWithTag("coran-aya-1").assertTextEquals(bibliotheque.text(AyaRef(1, 1)) + "\u00A0\u0661")
+
+        compose.onNodeWithTag("coran-ecouter").performScrollTo().performClick()
+        assertEquals("sans choix : toute la sourate", listOf("écouter 1:null"), faits)
+
+        compose.onNodeWithTag("coran-aya-2").performScrollTo().performClick()
+        compose.onNodeWithTag("coran-aya-2").assertIsSelected()
+        compose.onNodeWithTag("coran-plus").performScrollTo().performClick()
+        assertEquals(2..3, ui!!.selection)
+        compose.onNodeWithTag("coran-ecouter").performScrollTo().performClick()
+        assertEquals("écouter 1:2..3", faits.last())
+    }
+
+    @Test
+    fun `sens des mots - sous l'aya choisie seulement`() {
+        afficher(CoranFixtures.ui().copy(open = 1, selection = 1..1))
+        assertEquals(0, combien("coran-sens-1"))
+        compose.onNodeWithTag("coran-sens").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, combien("coran-sens-1"))
+        assertEquals(0, combien("coran-sens-2"))
+    }
+
+    @Test
+    fun `pendant l'écoute - l'aya en cours et un seul gros bouton, Arrêter`() {
+        afficher(CoranFixtures.ui().copy(open = 112, listening = ListeningUi(ListeningStep.YOUR_TURN, 112, 2)))
+        compose.onNodeWithTag("coran-etat").assertTextEquals(contexte.getString(R.string.coran_your_turn, 2))
+        assertEquals(0, combien("coran-ecouter"))
+        compose.onNodeWithTag("coran-arreter").performClick()
+        assertEquals(listOf("arrêter"), faits)
+    }
+
+    @Test
+    fun `basmala - au-dessus de chaque sourate, sauf Al-Fatiha et At-Tawba`() {
+        val depart = CoranFixtures.ui()
+        afficher(depart)
+        for ((sourate, attendu) in listOf(112 to 1, 9 to 0)) {
+            ui = depart.copy(open = sourate)
+            compose.waitForIdle()
+            val basmalas = compose.onAllNodesWithTag("coran-basmala", useUnmergedTree = true).fetchSemanticsNodes()
+            assertEquals("sourate $sourate", attendu, basmalas.size)
+        }
+    }
+
+    @Test
+    fun `petites sourates d'abord - la liste commence par la dernière`() {
+        afficher(CoranFixtures.ui().copy(smallFirst = true))
+        assertEquals(1, combien("coran-sourate-114"))
+        compose.onNodeWithTag("coran-liste").performScrollToNode(hasTestTag("coran-sourate-1"))
+        assertEquals(1, combien("coran-sourate-1"))
+    }
+
+    @Test
+    fun `roue Appareil - à un appui depuis chaque page`() {
+        var onglet by mutableStateOf(ChildTab.HOME)
+        compose.setContent {
+            ChildTheme { ChildApp(ScreenFixtures.state(), ChildActions.NONE, onglet, onTab = { onglet = it }, onSosCardVisible = {}) }
+        }
+        for (depart in ChildTab.entries - ChildTab.SETTINGS) {
+            onglet = depart
+            compose.waitForIdle()
+            val roue = compose.onNodeWithTag("onglet-reglages")
+            assertEquals("$depart", listOf(contexte.getString(R.string.nav_settings)), roue.fetchSemanticsNode().config[SemanticsProperties.ContentDescription])
+            roue.performClick()
+            compose.waitForIdle()
+            assertEquals("depuis $depart", ChildTab.SETTINGS, onglet)
+        }
+    }
+
+    @Test
+    fun `écran de pause - « Lire le Coran » est proposé, l'appel d'urgence reste en premier`() {
+        val activite = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val vue = PauseScreenView(activite)
+        val racine = vue.newRoot()
+        val appuis = mutableListOf<String>()
+        vue.populate(
+            racine,
+            PauseScreenModel("fr.exemple.jeu", BlockReason.LIMIT_GLOBAL, "Jeu fictif", null, 120, null, RequestState.NONE, null),
+            notice = null, canCall = true,
+            actions = object : BlockOverlay.Actions {
+                override fun onRequest(model: PauseScreenModel) {}
+                override fun onGrace(model: PauseScreenModel) {}
+                override fun onHome(model: PauseScreenModel) {}
+                override fun onEmergency(model: PauseScreenModel) { appuis += "urgence" }
+                override fun onCoran(model: PauseScreenModel) { appuis += "coran" }
+            },
+        )
+        racine.findViewWithTag<View>(PauseScreenView.TAG_CORAN).performClick()
+        assertEquals(listOf("coran"), appuis)
+        assertTrue("l'appel d'urgence reste hors de la zone qui défile", racine.getChildAt(0).findViewWithTag<View>(PauseScreenView.TAG_EMERGENCY) != null)
+    }
+}

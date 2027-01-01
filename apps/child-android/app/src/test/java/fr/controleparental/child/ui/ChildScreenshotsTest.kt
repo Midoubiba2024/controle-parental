@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +17,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.takahirom.roborazzi.captureRoboImage
 import fr.controleparental.child.R
+import fr.controleparental.child.coran.AyaRef
+import fr.controleparental.child.coran.ListeningStep
+import fr.controleparental.child.coran.ListeningUi
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.BlockReason
 import fr.controleparental.child.enforce.PauseScreenModel
@@ -26,6 +30,9 @@ import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.mydata.CallConsentUi
+import fr.controleparental.child.ui.tabs.CoranActions
+import fr.controleparental.child.ui.tabs.CoranTab
+import fr.controleparental.child.ui.tabs.CoranUi
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +84,15 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
             ChildApp(state = state, actions = ChildActions.NONE, tab = tab, onTab = {}, onSosCardVisible = {})
         }
 
+        /** Onglet « Coran » dans l'application entière ; [change] : ce que l'enfant a ouvert ou choisi. */
+        private fun coran(change: CoranUi.() -> CoranUi = { this }): @Composable () -> Unit = {
+            val ui = remember { CoranFixtures.ui().change() }
+            ChildApp(
+                ScreenFixtures.state(), ChildActions.NONE, ChildTab.CORAN, onTab = {}, onSosCardVisible = {},
+                coran = { CoranTab(ui, CoranActions.NONE) },
+            )
+        }
+
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
         private fun pause(dark: Boolean, fontScale: Float): @Composable () -> Unit = {
             AndroidView(factory = { ctx ->
@@ -119,6 +135,10 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 "messages-preado" to app(preado, ChildTab.MESSAGES),
                 "messages-jeune-enfant" to app(petite, ChildTab.MESSAGES),
                 "regles" to app(preado, ChildTab.RULES),
+                "coran-liste" to coran { copy(lastRead = AyaRef(36, 12)) },
+                "coran-lecture" to coran { copy(open = 1, selection = 2..4) },
+                "coran-sens" to coran { copy(open = 112, selection = 2..2, showMeanings = true) },
+                "coran-repeter" to coran { copy(open = 112, repeat = true, listening = ListeningUi(ListeningStep.YOUR_TURN, 112, 1)) },
                 "partage-preado" to app(preado, ChildTab.SHARED),
                 "partage-jeune-enfant" to app(petite, ChildTab.SHARED),
                 "reglages-tout-fonctionne" to app(preado, ChildTab.SETTINGS),

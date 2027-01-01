@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.NotificationGroups
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.Config
+import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.AttentionCoordinator
 import java.util.Calendar
@@ -88,6 +89,16 @@ class PauseScreenController(
         // Toujours un lanceur SYSTÈME (un accueil tiers peut être lui-même bloqué).
         val systemHome = manager.homeForButton()?.let { Intent(home).setPackage(it) }
         if (start(systemHome) || start(home)) {
+            hideNow()
+        } else {
+            manager.cancelDismiss()
+            overlay.showNoticeFor(model.pkg, model.reason, dismissFailedText(DismissHold.Kind.HOME))
+        }
+    }
+
+    override fun onCoran(model: PauseScreenModel) {
+        manager.onDismissRequested(model.pkg, DismissHold.Kind.HOME)
+        if (start(MainActivity.coranIntent(context))) {
             hideNow()
         } else {
             manager.cancelDismiss()

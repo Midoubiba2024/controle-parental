@@ -1,0 +1,114 @@
+1|7|الفاتحة|Al Fâtiha|M
+2|286|البقرة|Al Baqarah|D
+3|200|آل عمران|Al 'Imran|D
+4|176|النساء|An Nisâ'|D
+5|120|المائدة|Al Mâ'idah|D
+6|165|الأنعام|Al An'am|M
+7|206|الأعراف|Al A'raf|M
+8|75|الأنفال|Al Anfâl|D
+9|129|التوبة|At Tawbah|D
+10|109|يونس|Yûnus|M
+11|123|هود|Hûd|M
+12|111|يوسف|Yûsuf|M
+13|43|الرعد|Ar Ra'd|D
+14|52|ابراهيم|Ibrahim|M
+15|99|الحجر|Al Hijr|M
+16|128|النحل|An Nahl|M
+17|111|الإسراء|Al Isrâ'|M
+18|110|الكهف|Al Kahf|M
+19|98|مريم|Maryam|M
+20|135|طه|Tâ Hâ|M
+21|112|الأنبياء|Al Anbiyâ'|M
+22|78|الحج|Al Hajj|D
+23|118|المؤمنون|Al Mu'minûne|M
+24|64|النور|An Nûr|D
+25|77|الفرقان|Al Furqâne|M
+26|227|الشعراء|As Shu'âra'|M
+27|93|النمل|An Naml|M
+28|88|القصص|Al Qasas|M
+29|69|العنكبوت|Al 'Ankabût|M
+30|60|الروم|Ar Rûm|M
+31|34|لقمان|Luqmân|M
+32|30|السجدة|As Sajda|M
+33|73|الأحزاب|Al Ahzâb|D
+34|54|سبإ|Saba'|M
+35|45|فاطر|Fâtir|M
+36|83|يس|Yâ Sîn|M
+37|182|الصافات|As Sâffât|M
+38|88|ص|Sâd|M
+39|75|الزمر|Az Zumar|M
+40|85|غافر|Ghâfir|M
+41|54|فصلت|Fussilat|M
+42|53|الشورى|As Shûrâ|M
+43|89|الزخرف|Az Zukhruf|M
+44|59|الدخان|Ad Duukhân|M
+45|37|الجاثية|Al Jâthiya|M
+46|35|الأحقاف|Al Ahqâf|M
+47|38|محمد|Muhammad|D
+48|29|الفتح|Al fath|D
+49|18|الحجرات|Al Hujurât|D
+50|45|ق|Qâf|M
+51|60|الذاريات|Ad Dhâriyât|M
+52|49|الطور|At Tûr|M
+53|62|النجم|An Najm|M
+54|55|القمر|Al Qamar|M
+55|78|الرحمن|Ar Rahmân|D
+56|96|الواقعة|Al Waqi'a|M
+57|29|الحديد|Al Hadîd|D
+58|22|المجادلة|Al Mujâdalah|D
+59|24|الحشر|Al Hashr|D
+60|13|الممتحنة|Al Mumtahanah|D
+61|14|الصف|As Saff|D
+62|11|الجمعة|Al Jum'a|D
+63|11|المنافقون|Al Munâfiqûn|D
+64|18|التغابن|At Taghâbun|D
+65|12|الطلاق|At Talâq|D
+66|12|التحريم|At Tahrîm|D
+67|30|الملك|Al Mulk|M
+68|52|القلم|Al Qalam|M
+69|52|الحاقة|Al Hâqqah|M
+70|44|المعارج|Al Mâ'ârij|M
+71|28|نوح|Nûh|M
+72|28|الجن|Al Jinn|M
+73|20|المزمل|Al Muzzammil|M
+74|56|المدثر|Al Mudathir|M
+75|40|القيامة|Al Qiyâmah|M
+76|31|الانسان|Al Insân|D
+77|50|المرسلات|Al Mursalâte|M
+78|40|النبإ|An Naba'|M
+79|46|النازعات|An Nazi'âte|M
+80|42|عبس|Abasa|M
+81|29|التكوير|At Takwîr|M
+82|19|الإنفطار|Al Infitâr|M
+83|36|المطففين|Al Mutaffifûne|M
+84|25|الإنشقاق|Al Inshiqâq|M
+85|22|البروج|Al Burûj|M
+86|17|الطارق|At Târiq|M
+87|19|الأعلى|Al A'lâ|M
+88|26|الغاشية|Al Ghâshiyah|M
+89|30|الفجر|Al Fajr|M
+90|20|البلد|Al Balad|M
+91|15|الشمس|As Shams|M
+92|21|الليل|Al Layl|M
+93|11|الضحى|Ad Dhuhâ|M
+94|8|الشرح|As Sharh|M
+95|8|التين|At Tîn|M
+96|19|العلق|Al 'Alaq|M
+97|5|القدر|Al Qadr|M
+98|8|البينة|Al Bayyinnah|D
+99|8|الزلزلة|Az Zalzâlah|D
+100|11|العاديات|Al 'Adiyâte|M
+101|11|القارعة|Al Qâri'ah|M
+102|8|التكاثر|At Takâthur|M
+103|3|العصر|Al 'Asr|M
+104|9|الهمزة|Al Humazah|M
+105|5|الفيل|Al Fîl|M
+106|4|قريش|Quraysh|M
+107|7|الماعون|Al Mâ'ûn|M
+108|3|الكوثر|Al Kawthar|M
+109|6|الكافرون|Al Kâfirûne|M
+110|3|النصر|An Nasr|D
+111|5|المسد|Al Masad|M
+112|4|الإخلاص|Al Ikhlâs|M
+113|5|الفلق|Al Falaq|M
+114|6|الناس|An Nâs|M

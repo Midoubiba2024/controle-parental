@@ -48,6 +48,9 @@ class BlockOverlay(private val context: Context) {
         fun onGrace(model: PauseScreenModel)
         fun onHome(model: PauseScreenModel)
         fun onEmergency(model: PauseScreenModel)
+
+        /** Ouvre l'onglet « Coran » : toujours lisible, même pendant une pause. */
+        fun onCoran(model: PauseScreenModel) {}
     }
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager

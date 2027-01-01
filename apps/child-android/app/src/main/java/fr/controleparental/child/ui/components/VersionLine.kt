@@ -16,7 +16,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 import java.time.ZoneId
 
 /**
- * LOT 36 — « Appli enfant v345 », en haut à gauche des quatre onglets (« v345 » si la place
+ * LOT 36 — « Appli enfant v345 », en haut à gauche de chaque page (« v345 » si la place
  * manque : petit écran, texte très agrandi). Toujours UNE seule ligne, qui ne déplace ni le SOS
  * ni l'appel d'urgence (112) : sa place est choisie par ChildApp et par les deux accueils.
  *

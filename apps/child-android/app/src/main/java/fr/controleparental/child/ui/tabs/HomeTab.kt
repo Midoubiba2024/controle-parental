@@ -89,15 +89,21 @@ fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
 
 /** Onglet « Accueil » (préado / ado, et profil pas encore connu) — maquette Main.dc.html. */
 @Composable
-fun HomeTab(state: ChildUiState, actions: ChildActions, scroll: ScrollState, onSosCardVisible: (Float?) -> Unit) {
+fun HomeTab(
+    state: ChildUiState,
+    actions: ChildActions,
+    scroll: ScrollState,
+    onSosCardVisible: (Float?) -> Unit,
+    deviceButton: @Composable () -> Unit = {},
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll).readableWidth().padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         val sosFirst = sosBeforeGreeting()
-        if (!sosFirst) Greeting(state)
+        if (!sosFirst) Greeting(state, deviceButton)
         SosSection(state.sos, actions, young = false, modifier = Modifier.trackSosCard(onSosCardVisible))
-        if (sosFirst) Greeting(state)
+        if (sosFirst) Greeting(state, deviceButton)
         TodayCard(state.today, state.rules.known)
         // LOT 24 — seul le dernier message, de moins de 24 h, est mis en avant ; les autres
         // (de cet appairage) se lisent dans l'onglet « Messages ».
@@ -108,16 +114,16 @@ fun HomeTab(state: ChildUiState, actions: ChildActions, scroll: ScrollState, onS
     }
 }
 
-/** Numéro de version, puis « Bonjour » et l'état de la supervision. */
+/** Numéro de version, puis « Bonjour », l'état de la supervision et la roue « Appareil » (même ligne : le SOS ne descend pas). */
 @Composable
-private fun Greeting(state: ChildUiState) {
+private fun Greeting(state: ChildUiState, deviceButton: @Composable () -> Unit) {
     val c = ChildThemeColors.current
     // LOT 36 — à la place de l'ancienne ligne sous l'en-tête : le bloc SOS ne descend pas.
     ShortVersionLine(state.settings.versionCode)
     Row(verticalAlignment = Alignment.CenterVertically) {
         AppLogo(46.dp)
         Spacer(Modifier.width(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 state.childName?.let { stringResource(R.string.home_greeting_name, it) } ?: stringResource(R.string.home_greeting),
                 style = MaterialTheme.typography.headlineMedium,
@@ -138,6 +144,7 @@ private fun Greeting(state: ChildUiState) {
                 )
             }
         }
+        deviceButton()
     }
 }
 

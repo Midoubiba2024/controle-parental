@@ -181,18 +181,18 @@ export async function ecouteurRelie(tel) {
 
 // --- LOT 16 : interface en onglets (Accueil, Messages, Mes règles, Mes données, Réglages) -----------
 
-/** Noms (strings.xml) des cinq onglets de l'appli enfant. */
-export const ONGLETS = ["nav_home", "nav_messages", "nav_rules", "mydata_title", "nav_settings"];
+/** Noms (strings.xml) des pages de l'appli enfant : cinq onglets, et « Appareil », ouvert par la roue du haut. */
+export const ONGLETS = ["nav_home", "nav_messages", "nav_coran", "nav_rules", "mydata_title", "nav_settings"];
 
 /** L'écran principal de l'appli (après l'appairage) est affiché : sa barre d'onglets est là. */
 export function attendreEcranPrincipal(tel, { delai = 30_000 } = {}) {
   return tel.attendreTexte(M("nav_home"), { paquet: APPLI, delai });
 }
 
-/** L'onglet `nom` dans la barre du bas (élément de l'appli dont le texte est EXACTEMENT son libellé). */
+/** L'onglet `nom` (élément de l'appli dont le texte, ou la description pour la roue, est EXACTEMENT son libellé). */
 async function onglet(tel, nom) {
-  return jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && egal(e.texte, nom)),
-    { delai: 15_000, quoi: `l'onglet « ${T(nom)} » dans la barre du bas` });
+  return jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && (egal(e.texte, nom) || egal(e.description, nom))),
+    { delai: 15_000, quoi: `l'onglet « ${T(nom)} » à l'écran` });
 }
 
 /**

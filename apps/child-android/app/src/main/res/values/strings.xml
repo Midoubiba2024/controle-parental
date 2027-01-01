@@ -128,6 +128,7 @@
     <string name="block_title">Pause</string>
     <string name="block_icon" translatable="false">⏸</string>
     <string name="block_default">Cette application est momentanément en pause.</string>
+    <string name="block_open_coran">Lire le Coran</string>
     <string name="block_go_home">Retour à l\'accueil</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="block_emergency_call">Appel d\'urgence (%1$s)</string>
@@ -505,6 +506,48 @@
 
     <!-- Barre d'onglets -->
     <string name="nav_home">Accueil</string>
+    <string name="nav_coran">Coran</string>
+
+    <!-- Onglet Coran, étape 1 : lire, écouter, comprendre. Aucun micro (docs/28-CORAN.md). -->
+    <string name="coran_title">Le Coran</string>
+    <string name="coran_subtitle">Lis, écoute et comprends, quand tu veux.</string>
+    <string name="coran_resume">Reprendre : %1$s, aya %2$d</string>
+    <string name="coran_order_book">Dans l\'ordre du livre</string>
+    <string name="coran_order_small">Les petites sourates d\'abord</string>
+    <plurals name="coran_sura_mecca">
+        <item quantity="one">%d aya · La Mecque</item>
+        <item quantity="other">%d ayas · La Mecque</item>
+    </plurals>
+    <plurals name="coran_sura_medina">
+        <item quantity="one">%d aya · Médine</item>
+        <item quantity="other">%d ayas · Médine</item>
+    </plurals>
+    <string name="coran_back">‹ Sourates</string>
+    <string name="coran_text_smaller">A−</string>
+    <string name="coran_text_bigger">A+</string>
+    <string name="coran_text_smaller_description">Écrire plus petit</string>
+    <string name="coran_text_bigger_description">Écrire plus grand</string>
+    <string name="coran_choose_hint">Touche une aya pour la choisir.</string>
+    <string name="coran_chosen_one">Aya %1$d choisie</string>
+    <string name="coran_chosen_many">Ayas %1$d à %2$d choisies</string>
+    <string name="coran_until">Jusqu\'à l\'aya</string>
+    <string name="coran_until_less">Finir une aya plus tôt</string>
+    <string name="coran_until_more">Finir une aya plus loin</string>
+    <string name="coran_listen">Écouter</string>
+    <string name="coran_listen_sura">Écouter la sourate</string>
+    <string name="coran_stop">Arrêter</string>
+    <string name="coran_repeat">Pause pour répéter</string>
+    <string name="coran_meanings">Sens des mots</string>
+    <string name="coran_no_meaning">Le livre n\'explique pas de mot pour cette aya.</string>
+    <string name="coran_loading">Je prépare l\'aya %1$d…</string>
+    <string name="coran_playing">Écoute l\'aya %1$d</string>
+    <string name="coran_your_turn">À toi : répète l\'aya %1$d</string>
+    <string name="coran_unavailable">Je n\'arrive pas à avoir le son. Vérifie Internet, puis réessaie. Tu peux continuer à lire.</string>
+    <string name="coran_source_text">Texte et police : Complexe du roi Fahd pour l\'impression du Coran, lecture Hafs (QuranEnc.com). Noms et découpage : Tanzil.net.</string>
+    <string name="coran_source_voice">Récitation : Mahmoud Khalil Al-Husary (EveryAyah.com).</string>
+    <string name="coran_source_meaning">Sens des mots : As-Sirâj, de Muhammad Al-Khudayri (Quranpedia.net).</string>
+    <string name="coran_private">Ce que tu lis et ce que tu écoutes ici reste sur ton téléphone.</string>
+    <string name="coran_clear_sounds">Effacer les sons gardés (%1$s)</string>
     <string name="nav_rules">Règles</string>
     <string name="nav_settings">Appareil</string>
     <string name="rules_screen_title">Mes règles</string>

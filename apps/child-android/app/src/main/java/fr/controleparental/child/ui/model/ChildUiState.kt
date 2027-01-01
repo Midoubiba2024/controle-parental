@@ -35,7 +35,7 @@ data class ChildUiState(
     val chat: ChatUi = ChatUi(),
 )
 
-enum class ChildTab { HOME, MESSAGES, RULES, SHARED, SETTINGS }
+enum class ChildTab { HOME, MESSAGES, CORAN, RULES, SHARED, SETTINGS }
 
 /** Profil d'âge choisi par le parent (children.age_profile) ; UNKNOWN tant qu'il n'est pas synchronisé. */
 enum class AgeProfile {
