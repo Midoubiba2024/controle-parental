@@ -32,6 +32,21 @@ export async function repondreDemandeNotifications(tel, accepter, { delai = 8_00
 }
 
 /**
+ * Appli neuve : l'enfant répond « Autoriser ». Vu le 1er janvier 2027 sur Android 16 : juste après
+ * l'effacement des données de l'appli, Android retire parfois sa question au bout d'une seconde, sans
+ * réponse. L'enfant rouvre alors l'appli, qui la repose. S01.10 juge ensuite le résultat.
+ */
+export async function autoriserNotificationsAuDepart(tel, options) {
+  if (await repondreDemandeNotifications(tel, true, options)) return;
+  const accordee = /POST_NOTIFICATIONS: granted=true/.test(await tel.shell(`dumpsys package ${APPLI} | grep POST_NOTIFICATIONS`, { tolere: true }));
+  if (accordee) return;
+  tel.journal?.("      question d'Android « envoyer des notifications ? » retirée sans réponse : l'appli est rouverte, elle la repose");
+  await tel.arreterAppli();
+  await tel.lancerAppli();
+  await repondreDemandeNotifications(tel, true, options);
+}
+
+/**
  * Attend `motif` dans l'appli en répondant « Autoriser » à la question d'Android sur les
  * notifications si elle arrive PENDANT l'attente (émulateur lent : elle peut venir après
  * les 8 s de repondreDemandeNotifications et rester au premier plan). Ni le délai ni ce qui
