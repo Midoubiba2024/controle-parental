@@ -9,12 +9,15 @@ Dernière mise à jour : 1er janvier 2027. Les numéros (n° 1 à 44) sont ceux 
 ## 1. Nouveau look de l'application enfant (en premier)
 
 Maquettes et détail technique : `docs/29-LOOK-AMANA.md` (branche du nouveau look).
+Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.md), choisi le 1er janvier 2027.
 
 - 🔨 Nouveau nom : أمانة en grand, « Amana » plus petit ; nouveau logo, nouvelle icône
-- 🔨 Ciel de l'accueil qui suit l'heure : matin, journée, nuit étoilée
+- 🔨 Look de départ « Amana » : crème, bleu nuit, terre cuite et doré, les couleurs du logo
+- 🔨 Ciel de l'accueil qui suit l'heure : matin, journée, coucher de soleil, nuit étoilée
 - 🔨 n° 35 : le ciel bouge un peu quand on incline le téléphone
-- 🔨 Fleur du temps restant, qui se referme doucement ; le temps est toujours écrit
-- 🔨 « Mon style » : image, quatre palettes de couleurs, taille du texte
+- 🔨 Grande fleur du temps restant : ronde à 6 ans, rosace dorée à 12 ans ; le temps est toujours écrit
+- 🔨 Carte « Mon Coran » sur l'accueil, pour reprendre à la dernière aya
+- 🔨 « Mon style » : image, couleurs (Amana, Princesse, Océan, Forêt, Nuit étoilée), taille du texte
 - 🔨 n° 1 : deux styles selon l'âge, doux à 6 ans, plus sobre à 12 ans
 - 🔨 n° 24 : motifs inspirés des zelliges ; ensuite, un carreau créé par chaque fille
 - 🔨 L'heure à côté de la date partout dans l'application enfant
