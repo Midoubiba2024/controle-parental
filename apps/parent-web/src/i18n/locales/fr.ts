@@ -861,7 +861,7 @@ const fr = {
         save: "Enregistrer",
         weekdayTitle: "Limite par jour de la semaine",
         // {duration} = durée formatée.
-        exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — hors limite",
+        exemptToday: "+ {duration} sur des applications toujours autorisées ou des fonctions du téléphone (appels, système) — non comptées dans la limite",
         sharedTitle: "Téléphone et tablette",
         sharedToggle: "Compter ensemble le temps de tous les appareils de l’enfant",
         sharedHint: "Avec une limite de 2 h, une heure sur le téléphone et une heure sur la tablette font 2 h. Cela vaut aussi pour les limites par catégorie et par application. Décoché : chaque appareil a sa propre limite. Sans effet si l’enfant n’a qu’un appareil.",
@@ -3489,7 +3489,7 @@ const fr = {
     },
     overview: {
       tiles: {
-        exempt: "+ {duration} hors limite",
+        exempt: "+ {duration} non comptées (téléphone, applications toujours autorisées)",
         screenTimeDate: "Temps d’écran du {date}",
         screenTimeToday: "Temps d’écran aujourd’hui",
         installedApps: "Applications installées",
