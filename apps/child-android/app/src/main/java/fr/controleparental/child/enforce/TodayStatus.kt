@@ -35,6 +35,8 @@ object TodayStatus {
         val apps: List<App> = emptyList(),
         val play: Play? = null,
         val rules: RuleSet? = null,
+        /** Inventaire connu, mais ni choix explicite ni jeu par défaut. */
+        val needsChoice: Boolean = false,
     )
 
     private val _state = MutableStateFlow<Snapshot?>(null)

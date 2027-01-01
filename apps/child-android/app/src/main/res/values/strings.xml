@@ -840,6 +840,7 @@
     <string name="play_pause_end">Fin de la pause à %1$s.</string>
     <string name="play_unknown_end">Je ne connais pas encore l’heure de reprise.</string>
     <string name="play_grace">Tu utilises ton petit délai en plus.</string>
+    <string name="play_pick_first">Choisis une application pour voir si tu peux l’utiliser.</string>
     <string name="play_choose">Choisir une application</string>
     <string name="play_close">Fermer la liste</string>
     <string name="pause_breathe_young">On souffle un peu ? Pose ton écran et étire tes bras.</string>

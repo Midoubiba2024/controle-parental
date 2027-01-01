@@ -61,6 +61,7 @@ object TodaySummary {
         val effective = rules?.forVacation(local.toLocalDate().toString())
         return TodayUi(
             localTime = local.toLocalDateTime(),
+            needsChoice = fresh && snapshot!!.needsChoice,
             apps = if (fresh) snapshot!!.apps else emptyList(),
             play = if (fresh && rules != null) currentPlay(snapshot!!, nowMs, minute) else null,
             bedtime = nextPause(effective, dow, 12 * 60 - 1),

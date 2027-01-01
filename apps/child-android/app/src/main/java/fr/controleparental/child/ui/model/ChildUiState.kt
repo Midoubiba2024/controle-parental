@@ -97,6 +97,7 @@ data class TodayUi(
     val apps: List<TodayStatus.App> = emptyList(),
     val play: TodayStatus.Play? = null,
     val arrivals: List<ExpectedArrival> = emptyList(),
+    val needsChoice: Boolean = false,
 )
 
 data class ParentMessageUi(

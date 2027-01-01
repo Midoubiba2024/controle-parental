@@ -130,6 +130,22 @@ class ReglesClairesTest {
         }
     }
 
+    @Test fun sansJeuLeChoixEstProposePuisLeVerdictEstAttendu() {
+        val app = TodayStatus.App("fr.exemple.dessin", "Dessin", false)
+        val base = ScreenFixtures.state()
+        var state by mutableStateOf(base.copy(today = base.today.copy(apps = listOf(app), needsChoice = true)))
+        compose.setContent {
+            ChildTheme { ChildApp(state, ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) }
+        }
+        compose.onNodeWithText(context.getString(R.string.play_pick_first)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.play_unknown)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.play_choose)).performScrollTo().performClick()
+        compose.onNodeWithText(app.label).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.play_unknown)).assertExists()
+        state = state.copy(today = state.today.copy(needsChoice = false, play = TodayStatus.Play(app, Decision.ALLOW)))
+        compose.onNodeWithText(context.getString(R.string.play_yes, app.label)).assertExists()
+    }
+
     @Test fun jouerSelonLeMoteur() {
         var state by mutableStateOf(ScreenFixtures.state())
         compose.setContent {

@@ -384,6 +384,7 @@ class EnforcementManager(private val context: Context) {
                     dayStartMs = local.toLocalDate().atStartOfDay(local.zone).toInstant().toEpochMilli(),
                     othersMs = SharedUsage.othersMs(others, today),
                     earlierMs = SharedUsage.earlierMs(others, today),
+                    needsChoice = app == null && choices.isNotEmpty(),
                     apps = choices, play = play, rules = source.takeUnless { it === RuleSet.EMPTY },
                 ),
             )

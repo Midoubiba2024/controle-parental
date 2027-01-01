@@ -34,7 +34,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 internal fun PlayCard(today: TodayUi, actions: ChildActions) {
     val young = ChildThemeColors.current.young
     var expanded by remember { mutableStateOf(false) }
-    var requested by remember { mutableStateOf<String?>(null) }
+    var requested by remember(today.apps) { mutableStateOf<String?>(null) }
     val play = today.play?.takeIf { requested == null || requested == it.app.pkg }
     val target = Modifier.fillMaxWidth().heightIn(min = if (young) 56.dp else 48.dp)
     ChildCard(Modifier.testTag("jouer")) {
@@ -42,7 +42,8 @@ internal fun PlayCard(today: TodayUi, actions: ChildActions) {
             style = MaterialTheme.typography.titleMedium)
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             if (play == null) {
-                Text(stringResource(R.string.play_unknown))
+                Text(stringResource(if (today.needsChoice && requested == null) R.string.play_pick_first
+                    else R.string.play_unknown))
             } else {
                 val d = play.decision
                 Text(stringResource(if (d.blocked) R.string.play_no else R.string.play_yes, play.app.label),
