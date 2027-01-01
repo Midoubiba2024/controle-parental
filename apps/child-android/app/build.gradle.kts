@@ -61,6 +61,8 @@ val appBuildTime: String = run {
     (explicit ?: fromCommit)?.let { runCatching { OffsetDateTime.parse(it).toInstant().toString() }.getOrNull() } ?: ""
 }
 
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
 android {
     namespace = "fr.controleparental.child"
     compileSdk = 35
@@ -209,7 +211,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 
     buildFeatures {
         compose = true
@@ -265,10 +266,10 @@ dependencies {
         // Une seule variante de Tink dans l'APK, partagée avec security-crypto.
         exclude(group = "com.google.crypto.tink", module = "tink")
     }
-    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.0.0")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
     implementation("com.google.crypto.tink:tink-android:1.17.0")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // Réseau (GoTrue / PostgREST)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
