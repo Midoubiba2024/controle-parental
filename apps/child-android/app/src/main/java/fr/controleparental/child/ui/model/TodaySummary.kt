@@ -25,6 +25,25 @@ object TodaySummary {
      */
     const val CLOCK_LAG_MS = 60_000L
 
+    // Une publication (15 s) ou une lecture de l’écran (20 s), avec une petite marge.
+    // Les deux horloges peuvent se devancer, mais un verdict ne dure pas les 5 min de l’anneau.
+    private const val PLAY_LAG_MS = 25_000L
+
+    private fun currentPlay(snapshot: TodayStatus.Snapshot, nowMs: Long, minute: Int): TodayStatus.Play? {
+        val play = snapshot.play ?: return null
+        val age = nowMs - snapshot.atWallMs
+        if (age !in -PLAY_LAG_MS..PLAY_LAG_MS) return null
+        // Une seule frontière de minute est possible. Seul un ancien verdict peut la franchir.
+        // On utilise exclusivement les échéances annoncées par le moteur.
+        val d = play.decision
+        if (d.pauseEndMs != null) return play.takeIf { nowMs < d.pauseEndMs }
+        if (age > 0 && snapshot.atWallMs / 60_000L != nowMs / 60_000L) {
+            val change = if (d.blocked) d.untilMinuteOfDay ?: d.pauseEndMinute else d.scheduleStartMinuteOfDay
+            if (change == minute) return null
+        }
+        return play
+    }
+
     fun of(rules: RuleSet?, snapshot: TodayStatus.Snapshot?, nowMs: Long, zone: ZoneId): TodayUi {
         val local = Instant.ofEpochMilli(nowMs).atZone(zone)
         val dow = local.dayOfWeek.value % 7
@@ -43,10 +62,7 @@ object TodaySummary {
         return TodayUi(
             localTime = local.toLocalDateTime(),
             apps = if (fresh) snapshot!!.apps else emptyList(),
-            // Ne pas prolonger un « oui » au changement de minute (horaire).
-            play = snapshot?.play?.takeIf {
-                fresh && rules != null && snapshot.atWallMs / 60_000L == nowMs / 60_000L
-            },
+            play = if (fresh && rules != null) currentPlay(snapshot!!, nowMs, minute) else null,
             bedtime = nextPause(effective, dow, 12 * 60 - 1),
             limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
             otherDevicesMinutes = others.takeIf { it > 0 }, earlierMinutes = earlier.takeIf { it > 0 },

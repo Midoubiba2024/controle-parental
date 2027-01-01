@@ -171,6 +171,8 @@ data class Decision(
     val scheduleStartMinuteOfDay: Int? = null,
     /** La fin d’une commande de pause ne garantit pas la levée des autres règles. */
     val pauseEndMinute: Int? = null,
+    /** La commande peut se terminer au milieu de la minute affichée. */
+    val pauseEndMs: Long? = null,
 ) {
     companion object {
         val ALLOW = Decision(false, BlockReason.ALLOWED)

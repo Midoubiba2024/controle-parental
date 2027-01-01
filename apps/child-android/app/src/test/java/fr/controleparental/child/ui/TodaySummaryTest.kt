@@ -48,7 +48,7 @@ class TodaySummaryTest {
     private fun snapshot(usedMinutes: Int, limit: Int?, at: Long = now - 60_000L, day: Long = dayStart) =
         TodayStatus.Snapshot(usedMs = usedMinutes * 60_000L, limitMinutes = limit, atWallMs = at, dayStartMs = day)
 
-    @Test fun seulLeVerdictDuMoteurDeLaMinuteCouranteEstAffiche() {
+    @Test fun seulUnVerdictRecentDuMoteurPourLeJourEstAffiche() {
         val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
         val play = TodayStatus.Play(app, fr.controleparental.child.enforce.Decision.ALLOW)
         val snap = snapshot(0, 60, now).copy(play = play)
@@ -93,6 +93,9 @@ class TodaySummaryTest {
             assertEquals(d, verdict(d, avant, avant)?.decision)
             assertNull(verdict(d, avant, now))
         }
+        val pause = Decision(true, BlockReason.PAUSED, pauseEndMinute = limite, pauseEndMs = now + 5_000)
+        assertEquals(pause, verdict(pause, avant, now)?.decision)
+        assertNull(verdict(pause, now, now + 5_000))
         assertEquals(Decision.ALLOW, verdict(Decision.ALLOW, now, avant)?.decision)
         assertNull(verdict(Decision.ALLOW, now, now + 30_000))
         assertNull(verdict(Decision.ALLOW, now + 30_000, now))

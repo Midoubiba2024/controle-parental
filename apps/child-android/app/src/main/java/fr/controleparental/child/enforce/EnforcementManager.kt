@@ -235,7 +235,7 @@ class EnforcementManager(private val context: Context) {
         if (decision.reason != BlockReason.PAUSED) return decision
         val end = cache.pauseInfo().untilEpochMs ?: return decision
         val time = Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault())
-        return decision.copy(pauseEndMinute = time.hour * 60 + time.minute)
+        return decision.copy(pauseEndMinute = time.hour * 60 + time.minute, pauseEndMs = end)
     }
 
     /** Décision pour l'app actuellement au premier plan (null = rien à recouvrir). */
