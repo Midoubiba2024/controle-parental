@@ -50,14 +50,14 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 Sans micro :
 - 🔨 Onglet et page appelés « Mon Coran »
 - 🔨 Noms des sourates : l'arabe en grand, puis l'écriture phonétique en petit (« Al-Fatiha »), jamais traduits
-- 🔨 Tajwid en couleurs (allongements de 2, 4 ou 6 temps, ghunna, idgham…), avec une légende ; source reconnue, texte jamais modifié ; l'enfant peut couper les couleurs
+- 🔨 Tajwid en couleurs, la version la plus complète (tous les allongements, ghunna, idgham, ikhfa, iqlab, qalqala, lettres muettes), avec une légende ; source reconnue, texte jamais modifié ; l'enfant peut couper les couleurs
 - 🔨 Ayas à la suite, comme dans un mushaf, sans grands vides
 - 🔨 Compteur du temps de lecture, affiché seulement si l'enfant le veut
 - ⬜ n° 19 : garder une sourate pour l'écouter en voyage
 - ⬜ n° 20 : répéter quelques ayas en boucle
 - ⬜ n° 21 : marque-pages, et aller directement à une aya
 - ⬜ n° 32 : rappel du moment de Coran, à l'heure choisie
-- ⬜ n° 34 : tourner les pages comme un vrai mushaf
+- 🔨 n° 34 : au choix de l'enfant, lire « comme un livre » en tournant les pages, ou « défiler » comme aujourd'hui
 - ⬜ n° 39 : Coran en grand, sans rien autour, avec « Sortir » toujours visible
 - ⬜ n° 42 : explications des ayas selon l'âge, seulement d'une source reconnue et vérifiée, séparées du texte
 - ⬜ Écouter le sens des mots (pas seulement le lire)
@@ -80,7 +80,11 @@ Avec le micro, seulement dans cet onglet et après un appui :
 - ⬜ n° 33, EN OPTION (le parent l'active ou non) : revoir les ayas difficiles
 
 Étape 4, le bonus et le bilan :
-- ⬜ Temps d'écran gagné = temps récité sans faute × coefficient choisi par le parent
+- ⬜ Temps d'écran gagné = temps récité sans faute × coefficient, réglé par le parent dans son application, entier ou à virgule
+- ⬜ Trois coefficients : passage au choix, il avance dans le Coran (monte), même passage répété (baisse) ; valeurs de départ proposées : 1, 2 et 0,5
+- ⬜ Deux autres : sourate de la semaine et récitation par cœur ; un seul s'applique à la fois, le plus avantageux
+- ⬜ Apprendre et réviser ne sont pas pénalisés : « répété » commence à la 4e fois du même jour, et un ancien passage revu après 7 jours compte normalement
+- ⬜ Côté enfant : beau et facile à comprendre, il voit ce que le passage rapporte avant de commencer
 - ⬜ Bonus donné tout seul, sans demander aux parents, autant de fois que l'enfant récite ; plafond par jour seulement si le parent en met un ; l'heure du coucher reste respectée
 - ⬜ « Sourate de la semaine » choisie par le parent pour chaque enfant, avec un bonus plus fort, visible sur l'accueil et dans « Mon Coran »
 - ⬜ Bonus qui diminue si le même passage facile est répété, annoncé à l'enfant AVANT de réciter
