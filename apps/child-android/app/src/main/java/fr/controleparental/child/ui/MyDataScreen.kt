@@ -896,7 +896,8 @@ fun MyDataScreen(
 
     /**
      * LOT 24 — Après le renvoi RÉUSSI d'un SOS en cours (même identifiant) : s'il était clos
-     * côté serveur sans que l'écran le sache, un NOUVEAU SOS part aussitôt ; sinon sa position.
+     * côté serveur sans que l'écran le sache, ou effacé de l'historique par un parent, un NOUVEAU
+     * SOS part aussitôt ; sinon sa position.
      */
     suspend fun afterResend(id: String) {
         val read = runCatching { locationRepo.sosDeliveryState(id) }.getOrDefault(SosDelivery.Read.Error)
