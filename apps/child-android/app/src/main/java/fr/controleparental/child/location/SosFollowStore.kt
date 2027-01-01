@@ -47,6 +47,23 @@ class SosFollowStore(context: Context) {
 
     fun removeSeen(sosId: String) = remove(SEEN, sosId)
 
+    /** Seul le bandeau mesuré pour ce SOS peut confirmer la lecture depuis l’application. */
+    suspend fun confirmHelpBanner(
+        sosId: String,
+        visibleId: String?,
+        readable: Boolean,
+        send: suspend (String) -> Boolean,
+    ): Boolean {
+        if (visibleId != sosId || !readable) return false
+        SosNotifier.markShown(sosId, SosDelivery.Stage.HELP_COMING)
+        // En cas d’échec ou de rotation, le service reprend l’envoi même hors connexion.
+        markSeen(sosId, System.currentTimeMillis())
+        removeWaiting(sosId)
+        val sent = runCatching { send(sosId) }.getOrDefault(false)
+        if (sent) removeSeen(sosId)
+        return sent
+    }
+
     /** Refus CERTAIN de l'envoi du SOS [sosId] (écrit par LocationRepository.startSos). */
     fun recordFailure(sosId: String, atWallMs: Long) = put(FAILED, sosId, atWallMs)
 

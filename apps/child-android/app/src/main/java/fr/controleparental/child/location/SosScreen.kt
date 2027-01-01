@@ -35,7 +35,7 @@ class SosScreen(context: Context) {
         doNotDisturb = doNotDisturb(),
     )
 
-    /** La carte SOS au premier plan est-elle lisible (écran réellement allumé, aucun appel) ? */
+    /** Le bandeau ou la carte SOS au premier plan est-il lisible (écran allumé, aucun appel) ? */
     fun cardCanBeSeen(): Boolean = SosFollow.cardCanBeSeen(displayOn = displayOn(), inCall = inCall())
 
     /**
