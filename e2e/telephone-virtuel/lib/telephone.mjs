@@ -98,6 +98,16 @@ export function voletOuvert(brut) {
     !/\bNOT_FOCUSABLE\b/.test(bloc));
 }
 
+/**
+ * Jusqu'où le doigt peut toucher `element` sans risque. Une barre fixe (onglets, secours) coupe la
+ * page : d'une ligne dont deux pixels dépassent, on lit le texte, mais l'appui tombe à côté
+ * (S25.6, Android 14, 1er janvier 2027). Le contenu de la barre elle-même n'est pas concerné.
+ */
+function basUtile(ecran, element, hauteur) {
+  const barres = ecran.filter((e) => e.paquet === element.paquet && /(onglet-accueil|barre-secours)$/.test(e.identifiant) && element.haut < e.haut);
+  return Math.min(hauteur * 0.9, ...barres.map((e) => e.haut - 24));
+}
+
 export class Telephone {
   constructor({ dossier, journal = () => {} }) {
     this.dossier = dossier;
@@ -294,7 +304,7 @@ export class Telephone {
           }).filter(Boolean).join(" ¦ ");
         trace.push(`${phase} ${i + 1} : ${vue || "(aucun texte)"}`);
         if (chercher) {
-          const element = this.chercherDans(ecran, motif, options).find((e) => e.y > hauteur * 0.12 && e.y < hauteur * 0.9);
+          const element = this.chercherDans(ecran, motif, options).find((e) => e.y > hauteur * 0.12 && e.y < basUtile(ecran, e, hauteur));
           if (element) return element;
         }
         immobile = vue && vue === avant ? immobile + 1 : 0;
