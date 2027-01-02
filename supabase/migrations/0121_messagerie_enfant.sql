@@ -35,12 +35,13 @@ begin
   if new.child_hidden_at is not null then
     raise exception 'messages : child_hidden_at n''est pas modifiable' using errcode = '42501';
   end if;
-  -- Même message d'erreur que la citation soit absente ou d'un autre enfant.
+  -- Même message d'erreur que la citation soit absente, masquée par l'enfant ou d'un autre enfant.
   if new.reply_to is not null and not exists (
        select 1 from public.messages m
         where m.id = new.reply_to
           and m.child_id = new.child_id
-          and m.family_id = new.family_id) then
+          and m.family_id = new.family_id
+          and (new.sender <> 'child' or m.child_hidden_at is null)) then
     raise exception 'invalid_reply_to' using errcode = '22023';
   end if;
   return new;
