@@ -379,6 +379,9 @@ export interface Message {
   created_at: string;
   /** Lot B7 : identifiant de la commande « message » dont ce fil est le miroir (absent avant 0116). */
   source_command_id?: string | null;
+  /** Message cité (0121) ; la colonne est absente sur un serveur plus ancien. */
+  reply_to?: string | null;
+  created_by?: string | null;
 }
 
 /* --- LOT 3 — Localisation & Sécurité ------------------------------------ */

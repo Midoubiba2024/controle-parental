@@ -7,12 +7,11 @@
         <item quantity="one">%1$d nouveau message</item>
         <item quantity="other">%1$d nouveaux messages</item>
     </plurals>
-    <string name="messages_subtitle">Lis les messages de tes parents et réponds-leur ici.</string>
     <string name="messages_offline">Pas de connexion : les derniers messages manquent peut-être.</string>
-    <string name="messages_empty">Tes parents ne t\'ont pas encore écrit.</string>
-    <string name="messages_history">Toute la conversation</string>
+    <string name="messages_empty">Aucun message ici</string>
+    <string name="messages_empty_young_hint">Dis bonjour à Papa et Maman !</string>
+    <string name="messages_empty_hint">Écris à Papa et Maman, ou envoie une photo.</string>
 
-    <string name="messages_write_title">Écrire à mes parents</string>
     <string name="messages_write_label">Ton message</string>
     <string name="messages_send">Envoyer</string>
     <string name="messages_sending">Envoi…</string>
@@ -21,12 +20,8 @@
     <string name="message_listen">Écouter</string>
     <string name="message_listen_stop">Arrêter la lecture</string>
     <string name="message_listen_unavailable">Ton appareil ne sait pas lire à voix haute</string>
-    <string name="messages_quick_label">Ou réponds en un appui :</string>
-    <string name="messages_quick_ok">D\'accord</string>
     <string name="messages_quick_coming">J\'arrive</string>
-    <string name="messages_quick_fine">Tout va bien</string>
     <string name="messages_quick_call_me">Appelle-moi</string>
-    <string name="messages_quick_upset">Un message me gêne</string>
 
     <string name="messages_author_me">Toi</string>
     <string name="messages_author_parents">Tes parents</string>
@@ -39,8 +34,6 @@
     <string name="home_open_messages">Ouvrir et répondre</string>
 
     <!-- Lot B3 — Pièces jointes dans la conversation (sélecteurs système uniquement) -->
-    <string name="messages_attach_media">Photos / vidéo</string>
-    <string name="messages_attach_camera">Photo</string>
     <string name="messages_attach_audio">Enregistrer un vocal</string>
     <string name="messages_pick_audio">Choisir un fichier son</string>
     <string name="messages_audio_play">Écouter</string>
@@ -62,4 +55,140 @@
     <string name="messages_attach_err_audio_len">Ce message vocal dépasse 60 secondes.</string>
     <string name="messages_attach_err_duration">Impossible de vérifier la durée de ce média. Choisis un autre fichier.</string>
     <string name="messages_attach_err_unavailable">Aucun outil disponible sur cet appareil pour cette pièce jointe.</string>
+    <string name="messages_attach_rechoose">L’écran a tourné : choisis de nouveau ta pièce jointe avant d’envoyer.</string>
+    <string name="chat_parents">Papa et Maman</string>
+    <string name="chat_private">Seulement entre vous</string>
+    <string name="chat_older">Voir les messages plus anciens</string>
+    <string name="chat_loading">Chargement des messages…</string>
+    <string name="chat_today">Aujourd’hui · %1$s</string>
+    <string name="chat_yesterday">Hier · %1$s</string>
+    <string name="chat_hello">👋 Bonjour !</string>
+    <string name="chat_family">👨‍👩‍👧</string>
+    <string name="chat_empty">💌</string>
+    <string name="chat_more">Plus</string>
+    <string name="chat_close">Fermer</string>
+    <string name="chat_attach">Joindre</string>
+    <string name="chat_video">Une vidéo</string>
+    <string name="chat_image">Une image</string>
+    <string name="chat_picture">Prendre une photo</string>
+    <string name="chat_legacy">Le serveur ne propose pas encore ces actions.</string>
+    <string name="chat_forbidden">Ce message n’est plus disponible.</string>
+    <string name="chat_bad_scope">Choisis de nouveau les messages à effacer.</string>
+    <string name="chat_bad_reaction">Ce smiley ne peut pas servir de réaction.</string>
+    <string name="chat_hide_failed">Rien n’a été effacé sur ton téléphone. Vérifie ta connexion et réessaie.</string>
+    <string name="chat_react_failed">Ta réaction n’est pas partie. Vérifie ta connexion.</string>
+    <string name="chat_invalid_reply">Le message cité a été effacé. Retire la citation pour envoyer ton texte.</string>
+    <string name="chat_search">Chercher</string>
+    <string name="chat_period">Choisir les jours</string>
+    <string name="chat_unread">Messages non lus</string>
+    <string name="chat_files">Photos, vidéos et documents</string>
+    <string name="chat_day">Aujourd’hui</string>
+    <string name="chat_week">7 jours</string>
+    <string name="chat_month">30 jours</string>
+    <string name="chat_any">Tout</string>
+    <string name="chat_dates">Dates…</string>
+    <string name="chat_results">Messages trouvés : %1$d sur %2$d</string>
+    <string name="chat_jump">Voir dans la conversation</string>
+    <string name="chat_actions">Actions du message</string>
+    <string name="chat_select_message">Choisir ce message</string>
+    <string name="chat_unselect_message">Ne plus choisir ce message</string>
+    <string name="chat_reply_prefix">En réponse à : %1$s</string>
+    <string name="chat_quote_jump">Aller au message cité</string>
+    <string name="chat_reply">Répondre</string>
+    <string name="chat_reply_to">Répondre à ce message</string>
+    <string name="chat_copy">Copier le texte</string>
+    <string name="chat_deleted">Message effacé</string>
+    <string name="chat_select">Choisir plusieurs</string>
+    <string name="chat_all">Tout choisir</string>
+    <string name="chat_selected">%1$d choisis</string>
+    <string name="chat_delete">Effacer</string>
+    <string name="chat_delete_n">Effacer (%1$d)</string>
+    <string name="chat_delete_all">Tout effacer</string>
+    <string name="chat_confirm_one">Effacer ce message ?</string>
+    <string name="chat_confirm_many">Effacer ces %1$d messages ?</string>
+    <string name="chat_confirm_all">Effacer tout l’historique ?</string>
+    <string name="chat_warning">Ce message disparaît de ton téléphone.</string>
+    <string name="chat_warning_many">Ces messages disparaissent de ton téléphone.</string>
+    <string name="chat_warning_all">Tous ces messages disparaissent de ton téléphone.</string>
+    <string name="chat_warning_copy">Mais tes parents gardent leur copie.</string>
+    <string name="chat_keep_many">Non, je les garde</string>
+    <string name="chat_keep">Non, je le garde</string>
+    <string name="chat_cancel">Annuler</string>
+    <string name="chat_confirm">Oui, effacer</string>
+    <string name="chat_react">Réagir avec %1$s</string>
+    <string name="chat_remove_reaction">Retirer ma réaction %1$s</string>
+    <string name="chat_reaction_by">%1$s · %2$s</string>
+    <string name="chat_emojis">Ajouter un smiley</string>
+    <string name="chat_recent">Derniers utilisés</string>
+    <string name="chat_recent_icon">🕘</string>
+    <string name="chat_no_recent">Choisis un smiley pour le retrouver ici.</string>
+    <string name="chat_menu_title">Conversation</string>
+    <string name="chat_period_range">Choisir la période</string>
+    <string name="chat_select_many">Choisir plusieurs messages</string>
+    <string name="chat_delete_mine">Effacer de mon téléphone</string>
+    <string name="chat_delete_history">Effacer tout l’historique</string>
+    <string name="chat_send_title">Envoyer…</string>
+    <string name="chat_camera">Appareil photo</string>
+    <string name="chat_photo">Photo</string>
+    <string name="chat_clip">Vidéo</string>
+    <string name="chat_document_young">Un document</string>
+    <string name="chat_voice_young">Ma voix</string>
+    <string name="chat_voice">Message vocal</string>
+    <string name="chat_smiley_young">Un smiley</string>
+    <string name="chat_smiley_icon">😊</string>
+    <string name="chat_emojis_short">Émojis</string>
+    <plurals name="chat_delete_selected">
+        <item quantity="one">Effacer le message</item>
+        <item quantity="other">Effacer les %1$d messages</item>
+    </plurals>
+    <plurals name="chat_selected_messages">
+        <item quantity="one">%1$d message choisi</item>
+        <item quantity="other">%1$d messages choisis</item>
+    </plurals>
+    <!-- %1$s = heure. -->
+    <string name="chat_time_sent">%1$s · ✓ envoyé</string>
+    <string name="chat_time_read">%1$s · ✓✓ lu</string>
+    <string name="chat_day_pattern">EEEE d MMMM</string>
+    <string name="chat_day_pattern_first">EEEE d\'ᵉʳ\' MMMM</string>
+    <string name="chat_quick_ok_young">👍 D\'accord</string>
+    <string name="chat_quick_coming_young">🏃 J\'arrive</string>
+    <string name="chat_quick_call_young">📞 Appelle-moi</string>
+    <string name="chat_quick_there">Je suis là</string>
+    <!-- Durée d'un vocal : minutes, secondes. -->
+    <string name="chat_duration">%1$d:%2$02d</string>
+    <string name="chat_file_meta">%1$s · %2$s</string>
+    <string name="chat_voice_open">Écouter le message vocal, %1$s</string>
+    <string-array name="chat_reactions">
+        <item>❤️</item><item>👍</item><item>😂</item><item>🤲</item><item>😮</item>
+    </string-array>
+    <string-array name="chat_emoji_groups">
+        <item>faces</item>
+        <item>gestures</item>
+        <item>hearts</item>
+        <item>family</item>
+        <item>activities</item>
+        <item>nature</item>
+        <item>food</item>
+        <item>signs</item>
+    </string-array>
+    <string-array name="chat_emoji_labels">
+        <item>Smileys</item>
+        <item>Gestes</item>
+        <item>Cœurs</item>
+        <item>Famille et école</item>
+        <item>Activités</item>
+        <item>Nature</item>
+        <item>À table</item>
+        <item>Signes</item>
+    </string-array>
+    <string-array name="chat_emoji_data">
+        <item>😀 😃 😄 😁 😆 😅 😂 🤣 😊 🙂 😉 😍 🥰 😘 😋 😜 🤗 🤔 😎 🤩 🥳 😇 😴 😮 😳 😢 😭 😡 😱 🤒 🤧 🙄</item>
+        <item>👍 👎 👌 ✌️ 🤞 👏 🙌 🙏 💪 👋 🤝 ✋ 👉 👈 👆 👇 ☝️ ✊ 👊 🤙 🤟 🙋 🤷 🙅</item>
+        <item>❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💕 💖 💗 💓 💞 💘 💝 💔</item>
+        <item>👪 👩 👨 👧 👦 👶 👵 👴 🏠 🏫 🎒 📚 📖 ✏️ 📝 🚌 🚗 🚲 ⏰ 🛏️ 🛁 🍽️ 📱 🔑</item>
+        <item>⚽ 🏀 🎾 🏊 🚴 🛹 🎮 🧩 🎲 🎯 🎨 🎵 🎸 🎹 🎤 🎬 📺 📷 🎉 🎂 🎁 🎈 🏆 🥇</item>
+        <item>🐶 🐱 🐰 🐻 🐼 🦊 🐴 🦄 🐥 🐢 🐬 🦋 🐞 🌳 🌸 🌻 🌈 ☀️ 🌙 ⭐ ☁️ 🌧️ ❄️ ⛄</item>
+        <item>🍎 🍌 🍓 🍇 🍉 🥕 🥦 🍞 🧀 🍝 🍕 🍔 🍟 🥗 🍚 🍳 🥞 🍪 🍫 🍬 🍦 🍰 🥛 💧</item>
+        <item>✅ ❌ ❓ ❗ ⚠️ 🚫 🆗 💯 ✨ 🔥 ⚡ 💤 👀 🔔 🔕 ⏳ 🕐 📍 🔒 🔓 ➡️ ⬅️ ⬆️ ⬇️</item>
+    </string-array>
 </resources>

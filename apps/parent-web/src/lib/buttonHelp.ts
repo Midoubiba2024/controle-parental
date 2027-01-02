@@ -7,6 +7,7 @@
 
 export type HelpKey =
   | "chat_record" | "chat_finish" | "chat_restart" | "chat_discard"
+  | "chat_actions" | "chat_react" | "chat_reply" | "chat_cancel_reply" | "chat_quote"
   | "nav_overview" | "nav_alerts" | "nav_screen" | "nav_apps" | "nav_calls"
   | "nav_rules" | "nav_filter" | "nav_location" | "nav_security" | "nav_wellbeing"
   | "nav_requests" | "nav_messages" | "nav_family" | "nav_privacy" | "nav_settings"

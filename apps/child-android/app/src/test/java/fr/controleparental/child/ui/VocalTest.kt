@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,9 +66,12 @@ class VocalTest {
                 ChildTheme { MessagesTab(ChatUi(loaded = true), object : ChildActions {}) }
             }
         }
+        compose.onNodeWithContentDescription("Joindre").assertIsDisplayed().performClick()
         compose.onNodeWithText("Choisir un fichier son").performScrollTo().assertIsDisplayed()
         assertTrue(intents.isEmpty())
-        compose.onNodeWithText("Enregistrer un vocal").performScrollTo().performClick()
+        compose.onNodeWithText("Message vocal").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fermer").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Enregistrer un vocal").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(MediaStore.Audio.Media.RECORD_SOUND_ACTION, intents.first().action)
     }
@@ -79,6 +83,7 @@ class VocalTest {
         }
         compose.onNodeWithText(message, substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("messages-envoyer").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Joindre").assertIsDisplayed().performClick()
         compose.onNodeWithText("Choisir un fichier son").performScrollTo().performClick()
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, intents.last().action)
     }

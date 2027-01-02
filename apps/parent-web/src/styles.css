@@ -3324,6 +3324,68 @@ table.tbl.journal-tbl td.t-actions { text-align: end; }
 .filter-history time { color: var(--c-muted); font-size: .9rem; }
 .filter-history strong { display: block; margin-block: .2rem; }
 
+/* Répondre et réagir (docs/31-MESSAGERIE-ENFANT.md) */
+.bubble-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.bubble-row .bubble { min-width: 44px; }
+.bubble-wrap.mine .bubble-row { flex-direction: row-reverse; }
+.bubble-wrap.mine:has(.bubble-menu) { align-items: flex-end; }
+button.icon-btn.bubble-more { flex: none; width: 44px; height: 44px; min-height: 44px; background: transparent; border-color: transparent; color: var(--c-muted); box-shadow: none; }
+button.icon-btn.bubble-more:hover, button.icon-btn.bubble-more[aria-expanded="true"] { background: var(--c-surface); color: var(--c-ink); border-color: var(--c-border); }
+/* À la souris, le bouton n'apparaît qu'au survol ; le clavier le montre toujours. */
+@media (hover: hover) and (pointer: fine) and (min-width: 561px) {
+  button.icon-btn.bubble-more { width: 32px; height: 32px; min-height: 32px; opacity: 0; }
+  .bubble-wrap:hover button.icon-btn.bubble-more, .bubble-wrap:focus-within button.icon-btn.bubble-more,
+  button.icon-btn.bubble-more[aria-expanded="true"] { opacity: 1; }
+}
+.bubble-menu {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; padding: 6px;
+  border-radius: var(--r-panel); background: var(--c-surface); border: 1px solid var(--c-border); box-shadow: var(--shadow-card);
+  align-self: flex-start; max-width: 100%; width: max-content;
+}
+.bubble-wrap.mine .bubble-menu { margin-inline-start: auto; }
+.bubble-menu-emojis { display: flex; flex-wrap: wrap; gap: 2px; }
+button.bubble-emoji {
+  width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 1.35rem; line-height: 1;
+  background: transparent; border: 1px solid transparent; border-radius: var(--r-pill); box-shadow: none; color: var(--c-ink);
+}
+button.bubble-emoji:hover { background: var(--c-sunken); }
+button.bubble-emoji[aria-pressed="true"] { background: var(--c-accent-soft); border-color: var(--c-accent); }
+.bubble-reply-btn { min-height: 44px; gap: 6px; }
+.bubble-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -8px; padding-inline: 10px; position: relative; z-index: 1; }
+.bubble-wrap.mine .bubble-reactions { justify-content: flex-end; }
+.reaction-chip { display: inline-flex; align-items: center; justify-content: center; }
+button.reaction-chip { min-width: 44px; min-height: 44px; margin-block: -7px; padding: 0; background: transparent; border: 0; box-shadow: none; }
+button.reaction-chip:hover { background: transparent; }
+.reaction-pill {
+  display: inline-flex; align-items: center; gap: 3px; min-width: 34px; height: 28px; justify-content: center; padding: 0 7px;
+  border-radius: var(--r-pill); background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-ink);
+  font-size: 15px; line-height: 1;
+}
+.reaction-chip.is-mine .reaction-pill { background: var(--c-accent-soft); border-color: var(--c-accent); }
+.reaction-count { font-size: var(--fs-caption); font-weight: 700; }
+.bubble-quote, button.bubble-quote {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  width: 100%; min-width: 0; min-height: 44px; margin: 0 0 6px; padding: 5px 10px; text-align: start;
+  background: var(--c-surface); color: var(--c-ink); border: 0; border-inline-start: 3px solid var(--c-accent);
+  border-radius: var(--r-sm); box-shadow: none; font-size: var(--fs-small); font-weight: 400; line-height: 1.35;
+  white-space: normal;
+}
+button.bubble-quote:hover { background: var(--c-sunken); color: var(--c-ink); }
+.bubble-quote.is-gone { font-style: italic; color: var(--c-muted); }
+.bubble-quote-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.bubble-wrap:focus { outline: none; }
+.bubble-wrap.is-cited-target .bubble { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+.composer-reply {
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px;
+  border-radius: var(--r-ctl); background: var(--c-sunken); border: 1px solid var(--c-border);
+  border-inline-start: 3px solid var(--c-accent);
+}
+.composer-reply-text { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: var(--fs-small); }
+.composer-reply button.icon-btn.sm { width: 44px; height: 44px; min-height: 44px; }
+@media (max-width: 560px) {
+  .bubble-wrap { max-width: 92%; }
+}
+
 /* --- Accueil : état d'un coup d'œil et enfants côte à côte ----------------- */
 .glance { display: flex; flex-direction: column; gap: 12px; border-inline-start: 5px solid var(--ton, var(--c-border)); }
 .glance.ok { --ton: var(--c-good); --ton-fond: var(--c-good-soft); }

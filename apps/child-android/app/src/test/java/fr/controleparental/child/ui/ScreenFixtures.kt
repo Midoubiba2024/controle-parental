@@ -176,9 +176,13 @@ object ScreenFixtures {
         ),
     )
 
-    private fun message(id: String, body: String, mine: Boolean, read: Boolean, day: ParentMessages.Day, minute: Int) =
-        ChatMessageUi(id, body, mine, sentAtMs = 1L, read = read, sentWhen = if (day == ParentMessages.Day.TODAY)
-            ParentMessages.When(day, 1, 1, minute) else ParentMessages.When(day, 31, 12, minute))
+    private fun message(id: String, body: String, mine: Boolean, read: Boolean, day: ParentMessages.Day, minute: Int): ChatMessageUi {
+        // « Aujourd'hui » des essais : le vendredi 1er janvier 2027 ; le titre du jour se calcule sur l'instant d'envoi.
+        val date = if (day == ParentMessages.Day.TODAY) java.time.LocalDate.of(2027, 1, 1) else java.time.LocalDate.of(2026, 12, 31)
+        val at = date.atStartOfDay(java.time.ZoneId.systemDefault()).plusMinutes(minute.toLong()).toInstant().toEpochMilli()
+        return ChatMessageUi(id, body, mine, sentAtMs = at, read = read,
+            sentWhen = ParentMessages.When(day, date.dayOfMonth, date.monthValue, minute))
+    }
 
     val sosEnvoye = SosUi(stage = R.string.sos_stage_recorded, advice = R.string.sos_advice_no_device, showCallSomeone = true)
     /** LOT 20 — SOS envoyé, avec la carte des compléments (message, photos, « Appeler papa »). */

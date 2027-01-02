@@ -1,13 +1,11 @@
 // LOT 20 — SOS enrichi : relais SMS / WhatsApp vers le parent (prestataire SIMULÉ local),
 // message de l'enfant ajouté APRÈS le SOS, bouton « Appeler papa / maman ».
 import { tmpdir } from "node:os";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
-import { dormir, jusqua } from "../lib/outils.mjs";
+import { jusqua } from "../lib/outils.mjs";
 import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 import { RelaisSimule, adresseHoteDocker } from "../lib/relais-simule.mjs";
-import { exiger, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet } from "./commun.mjs";
+import { exiger, relireLesRegles, attendreEcranPrincipal, ouvrirOnglet, avecExif, deposerPhoto, choisirPhotoDuSysteme } from "./commun.mjs";
 import { declencherSos, cloreSos } from "./s10-sos.mjs";
 
 // Numéro de la plage réservée à la fiction (ARCEP : 06 39 98 xx xx).
@@ -198,34 +196,12 @@ export default {
         exiger(sos, "Pas de SOS (S24.3).");
         // Photo FICTIVE avec une EXIF portant une « position » : elle ne doit jamais sortir du téléphone.
         const jpeg = avecExif(await page.screenshot({ type: "jpeg", quality: 80 }), "POSITION-FICTIVE 48.8566 2.3522");
-        const local = join(process.env.DOSSIER_SORTIE || tmpdir(), "photo-fictive-exif.jpg");
-        writeFileSync(local, jpeg);
-        await tel.adb(["push", local, "/sdcard/Pictures/sos-photo-fictive.jpg"]);
-        await tel.shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/sos-photo-fictive.jpg", { tolere: true });
-        await tel.shell("content call --uri content://media --method scan_volume --arg external_primary", { tolere: true });
-        await dormir(3_000);
+        await deposerPhoto(tel, jpeg, "sos-photo-fictive.jpg");
         const t0 = Date.now();
         await accueil();
         await tel.defilerJusqua(M("sos_photos_choose"), { paquet: APPLI });
         await tel.toucher(M("sos_photos_choose"), { paquet: APPLI });
-        // Sélecteur de photos DU SYSTÈME : l'enfant touche la photo, puis « Ajouter » (« Terminé » sur Android 16).
-        const estSelecteur = (e) => /providers\.media|photopicker|documentsui/.test(e.paquet);
-        // En cas d'échec seulement : resté ouvert, il recouvrirait l'appli dans tous les scénarios suivants.
-        const fermerSelecteur = async () => {
-          const ouvert = async () => estSelecteur({ paquet: await tel.premierPlan().catch(() => "") });
-          const reste = await ouvert();
-          for (let i = 0; i < 3 && (await ouvert()); i++) await tel.retour();
-          return reste;
-        };
-        const vignette = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
-          (/icon_thumbnail|thumbnail/.test(e.identifiant) || /^(Photo|Image)\b/i.test(e.description))), { delai: 30_000, quoi: "une vignette dans le sélecteur de photos du système" })
-          .catch(async (e) => { await fermerSelecteur(); throw e; });
-        await tel.capture("selecteur-photos", "Sélecteur de photos du système (aucune autorisation demandée à l'appli)");
-        await tel.toucherPoint(vignette.x, vignette.y);
-        const ajouter = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
-          (/button_add/.test(e.identifiant) || /^(Add|Ajouter|Done|Terminé|OK)(\W|$)/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
-        if (ajouter) await tel.toucherPoint(ajouter.x, ajouter.y);
-        else ctx.journal(`      sélecteur de photos : aucun bouton de validation reconnu — écran : ${tel.resumeEcran(30)}`);
+        const fermerSelecteur = await choisirPhotoDuSysteme(tel, journal);
         const photo = await jusqua(async () => (await base.lignes(`select id, width, height from public.sos_photos
             where sos_id = '${sos.id}'`))[0], { delai: 60_000, pas: 2_000, quoi: "la photo dans la base" })
           .catch(async (e) => {
@@ -241,8 +217,8 @@ export default {
         const brut = recu.toString("latin1");
         exiger(!brut.includes("Exif") && !brut.includes("POSITION-FICTIVE"), "Des métadonnées EXIF sont encore dans la photo envoyée.");
         exiger(Math.max(photo.width, photo.height) <= 1600, `Photo non réduite : ${photo.width}×${photo.height}.`);
-        const journal = await base.compter("public.audit_log", `action = 'view.sos_photo' and subject_child_id = '${cible.enfantId}'`);
-        exiger(journal >= 1, "La consultation de la photo n'est pas inscrite au journal.");
+        const consultations = await base.compter("public.audit_log", `action = 'view.sos_photo' and subject_child_id = '${cible.enfantId}'`);
+        exiger(consultations >= 1, "La consultation de la photo n'est pas inscrite au journal.");
         const sms = await jusqua(async () => {
           await tick();
           return relais.recus({ canal: "sms", a: NUMERO, depuis: t0 }).find((m) => /photo/.test(m.texte ?? ""));
@@ -344,17 +320,3 @@ export default {
   },
 };
 
-/** Insère après SOI un segment APP1 « Exif » valide (TIFF, une description ASCII). */
-function avecExif(jpeg, texte) {
-  const chaine = Buffer.from(texte + "\0", "latin1");
-  const tiff = Buffer.alloc(26 + chaine.length);
-  tiff.write("II*\0", 0, "latin1"); tiff.writeUInt32LE(8, 4);
-  tiff.writeUInt16LE(1, 8);                                    // une entrée
-  tiff.writeUInt16LE(0x010e, 10); tiff.writeUInt16LE(2, 12);   // ImageDescription, ASCII
-  tiff.writeUInt32LE(chaine.length, 14); tiff.writeUInt32LE(26, 18);
-  tiff.writeUInt32LE(0, 22);                                   // pas d'IFD suivant
-  chaine.copy(tiff, 26);
-  const contenu = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
-  const entete = Buffer.from([0xff, 0xe1, (contenu.length + 2) >> 8, (contenu.length + 2) & 0xff]);
-  return Buffer.concat([jpeg.subarray(0, 2), entete, contenu, jpeg.subarray(2)]);
-}

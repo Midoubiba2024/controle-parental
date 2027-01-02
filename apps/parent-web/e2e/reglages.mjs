@@ -485,6 +485,17 @@ section("2. Lignes d'état, parties fermées", async () => {
 
 /* ===== 3. Rien ne saute, et la bonne partie s'ouvre ===== */
 section("3. Rien ne saute, et la bonne partie s'ouvre", async () => {
+  /**
+   * Tout est lu : la page a sa taille. Avant cela, ce qui arrive au-dessus d'une partie la pousse
+   * après la mesure ; en haut de page, le défilement ne peut plus le rattraper quand elle remonte.
+   */
+  const chargee = async (page) => {
+    await page.locator(".status-pill").waitFor();
+    await attendre(() => moyens(page), [NOTIF, FREE_2, WA_NON, TG_NON]);
+    await page.waitForLoadState("networkidle");
+    await attendre(() => page.locator('[aria-busy="true"]').count(), 0);
+    await images(page);
+  };
   /** Comme Safari : aucun ancrage du défilement par le navigateur. */
   const sansAncrage = (page) => page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
   {
@@ -493,6 +504,7 @@ section("3. Rien ne saute, et la bonne partie s'ouvre", async () => {
     const { page, fermer } = await ouvrir(st, { viewport: TELEPHONE, tactile: true });
     const alerte = page.locator(".sos-alarm");
     await alerte.waitFor();
+    await chargee(page);
     await sansAncrage(page);
     for (const [avant, apres] of [["notifications", "sos"], ["sos", "compte"], ["compte", "telegram"]]) {
       if ((await ouvertes(page))[0] !== avant) await tete(page, avant).tap();
