@@ -55,8 +55,18 @@ internal class SelectionGeometry {
     fun handle(number: Int, start: Boolean): Offset? {
         for ((page, paragraph) in visible) {
             val aya = page.ayas.firstOrNull { it.number == number } ?: continue
-            val box = paragraph.layout.getBoundingBox(if (start) aya.start else aya.end - 1)
-            val point = (if (start) box.topRight else box.bottomLeft) + paragraph.origin - origin
+            val index = when {
+                start -> aya.start
+                aya.end - 1 > aya.start && page.plain[aya.end - 1] == '\u202C' -> aya.end - 2
+                else -> aya.end - 1
+            }
+            val box = paragraph.layout.getBoundingBox(index)
+            val anchor = if (start) {
+                Offset(box.right, box.top + (box.bottom - box.top) * 0.12f)
+            } else {
+                Offset(box.left, box.top + (box.bottom - box.top) * 0.78f)
+            }
+            val point = anchor + paragraph.origin - origin
             return point.takeIf { it.y in 0f..height.toFloat() }
         }
         return null
@@ -118,11 +128,15 @@ internal fun SelectionSurface(
         drawContent()
         val range = chosen
         if (geometry.handles && range != null) {
+            val radius = 5.dp.toPx()
             for (start in listOf(true, false)) {
                 val point = geometry.handle(if (start) range.first else range.last, start) ?: continue
-                val center = point + Offset(0f, (if (start) -6 else 6).dp.toPx())
-                drawLine(color, point, center, 3.dp.toPx())
-                drawCircle(color, 6.dp.toPx(), center)
+                val dy = (if (start) -4 else 3).dp.toPx()
+                val cx = point.x.coerceIn(radius, (size.width - radius).coerceAtLeast(radius))
+                val cy = (point.y + dy).coerceIn(radius, (size.height - radius).coerceAtLeast(radius))
+                val center = Offset(cx, cy)
+                drawLine(color, point, center, 2.5.dp.toPx())
+                drawCircle(color, radius, center)
             }
         }
     }.pointerInput(geometry) {

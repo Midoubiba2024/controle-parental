@@ -33,7 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -473,14 +475,25 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
                             Text(stringResource(R.string.coran_back), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                         }
                     }
+                    val tajwidLabel = stringResource(R.string.coran_tajwid)
+                    val colorState = stringResource(if (ui.colors) R.string.coran_colors_on else R.string.coran_colors_off)
                     TextButton(
                         onClick = { actions.stop(); legend = true },
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("coran-tajwid"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("coran-tajwid")
+                            .semantics {
+                                if (tiny) {
+                                    contentDescription = tajwidLabel
+                                    stateDescription = colorState
+                                }
+                            },
                     ) {
                         if (tiny) {
-                            Icon(ChildIcons.Info, stringResource(R.string.coran_tajwid))
-                        } else Text(stringResource(R.string.coran_tajwid), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                            TajwidDots(active = ui.colors, dark = c.dark)
+                        } else Text(tajwidLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                     }
                     val modeAction = stringResource(if (ui.bookMode) R.string.coran_mode_switch_scroll else R.string.coran_mode_switch_book)
                     val modeState = stringResource(if (ui.bookMode) R.string.coran_mode_book else R.string.coran_mode_scroll)
@@ -633,19 +646,29 @@ private fun ZoomButtons(ui: CoranUi, actions: CoranActions) {
     val smaller = TEXT_SIZES.lastOrNull { it < ui.textSize }
     val bigger = TEXT_SIZES.firstOrNull { it > ui.textSize }
     SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
+    Spacer(Modifier.width(4.dp))
     SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
 }
 
 @Composable
 private fun SizeButton(label: Int, description: Int, enabled: Boolean, onClick: () -> Unit) {
     val spoken = stringResource(description)
+    val scale = LocalDensity.current.fontScale
+    val capped = (15f * minOf(scale, 1.35f) / scale).sp
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        contentPadding = PaddingValues(0.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         modifier = Modifier.size(48.dp),
     ) {
-        Text(stringResource(label), style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = spoken })
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = capped),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.semantics { contentDescription = spoken },
+        )
     }
 }
 

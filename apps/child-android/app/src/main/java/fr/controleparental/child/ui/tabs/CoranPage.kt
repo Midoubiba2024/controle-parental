@@ -20,7 +20,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ShaderBrush
@@ -40,6 +43,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import fr.controleparental.child.coran.AyaRef
 import fr.controleparental.child.coran.CoranLibrary
 import fr.controleparental.child.coran.RuleSpan
@@ -135,6 +139,40 @@ internal fun TextLayoutResult.letterAt(point: Offset): Int? {
     return cursor.takeIf { it in start until end }
 }
 
+/**
+ * Rectangles de surlignage ligne par ligne : exclut l'espace de fin de ligne (cause d'un petit
+ * rectangle détaché dans la marge gauche en RTL) et les marqueurs bidirectionnels invisibles,
+ * sans jamais toucher au texte ni aux positions des ayas.
+ */
+internal fun TextLayoutResult.highlightBoxes(text: String, start: Int, end: Int): List<Rect> {
+    if (start >= end || lineCount == 0) return emptyList()
+    val firstLine = getLineForOffset(start)
+    val lastLine = getLineForOffset((end - 1).coerceAtLeast(start))
+    val boxes = mutableListOf<Rect>()
+    for (line in firstLine..lastLine) {
+        var lineStart = maxOf(start, getLineStart(line))
+        var lineEnd = minOf(end, getLineEnd(line, visibleEnd = true))
+        while (lineStart < lineEnd && text[lineStart].isWhitespace()) lineStart++
+        while (lineEnd > lineStart && text[lineEnd - 1].isWhitespace()) lineEnd--
+        if (lineStart >= lineEnd) continue
+        var left = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        for (i in lineStart until lineEnd) {
+            val ch = text[i]
+            if (ch == '\u202E' || ch == '\u202C') continue
+            val box = getBoundingBox(i)
+            if (box.width > 0f) {
+                if (box.left < left) left = box.left
+                if (box.right > right) right = box.right
+            }
+        }
+        if (left < right) {
+            boxes += Rect(left, getLineTop(line), right, getLineBottom(line))
+        }
+    }
+    return boxes
+}
+
 @Composable
 internal fun PageParagraph(
     page: CoranPage, ui: CoranUi, width: Float, basmala: Boolean = false,
@@ -169,16 +207,19 @@ internal fun PageParagraph(
             display, style = textStyle,
             modifier = Modifier.fillMaxWidth().drawWithCache {
                 // Le fond reste indépendant de l'encre, y compris pendant la récitation.
-                val highlights = page.ayas.mapNotNull { aya ->
+                val radius = CornerRadius(6.dp.toPx())
+                val highlights = page.ayas.flatMap { aya ->
                     val background = when {
                         aya.number == playing -> c.warningBg
                         selection?.contains(aya.number) == true -> c.tealSoft
-                        else -> return@mapNotNull null
+                        else -> return@flatMap emptyList()
                     }
-                    result?.getPathForRange(aya.start, aya.end)?.let { it to background }
+                    result?.highlightBoxes(page.plain, aya.start, aya.end)?.map { it to background }.orEmpty()
                 }
                 onDrawWithContent {
-                    for ((path, background) in highlights) drawPath(path, background)
+                    for ((box, background) in highlights) {
+                        drawRoundRect(background, Offset(box.left, box.top), Size(box.width, box.height), radius)
+                    }
                     drawContent()
                 }
             }.then(

@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,9 +21,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -213,7 +214,7 @@ internal fun BookReader(
                     BoxWithConstraints(Modifier.weight(1f).fillMaxSize()) {
                         val pageLineWidth = with(LocalDensity.current) { (maxWidth - 28.dp).toPx() }
                         BookPage(library, sura, ranges, pageIndex, ui, pageLineWidth, full,
-                            sheet == pagerState.currentPage, target, actions, onRules)
+                            sheet == pagerState.currentPage, target, reducedMotion, previous, actions, onRules)
                     }
                 }
             }
@@ -229,28 +230,14 @@ internal fun BookReader(
         val hasNext = current + step < ranges.size
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val tight = maxWidth < 390.dp || LocalDensity.current.fontScale > 1.2f
-            val previousWidth = maxWidth * 0.35f
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 PageArrow(true, hasNext, if (hasNext && !tight) number(current + step) else null) { turn(1) }
                 Text(
                     indicator, style = MaterialTheme.typography.labelMedium, color = c.inkSecondary,
-                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).testTag("coran-numero-page").semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                if (!hasPrev && sura.number > 1) {
-                    val before = ui.index.sura(sura.number - 1)
-                    val label = stringResource(R.string.coran_prev_sura)
-                    TextButton(onClick = previous, contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.widthIn(max = previousWidth).heightIn(min = 48.dp)
-                            .testTag("coran-sourate-precedente").semantics { contentDescription = label }) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(before.arabic, style = arabic(18), maxLines = 1)
-                            Text(before.phonetic, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
                 PageArrow(false, hasPrev, if (hasPrev && !tight) number(current - 1) else null) { turn(-1) }
             }
         }
@@ -273,11 +260,13 @@ private fun PageArrow(next: Boolean, enabled: Boolean, number: Int?, action: () 
 @Composable
 private fun BookPage(
     library: CoranLibrary, sura: Sura, ranges: List<IntRange>, pageIndex: Int, ui: CoranUi,
-    pageLineWidth: Float, full: Boolean, visible: Boolean, target: Int?, actions: CoranActions,
-    onRules: (List<Tajwid>) -> Unit,
+    pageLineWidth: Float, full: Boolean, visible: Boolean, target: Int?, reducedMotion: Boolean,
+    previous: () -> Unit, actions: CoranActions, onRules: (List<Tajwid>) -> Unit,
 ) {
     val c = ChildThemeColors.current
+    val scope = rememberCoroutineScope()
     val range = ranges[pageIndex]
+    val mushaf = library.marks(AyaRef(sura.number, range.first)).page
     val page = remember(library, sura, range) { CoranPage(library, sura.number, range) }
     val pageScroll = rememberScrollState()
     val geometry = remember(page) { SelectionGeometry() }
@@ -285,6 +274,7 @@ private fun BookPage(
     var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
     var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
     val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
+    val moreBelow = pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE && pageScroll.value < pageScroll.maxValue - 4
 
     // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
     LaunchedEffect(target, layout, pageIndex, visible) {
@@ -305,73 +295,154 @@ private fun BookPage(
         }
     }
 
-    SelectionSurface(
-        Modifier.fillMaxSize().drawWithContent {
-            drawContent()
-            if (pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE) {
-                val track = size.height - 24.dp.toPx()
-                val length = track * size.height / (size.height + pageScroll.maxValue)
-                val top = 12.dp.toPx() + (track - length) * pageScroll.value / pageScroll.maxValue
-                drawRoundRect(c.inkSecondary.copy(alpha = 0.5f), Offset(5.dp.toPx(), top),
-                    Size(3.dp.toPx(), length), CornerRadius(2.dp.toPx()))
-            }
-        },
-        geometry, pageScroll, ui.selection, {
-            onRules(emptyList())
-            actions.select(it)
-        },
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { scrollOrigin = it.positionInRoot() }
-                .verticalScroll(pageScroll)
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .testTag("coran-page-contenu-$pageIndex"),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    Column(Modifier.fillMaxSize()) {
+        SelectionSurface(
+            Modifier.weight(1f).fillMaxWidth().drawWithContent {
+                drawContent()
+                if (pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE) {
+                    val track = size.height - 24.dp.toPx()
+                    val length = track * size.height / (size.height + pageScroll.maxValue)
+                    val top = 12.dp.toPx() + (track - length) * pageScroll.value / pageScroll.maxValue
+                    drawRoundRect(c.inkSecondary.copy(alpha = 0.5f), Offset(5.dp.toPx(), top),
+                        Size(3.dp.toPx(), length), CornerRadius(2.dp.toPx()))
+                }
+            },
+            geometry, pageScroll, ui.selection, {
+                onRules(emptyList())
+                actions.select(it)
+            },
         ) {
-            if (!full || LocalDensity.current.fontScale > 1.25f || pageLineWidth < with(LocalDensity.current) { 352.dp.toPx() }) {
-                val mushaf = library.marks(AyaRef(sura.number, range.first)).page
-                PageHeading(sura, range, mushaf)
-            }
-            if (pageIndex == 0 && sura.showsBasmala) {
-                val basmala = remember(library) { CoranPage(library, 1, 1..1, numbered = false) }
-                PageParagraph(basmala, ui, pageLineWidth, basmala = true) { _, touched -> onRules(touched) }
-            }
-            Box(Modifier.fillMaxWidth().onGloballyPositioned { paragraphOrigin = it.positionInRoot() }) {
-                PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
-                    geometry.handles = false
-                    onRules(touched)
-                    if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { scrollOrigin = it.positionInRoot() }
+                    .verticalScroll(pageScroll)
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 16.dp)
+                    .testTag("coran-page-contenu-$pageIndex"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!full || LocalDensity.current.fontScale > 1.25f || pageLineWidth < with(LocalDensity.current) { 352.dp.toPx() }) {
+                    PageHeading(sura, range, mushaf, pageLineWidth)
+                }
+                if (pageIndex == 0 && sura.showsBasmala) {
+                    val basmala = remember(library) { CoranPage(library, 1, 1..1, numbered = false) }
+                    PageParagraph(basmala, ui, pageLineWidth, basmala = true) { _, touched -> onRules(touched) }
+                }
+                Box(Modifier.fillMaxWidth().onGloballyPositioned { paragraphOrigin = it.positionInRoot() }) {
+                    PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
+                        geometry.handles = false
+                        onRules(touched)
+                        if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
+                    }
+                }
+                if (ui.showMeanings) for (aya in range) {
+                    if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
+                }
+                if (!full && pageIndex == 0 && sura.number > 1) {
+                    Spacer(Modifier.height(12.dp))
+                    AdjacentSuraCard(
+                        label = stringResource(R.string.coran_prev_sura),
+                        sura = ui.index.sura(sura.number - 1),
+                        tag = "coran-sourate-precedente",
+                        onClick = previous,
+                    )
+                }
+                if (!full && pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
+                    Spacer(Modifier.height(12.dp))
+                    AdjacentSuraCard(
+                        label = stringResource(R.string.coran_next_sura),
+                        sura = ui.index.sura(sura.number + 1),
+                        tag = "coran-sourate-suivante",
+                        onClick = { actions.open(sura.number + 1, null) },
+                    )
                 }
             }
-            if (ui.showMeanings) for (aya in range) {
-                if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
-            }
-            if (!full && pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
-                Spacer(Modifier.height(12.dp))
-                AdjacentSuraCard(
-                    label = stringResource(R.string.coran_next_sura),
-                    sura = ui.index.sura(sura.number + 1),
-                    tag = "coran-sourate-suivante",
-                    onClick = { actions.open(sura.number + 1, null) },
-                )
+        }
+        if (moreBelow) {
+            val hint = stringResource(R.string.coran_page_more, mushaf)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        val step = (pageScroll.viewportSize * 0.6f).coerceAtLeast(120f)
+                        scope.launch {
+                            if (reducedMotion) pageScroll.scrollBy(step) else pageScroll.animateScrollBy(step)
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("coran-suite-page"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ChildIcons.ChevronDown, contentDescription = null, tint = c.inkSecondary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = c.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
 @Composable
-private fun PageHeading(sura: Sura, range: IntRange, number: Int) {
+private fun PageHeading(sura: Sura, range: IntRange, number: Int, pageLineWidth: Float) {
     val c = ChildThemeColors.current
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val label = if (range.first == 1) stringResource(R.string.coran_book_heading, sura.phonetic, sura.ayas)
-            else stringResource(R.string.coran_page_continued, sura.phonetic, range.first, range.last)
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(sura.arabic, style = arabic(23), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-        Text(stringResource(R.string.coran_page_number, number), style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.background(c.neutralBg, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+    val compactHeading = LocalDensity.current.fontScale > 1.25f || pageLineWidth < with(LocalDensity.current) { 300.dp.toPx() }
+    if (compactHeading) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sura.arabic,
+                    style = arabic(21),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("coran-entete-arabe"),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.coran_page_number, number),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.background(c.neutralBg, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Text(
+                sura.phonetic,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.inkSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().testTag("coran-entete-phonetique"),
+            )
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val label = if (range.first == 1) stringResource(R.string.coran_book_heading, sura.phonetic, sura.ayas)
+                else stringResource(R.string.coran_page_continued, sura.phonetic, range.first, range.last)
+            Text(
+                label,
+                Modifier.weight(1f).testTag("coran-entete-phonetique"),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                sura.arabic,
+                style = arabic(23),
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("coran-entete-arabe"),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(R.string.coran_page_number, number),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.background(c.neutralBg, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
     }
     SectionDivider()
     Spacer(Modifier.height(6.dp))

@@ -4,9 +4,11 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -64,15 +68,17 @@ internal fun FullHeader(ui: CoranUi, sura: Sura, page: Int?, actions: CoranActio
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
         val compact = maxWidth < 310.dp || LocalDensity.current.fontScale > 1.25f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val exitBg = MaterialTheme.colorScheme.primary
+            val exitFg = MaterialTheme.colorScheme.onPrimary
             Button(
                 onClick = exit, modifier = Modifier.heightIn(min = 48.dp).testTag("coran-sortir"),
                 shape = edge, contentPadding = PaddingValues(horizontal = 10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.gold, contentColor = c.onGold),
+                colors = ButtonDefaults.buttonColors(containerColor = exitBg, contentColor = exitFg),
             ) {
                 if (!compact) {
                     Canvas(Modifier.size(14.dp)) {
-                        drawLine(c.onGold, Offset.Zero, Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round)
-                        drawLine(c.onGold, Offset(0f, size.height), Offset(size.width, 0f), 2.dp.toPx(), StrokeCap.Round)
+                        drawLine(exitFg, Offset.Zero, Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round)
+                        drawLine(exitFg, Offset(0f, size.height), Offset(size.width, 0f), 2.dp.toPx(), StrokeCap.Round)
                     }
                     Spacer(Modifier.width(6.dp))
                 }
@@ -140,6 +146,17 @@ internal fun ExpandButton(wide: Boolean, expand: () -> Unit) {
 }
 
 @Composable
+internal fun TajwidDots(active: Boolean, dark: Boolean) {
+    val c = ChildThemeColors.current
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (rule in listOf(Tajwid.MADD_2, Tajwid.GHUNNA, Tajwid.IKHFA, Tajwid.QALQALA)) {
+            val color = if (active) Color(rule.ink(dark).toInt()) else c.inkSecondary.copy(alpha = 0.45f)
+            Canvas(Modifier.size(10.dp)) { drawCircle(color, 3.6.dp.toPx()) }
+        }
+    }
+}
+
+@Composable
 internal fun BookToolbar(
     ui: CoranUi, actions: CoranActions, wide: Boolean,
     expand: () -> Unit, legend: () -> Unit, zoom: @Composable RowScope.() -> Unit,
@@ -148,46 +165,71 @@ internal fun BookToolbar(
     val small = LocalDensity.current.fontScale > 1.2f
     val controls: @Composable RowScope.() -> Unit = {
         val label = stringResource(if (ui.colors) R.string.coran_colors_on else R.string.coran_colors_off)
-        TextButton(
-            onClick = legend, modifier = Modifier.heightIn(min = 48.dp).border(1.dp, c.border, edge).testTag("coran-tajwid"),
-            contentPadding = PaddingValues(horizontal = 10.dp),
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = legend)
+                .testTag("coran-tajwid"),
+            contentAlignment = Alignment.Center,
         ) {
-            if (ui.colors && !small) {
-                for (rule in listOf(Tajwid.MADD_2, Tajwid.GHUNNA, Tajwid.IKHFA, Tajwid.QALQALA)) {
-                    Canvas(Modifier.size(10.dp)) { drawCircle(Color(rule.ink(c.dark).toInt()), 3.5.dp.toPx()) }
+            Row(
+                Modifier.height(40.dp).border(1.dp, c.border, edge).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!small) {
+                    TajwidDots(active = ui.colors, dark = c.dark)
+                    Spacer(Modifier.width(5.dp))
                 }
-                Spacer(Modifier.width(5.dp))
+                Text(if (small) stringResource(R.string.coran_tajwid) else label, style = MaterialTheme.typography.labelMedium)
             }
-            Text(if (small) stringResource(R.string.coran_tajwid) else label, style = MaterialTheme.typography.labelMedium)
         }
         if (!wide) Spacer(Modifier.weight(1f))
         zoom(this)
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = actions::close, modifier = Modifier.heightIn(min = 48.dp).border(1.dp, c.border, edge)
-                .testTag("coran-retour"), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(stringResource(R.string.coran_back), style = MaterialTheme.typography.labelMedium)
-            }
-            Row(Modifier.background(c.neutralBg, edge).border(1.dp, c.border, edge).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.background(MaterialTheme.colorScheme.surface, edge).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(ChildIcons.Book, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(if (wide) R.string.coran_mode_book else R.string.coran_book_short),
-                        style = MaterialTheme.typography.labelMedium)
+            Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = actions::close)
+                    .testTag("coran-retour"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    Modifier.height(40.dp).border(1.dp, c.border, edge).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.coran_back), style = MaterialTheme.typography.labelMedium)
                 }
-                val mode = stringResource(R.string.coran_mode_switch_scroll)
-                TextButton(onClick = { actions.bookMode(false) }, contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("coran-mode-livre-lecteur").semantics { contentDescription = mode }) {
-                    Text(stringResource(R.string.coran_mode_scroll), style = MaterialTheme.typography.labelMedium)
+            }
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                Row(Modifier.height(40.dp).background(c.neutralBg, edge).border(1.dp, c.border, edge).padding(horizontal = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.background(MaterialTheme.colorScheme.surface, edge).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(ChildIcons.Book, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(if (wide) R.string.coran_mode_book else R.string.coran_book_short),
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    val mode = stringResource(R.string.coran_mode_switch_scroll)
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { actions.bookMode(false) }
+                            .padding(horizontal = 8.dp)
+                            .testTag("coran-mode-livre-lecteur")
+                            .semantics { contentDescription = mode },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(stringResource(R.string.coran_mode_scroll), style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             if (wide) controls(this)
             ExpandButton(wide, expand)
         }
-        if (!wide) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, content = controls)
+        if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = controls)
     }
 }
 
