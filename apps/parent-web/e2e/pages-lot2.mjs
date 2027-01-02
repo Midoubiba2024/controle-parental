@@ -485,6 +485,120 @@ try {
     console.log("✓ Page 2 Internet & sites (relecture) : étiquette d'état, demande ouverte en tête, « plus de N », échec « Pas lu »");
     await fermer();
   }
+
+  // === PAGE 3 : Position & trajets (Audit #11, r11) — carte en tête, 3 tiroirs, cases 44 px, échec « Pas lu », captures ===
+  {
+    const s = creerServeur((t) => {
+      familleLot2(t);
+      const fam = t.families[0].id;
+      const maison = [t.geofences[0].center_lat, t.geofences[0].center_lng];
+      t.location_fixes = [
+        { id: "fix-lot2-1", family_id: fam, child_id: LEA.id, device_id: t.devices[0].id, captured_at: ago(4 * MIN), latitude: maison[0], longitude: maison[1], accuracy_m: 12, source: "periodic", battery_level: 76 },
+        { id: "fix-lot2-2", family_id: fam, child_id: LEA.id, device_id: t.devices[0].id, captured_at: ago(25 * MIN), latitude: maison[0] + 0.001, longitude: maison[1] + 0.001, accuracy_m: 16, source: "periodic", battery_level: 78 },
+      ];
+      t.geofence_events = [
+        { id: "ge-lot2-1", family_id: fam, child_id: LEA.id, device_id: t.devices[0].id, geofence_id: t.geofences[0].id, geofence_name: "Maison", transition: "enter", occurred_at: ago(15 * MIN), created_at: ago(15 * MIN) },
+        { id: "ge-lot2-2", family_id: fam, child_id: LEA.id, device_id: t.devices[0].id, geofence_id: t.geofences[1].id, geofence_name: "École des Tilleuls", transition: "exit", occurred_at: ago(35 * MIN), created_at: ago(35 * MIN) },
+      ];
+    });
+    const { page, erreurs, fermer } = await app.ouvrir(s, "location", { taille: { width: 1440, height: 900 } });
+    await page.getByTestId("location-locate-card").waitFor();
+
+    // Bloc principal en tête : « Où est Léa ? », sous-titre zone + batterie + précision, bouton bleu nuit, adresse exacte + transparence.
+    const hero = propre(await page.getByTestId("location-locate-card").innerText());
+    assert.match(hero, /Où est Léa \?/);
+    assert.match(hero, /Maison/);
+    assert.match(hero, /précision ±12 m/);
+    assert.match(hero, /batterie 76 %/);
+    assert.match(hero, /Partage transparent · visible par Léa/);
+    const askBtn = page.getByRole("button", { name: "Demander la position" });
+    assert.match(await askBtn.getAttribute("class") ?? "", /\bprimary\b/, "Demander la position en bleu nuit");
+
+    // 3 tiroirs repliés par défaut + étiquette droite « 2 aujourd'hui » sur Zones.
+    for (const id of ["location-drawer-settings", "location-drawer-history", "location-drawer-zones"]) {
+      assert.equal(await page.getByTestId(id).getAttribute("open"), null, `tiroir ${id} replié par défaut`);
+    }
+    assert.match(propre(await page.getByTestId("location-zones-badge").innerText()), /2 aujourd’hui/);
+
+    // Captures 1440 px clair & sombre.
+    if (capturesLot2) {
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+      await page.waitForTimeout(150);
+      await capturerPage(page, join(capturesLot2, "reel-position-1440-clair.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      await page.waitForTimeout(150);
+      await capturerPage(page, join(capturesLot2, "reel-position-1440-sombre.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    }
+
+    // Cases à cocher ≥ 44 × 44 px dans les tiroirs (Audit #11).
+    await page.locator("#location-history-drawer > summary").click();
+    const checkBox = await page.locator("#positions-history .row-check-hit").first().boundingBox();
+    assert.ok(checkBox && checkBox.width >= 43.5 && checkBox.height >= 43.5, `case positions < 44 px : ${JSON.stringify(checkBox)}`);
+    await page.locator("#location-history-drawer > summary").click();
+
+    await page.locator("#location-zones-drawer > summary").click();
+    const zoneCheck = await page.locator("#location-zones-drawer .row-check-hit").first().boundingBox();
+    assert.ok(zoneCheck && zoneCheck.width >= 43.5 && zoneCheck.height >= 43.5, `case zones < 44 px : ${JSON.stringify(zoneCheck)}`);
+    await page.locator("#location-zones-drawer > summary").click();
+
+    // Captures 390 px clair & sombre + responsive 320→1440 px + AA + 200 %.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(120);
+    if (capturesLot2) {
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+      await page.waitForTimeout(150);
+      await capturerPage(page, join(capturesLot2, "reel-position-390-clair.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      await page.waitForTimeout(150);
+      await capturerPage(page, join(capturesLot2, "reel-position-390-sombre.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    }
+
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+      await page.waitForTimeout(80);
+      const ratio = await mesurerContraste(page.locator("#location-settings-drawer .filter-drawer-txt strong"));
+      assert.ok(ratio >= 4.5, `Position titre tiroir (${theme}) contraste ${ratio.toFixed(2)} < 4.5`);
+    }
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(80);
+      const deborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(deborde, 0, `Position ${width} px : débordement de ${deborde} px`);
+    }
+    await page.setViewportSize({ width: 720, height: 450 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.waitForTimeout(80);
+    const deborde200 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.equal(deborde200, 0, `Position 200 % : débordement de ${deborde200} px`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+    assert.deepEqual(erreurs, []);
+    console.log("✓ Page 3 Position & trajets : carte en tête, 3 tiroirs, cases 44 px, AA clair/sombre, 320→1440 px & 200 %");
+    await fermer();
+  }
+
+  // Page 3 (échec de lecture) : « Pas lu » + « Réessayer », jamais de zéros supposés.
+  {
+    const s = creerServeur((t) => familleLot2(t));
+    s.refuser("GET location_settings", { statut: 503, message: "service indisponible" });
+    s.refuser("GET location_fixes", { statut: 503, message: "service indisponible" });
+    s.refuser("GET geofence_events", { statut: 503, message: "service indisponible" });
+    const { page, erreurs, fermer } = await app.ouvrir(s, "location", { taille: { width: 1280, height: 900 } });
+    await page.getByTestId("location-read-error").waitFor();
+    assert.equal(await page.getByTestId("location-read-error").getByRole("button", { name: "Réessayer" }).count(), 1);
+    for (const id of ["location-drawer-settings", "location-drawer-history", "location-drawer-zones"]) {
+      const txt = propre(await page.getByTestId(id).innerText());
+      assert.match(txt, /Pas lu/, `tiroir ${id} doit dire Pas lu en échec : « ${txt} »`);
+      assert.ok(!/Aucun passage|Partage coupé/i.test(txt), `tiroir ${id} ne doit pas supposer un état : « ${txt} »`);
+    }
+    assert.deepEqual(erreurs, []);
+    console.log("✓ Page 3 Position & trajets (échec de lecture) : « Pas lu » + « Réessayer »");
+    await fermer();
+  }
 } finally {
   await app.arreter();
 }

@@ -1946,6 +1946,29 @@ const fr = {
       locateCardHint: "Le téléphone de {name} envoie sa position quand vous la demandez. Une notification le lui dit à chaque fois.",
       // Bouton désactivé : le téléphone répondrait « partage désactivé ».
       locateSharingOff: "Le partage de position est désactivé pour {name} : le téléphone ne répondrait pas. Pour demander sa position, activez le partage plus bas sur cette page (« Partage de position »).",
+      // Lot 2 — Page 3 « Position & trajets » épurée en tiroirs (Audit #11, r11).
+      drawers: {
+        notRead: "Pas lu",
+        heroBattery: "batterie {level} %",
+        heroAccuracy: "précision ±{accuracy} m",
+        heroTransparent: "Partage transparent · visible par {name}",
+        settingsTitle: "Réglages du partage de position",
+        settingsSummaryPeriodic: "Périodique toutes les {interval} · conservé {days} jours · précision {accuracy}",
+        settingsSummaryOnDemand: "À la demande · conservé {days} jours · précision {accuracy}",
+        settingsSummaryOff: "Partage coupé · conservé {days} jours",
+        accuracyBalancedShort: "équilibrée",
+        accuracyHighShort: "haute",
+        historyTitle: "Historique des positions et trajets",
+        historySummaryDay: {
+          one: "{day} : {count} position · ouvrir pour consulter ou effacer des journées",
+          other: "{day} : {count} positions · ouvrir pour consulter ou effacer des journées",
+        },
+        historySummaryEmpty: "Ouvrir pour consulter les trajets ou effacer des journées",
+        zonesTitle: "Arrivées et départs des zones",
+        zonesTodayBadge: "{count} aujourd’hui",
+        zonesSummaryEmpty: "Aucun passage enregistré pour l’instant",
+        zoneEntry: "{zone} ({time})",
+      },
       exactAddress: {
         button: "Afficher l’adresse exacte",
         hint: "Interroge le service public de l’IGN uniquement sur votre clic.",

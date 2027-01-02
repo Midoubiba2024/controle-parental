@@ -144,6 +144,7 @@ try {
     assert.equal(await arret.getAttribute("aria-pressed"), "false", "Précédent désélectionne l'arrêt");
 
     // 2b. Trajet dans « Historique des trajets »
+    await page.locator("#location-history-drawer > summary").click();
     const carteTrajets = page.getByTestId("trips-history-card");
     await carteTrajets.getByTestId("period-more-btn").click();
     await carteTrajets.getByTestId("period-more-menu").locator('[data-period="yesterday"]').click();

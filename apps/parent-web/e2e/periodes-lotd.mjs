@@ -77,6 +77,7 @@ try {
     assert.equal(await mapGrp.getByRole("button").first().getAttribute("aria-pressed"), "true", "carte : Aujourd'hui par défaut");
     await page.getByRole("button", { name: "Jour précédent" }).waitFor();
 
+    await page.locator("#location-history-drawer > summary").click();
     const tripsGrp = page.getByRole("group", { name: "Période de l’historique des trajets" });
     await verifierSelecteur(page, tripsGrp, false);
 

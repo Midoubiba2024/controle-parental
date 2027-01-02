@@ -185,6 +185,11 @@ const traits = (page) => page.locator(".map-frame .leaflet-overlay-pane svg path
 /** L'anneau du lieu désigné : la seule forme de la carte qui ne prend pas le clic. */
 const anneaux = (page) => page.locator(".map-frame .leaflet-overlay-pane svg path:not(.leaflet-interactive)").count();
 const derniere = (s, nom) => s.recues(nom).at(-1)?.corps;
+const ouvrirTiroir = async (page, id) => {
+  const resume = page.locator(`#${id} > summary`);
+  await resume.waitFor();
+  if (!(await page.locator(`#${id}`).evaluate((d) => d.open))) await resume.click();
+};
 const joursAEffacer = (page) => page.locator("#positions-history tbody tr");
 const aucuneErreur = async (page, quoi) => egal(await page.locator("main .msg.error, main [role=alert]").count(), 0, `${quoi} : aucun message d'erreur`);
 
@@ -371,15 +376,16 @@ cas("P18 — Historique des trajets : carte en fin de page, Aujourd'hui par déf
     }
   });
 
+  await ouvrirTiroir(page, "location-history-drawer");
   const carteTrajets = page.getByTestId("trips-history-card");
   await carteTrajets.waitFor();
-  // Placée en fin de page, après « Historique des positions » et « Arrivées & départs ».
-  const [yPositions, yPassages, yTrajets] = await Promise.all([
+  // Placée après « Historique des positions » dans le tiroir repliable (Audit #11, r11), sous la carte.
+  const [yCarte, yPositions, yTrajets] = await Promise.all([
+    page.locator(".map-frame").first().boundingBox().then((b) => b.y + b.height),
     page.locator("#positions-history").boundingBox().then((b) => b.y),
-    page.locator(".card", { has: page.getByRole("heading", { name: /Arrivées & départs/ }) }).boundingBox().then((b) => b.y),
     carteTrajets.boundingBox().then((b) => b.y),
   ]);
-  verifier(yTrajets > yPositions && yTrajets > yPassages, `carte attendue après Historique des positions et Arrivées & départs (${yPositions}, ${yPassages}, ${yTrajets})`);
+  verifier(yTrajets > yPositions && yPositions > yCarte, `carte attendue après Historique des positions sous la carte (${yCarte}, ${yPositions}, ${yTrajets})`);
 
   // Mention claire sur l'effacement lié aux positions.
   await carteTrajets.getByText(/Effacer un jour.*positions.*efface aussi ses trajets/i).waitFor();
@@ -439,6 +445,7 @@ cas("D06 — Effacer un jour vide la sélection d'arrêt, son anneau sur la cart
   await jusquA(async () => (await anneaux(page)) === 1, "arrêt entouré sur la carte");
   await page.getByTestId("exact-address-bar").waitFor();
   // Effacer hier depuis « Historique des positions ».
+  await ouvrirTiroir(page, "location-history-drawer");
   await joursAEffacer(page).filter({ hasText: jourEtMois(1) }).locator("input.row-check").check();
   const outils = page.locator('.erase-bar[data-erase="locations"]');
   await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
@@ -462,6 +469,7 @@ cas("D08 — Recentrer et Tout voir retirent la sélection d'arrêt ; une relect
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
   const ecole = page.getByRole("button", { name: /Arrêt — École des Tilleuls de 08:45/ });
   const effacerJour = async (n) => {
+    await ouvrirTiroir(page, "location-history-drawer");
     await joursAEffacer(page).filter({ hasText: jourEtMois(n) }).locator("input.row-check").check();
     const outils = page.locator('.erase-bar[data-erase="locations"]');
     await outils.getByRole("button", { name: "Supprimer la sélection" }).click();
@@ -660,6 +668,7 @@ cas("D11 — L'historique des trajets se rafraîchit quand sa période contient 
   // Carte sur une période passée (« Hier ») ; Historique des trajets sur « 7 jours » (contient aujourd'hui).
   await choisir(page, "Hier");
   await resultat(page).getByText("33 positions · 4 arrêts · 2 trajets").waitFor();
+  await ouvrirTiroir(page, "location-history-drawer");
   const carteTrajets = page.getByTestId("trips-history-card");
   await carteTrajets.getByRole("button", { name: "7 jours", exact: true }).click();
   await jusquA(async () => (await carteTrajets.locator(".trip-history-item").count()) === 2, "2 trajets sur 7 jours (hier)");
@@ -815,6 +824,7 @@ cas("Conservation : une période plus longue que la durée gardée est dite, le 
 
 cas("Conservation : fréquence serrée et longue durée, le nombre de positions gardées est annoncé", "location",
   (t) => { hierEtAujourdhui(t); Object.assign(t.location_settings[0], { periodic_interval_sec: 60, retention_days: 90 }); }, async ({ page }) => {
+    await ouvrirTiroir(page, "location-settings-drawer");
     const annonce = page.getByTestId("volume-hint");
     await annonce.waitFor();
     egal(propre(await annonce.innerText()).startsWith("À cette fréquence, 90 jours de conservation font environ 130 000 positions gardées."), true, "ordre de grandeur annoncé");
@@ -831,6 +841,7 @@ const beaucoup = (t) => {
   t.location_settings[0].retention_days = 90;
 };
 cas("Effacer : la liste des jours vient du serveur, au-delà des 1 000 dernières positions, et un jour effacé ne reste nulle part", "location", beaucoup, async ({ s, page }) => {
+  await ouvrirTiroir(page, "location-history-drawer");
   await jusquA(async () => (await joursAEffacer(page).count()) === 3, "trois jours listés (les 1 000 dernières positions n'en montrent qu'un)");
   egal((await joursAEffacer(page).allInnerTexts()).map(propre), [
     `${jourEtMois(0)} de 00:00 à 00:01 1100`,
@@ -864,6 +875,7 @@ const commeAvant = async (page) => {
   egal(await periode(page).count(), 0, "pas de choix Jour / Semaine / Mois");
   await jours.nth(2).click();
   await page.getByText("Trajet du jour sélectionné (33 points).").waitFor();
+  await ouvrirTiroir(page, "location-history-drawer");
   egal(await joursAEffacer(page).count(), 2, "jours à effacer : ceux des positions chargées");
   await aucuneErreur(page, "serveur pas encore à jour");
 };

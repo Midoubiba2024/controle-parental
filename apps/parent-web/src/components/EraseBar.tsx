@@ -288,15 +288,17 @@ export function EraseBar({
   );
 }
 
-/** Case à cocher d'une ligne. Désactivée (avec sa raison) pour un élément protégé. */
+/** Case à cocher d'une ligne (zone tactile ≥ 44 × 44 px, Audit #11). Désactivée (avec sa raison) pour un élément protégé. */
 export function RowCheck({ sel, id, label, protectedReason }: {
   sel: EraseSelection; id: string; label: string; protectedReason?: string | null;
 }) {
   const { t } = useI18n();
   return (
-    <input type="checkbox" className="row-check" checked={sel.has(id)} disabled={!!protectedReason}
-      title={protectedReason ?? undefined}
-      aria-label={protectedReason ? `${t("erase.selectRow", { label })} — ${protectedReason}` : t("erase.selectRow", { label })}
-      onChange={() => sel.toggle(id)} />
+    <label className={`row-check-hit${protectedReason ? " is-disabled" : ""}`} title={protectedReason ?? undefined}>
+      <input type="checkbox" className="row-check" checked={sel.has(id)} disabled={!!protectedReason}
+        title={protectedReason ?? undefined}
+        aria-label={protectedReason ? `${t("erase.selectRow", { label })} — ${protectedReason}` : t("erase.selectRow", { label })}
+        onChange={() => sel.toggle(id)} />
+    </label>
   );
 }

@@ -915,6 +915,7 @@ cas("Localisation : le jour choisi est remis à jour quand on l'efface, sans que
   const jours = page.locator(".card .seg button");
   await jours.nth(2).click();
   egal(await jours.nth(2).getAttribute("aria-pressed"), "true", "jour choisi");
+  await page.locator("#location-history-drawer > summary").click();
   const outils = barre(page, "locations");
   await page.locator("#positions-history input.row-check").nth(1).check();
   await amener(page, outils, 250);
@@ -929,6 +930,7 @@ cas("Localisation : le jour choisi est remis à jour quand on l'efface, sans que
 
 cas("Localisation : tout effacer garde la barre, son message et la page en place", "location",
   (t) => { troisJours(t); t.geofences = []; }, async ({ s, page }) => {
+    await page.locator("#location-history-drawer > summary").click();
     const outils = barre(page, "locations");
     await amener(page, outils, 250);
     const relecture = s.retenir("GET location_fixes");
@@ -945,6 +947,7 @@ cas("Localisation : tout effacer garde la barre, son message et la page en place
   });
 
 cas("Localisation : effacer les entrées et sorties garde la barre et son message", "location", null, async ({ page }) => {
+  await page.locator("#location-zones-drawer > summary").click();
   const outils = barre(page, "zones");
   await amener(page, outils, 250);
   const avant = await toutEffacer(outils);
@@ -1039,10 +1042,16 @@ for (const [vue, sorte, texte, preparer] of [
 
 /* ======================= Localisation : partage de position ======================= */
 // La carte était dans « Sécurité / SOS » jusqu'au 27/12/2026 (demande du parent).
-const partage = (page) => page.locator(".card", { has: page.getByRole("heading", { name: /^Partage de position/ }) });
+const partage = (page) => page.locator("#location-settings-drawer");
+const ouvrirPartage = async (page) => {
+  const d = page.locator("#location-settings-drawer");
+  await d.locator("> summary").waitFor();
+  if (!(await d.evaluate((el) => el.open))) await d.locator("> summary").click();
+};
 const reglagePosition = (s) => s.tables.location_settings[0];
 
 cas("Localisation : précision et conservation changent tout de suite, l'une après l'autre", "location", null, async ({ s, page }) => {
+  await ouvrirPartage(page);
   const envoi = s.retenir("POST location_settings", { moment: "avant", fois: 1 });
   const precision = partage(page).getByLabel("Précision");
   const garder = partage(page).getByLabel("Conservation");
@@ -1061,6 +1070,7 @@ cas("Localisation : précision et conservation changent tout de suite, l'une apr
 });
 
 cas("Localisation : fréquence de la position affichée tout de suite, sans perdre le focus", "location", null, async ({ s, page }) => {
+  await ouvrirPartage(page);
   const envoi = s.retenir("POST location_settings", { moment: "avant", fois: 1 });
   const frequence = partage(page).getByLabel("Fréquence");
   await frequence.focus();
@@ -1074,6 +1084,7 @@ cas("Localisation : fréquence de la position affichée tout de suite, sans perd
 });
 
 cas("Localisation : réglage de position refusé → retour à la valeur du serveur, message à côté", "location", null, async ({ s, page }) => {
+  await ouvrirPartage(page);
   s.refuser("POST location_settings", { ...REFUS, fois: 1 });
   const mode = partage(page).getByLabel("Mode de partage");
   await mode.selectOption("off");
@@ -1091,6 +1102,7 @@ cas("Sécurité / SOS : plus de carte « Partage de position » (elle est dans L
 });
 
 cas("Localisation : « Partage de position » sous la carte, avec ses quatre réglages", "location", null, async ({ page }) => {
+  await ouvrirPartage(page);
   await partage(page).getByLabel("Mode de partage").waitFor();
   const [carte, reglage] = [await page.locator(".map-frame").first().boundingBox(), await partage(page).boundingBox()];
   verifier(reglage.y > carte.y + carte.height, "le réglage du partage n'est pas sous la carte");
