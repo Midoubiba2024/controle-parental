@@ -10,6 +10,7 @@ on:
       - lot-chiffre/1-preuve
     paths:
       - "essais/chiffrement/**"
+      - "!essais/chiffrement/RESULTATS.md"
       - ".github/workflows/preuve-chiffrement.yml"
 
 permissions:
