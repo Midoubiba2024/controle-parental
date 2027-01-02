@@ -1,0 +1,98 @@
+# Propositions de design — Amana (application parent et application enfant)
+
+Toutes les données affichées sont **100 % fictives** (famille DURAND, Léa 6 ans, Inès 9 ans, Hugo 12 ans, `parent@exemple.fr`, samedi 2 janvier 2027).
+Toutes les polices (`Figtree`, `Fraunces`, `Nunito`, police Hafs du Complexe du roi Fahd) et icônes sont sous licence libre et embarquées dans des maquettes HTML autonomes.
+
+## 2a. « Famille & appareils », à refaire
+
+Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px) :
+
+- **Direction A — Fiches par enfant et cartes d'état (★ ma préférence)** :
+  [`direction-A-ordinateur.png`](2a-famille-appareils/direction-A-ordinateur.png) ([HTML](2a-famille-appareils/direction-A-ordinateur.html)) ·
+  [`direction-A-telephone.png`](2a-famille-appareils/direction-A-telephone.png) ([HTML](2a-famille-appareils/direction-A-telephone.html))
+- **Direction B — Tour de contrôle par onglets et tableau de parc** :
+  [`direction-B-ordinateur.png`](2a-famille-appareils/direction-B-ordinateur.png) ([HTML](2a-famille-appareils/direction-B-ordinateur.html)) ·
+  [`direction-B-telephone.png`](2a-famille-appareils/direction-B-telephone.png) ([HTML](2a-famille-appareils/direction-B-telephone.html))
+
+**Ma préférence : Direction A.** Un parent pressé pense d'abord à son enfant (« comment va le téléphone de Léa ? ») : le bandeau de santé en haut signale immédiatement l'unique appareil à vérifier, chaque enfant regroupe ses téléphones avec 3 tuiles scannables (batterie, version Amana, filtre/relevés), et les réglages rares (journal d'audit, code d'invitation) restent repliés sans masquer les adultes dans un autre onglet.
+
+## 2b. Couleur, image et photo par enfant (application parent + enfant 6 et 12 ans)
+
+**★ Version fusionnée recommandée** (regroupe le meilleur de A et de B, pour 3 enfants : Léa 6 ans, Inès 9 ans, Hugo 12 ans ; photo toujours choisie ou prise par l'enfant ou le parent avec les outils du téléphone, jamais automatiquement) :
+
+- Application parent — `Famille & appareils` (où vit la photo et son recadrage) :
+  [`recommandee-parent-famille-ordinateur.png`](2b-identite-photo-enfant/recommandee-parent-famille-ordinateur.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-famille-ordinateur.html)) ·
+  [`recommandee-parent-famille-telephone.png`](2b-identite-photo-enfant/recommandee-parent-famille-telephone.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-famille-telephone.html))
+- Application parent — `Accueil` (bouton « Tous », 3 enfants, Alertes et carte avec anneaux) et bandeau `Règles & pauses` :
+  [`recommandee-parent-vues-ordinateur.png`](2b-identite-photo-enfant/recommandee-parent-vues-ordinateur.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-vues-ordinateur.html)) ·
+  [`recommandee-parent-accueil-telephone.png`](2b-identite-photo-enfant/recommandee-parent-accueil-telephone.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-accueil-telephone.html))
+- Application enfant (6 ans et 12 ans — `Mon style`, recadrage au doigt, aperçu « Chez Papa et Maman ») :
+  [`recommandee-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/recommandee-enfant-6-et-12-ans.png) ([HTML](2b-identite-photo-enfant/recommandee-enfant-6-et-12-ans.html))
+
+*(Note : les onglets de l'application enfant suivent l'ordre réel affiché par `ChildApp.kt` + `strings.xml` + `strings_messages.xml` : Accueil, Échanges, Coran, Mes données, Règles ; le menu parent suit exactement `Dashboard.tsx` et `fr.ts`.)*
+
+**Contraste WCAG AA vérifié (≥ 4,5:1) sur les 5 thèmes, en clair et en sombre** (le prénom reste toujours écrit à côté de la couleur) :
+
+| Thème | Clair (bouton / pastille / bandeau) | Sombre (bouton / pastille / bandeau) |
+|---|---|---|
+| **Amana** | 9,5:1 / 9,2:1 / 11,5:1 | 10,5:1 / 9,1:1 / 11,4:1 |
+| **Princesse** | 6,7:1 / 7,9:1 / 8,6:1 | 9,9:1 / 9,5:1 / 12,2:1 |
+| **Océan** | 6,4:1 / 7,9:1 / 8,6:1 | 10,5:1 / 9,3:1 / 12,4:1 |
+| **Forêt** | 7,0:1 / 8,0:1 / 8,6:1 | 10,6:1 / 9,6:1 / 13,1:1 |
+| **Nuit étoilée** | 11,4:1 / 10,9:1 / 12,1:1 | 10,0:1 / 9,5:1 / 13,0:1 |
+
+**Les deux pistes initiales conservées à côté pour comparaison** :
+- Direction A : [`direction-A-parent-ordinateur.png`](2b-identite-photo-enfant/direction-A-parent-ordinateur.png) · [`direction-A-parent-telephone.png`](2b-identite-photo-enfant/direction-A-parent-telephone.png) · [`direction-A-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-A-enfant-6-et-12-ans.png)
+- Direction B : [`direction-B-parent-ordinateur.png`](2b-identite-photo-enfant/direction-B-parent-ordinateur.png) · [`direction-B-parent-telephone.png`](2b-identite-photo-enfant/direction-B-parent-telephone.png) · [`direction-B-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-B-enfant-6-et-12-ans.png)
+
+## Partie 1. Contrôle du design de toute l'application parent (`apps/parent-web`)
+
+- **Planches comparatives pour le parent (avant / après, lisibles sur téléphone)** :
+  [`pour-le-parent-1.png`](1-audit-parent/pour-le-parent-1.png) ·
+  [`pour-le-parent-2.png`](1-audit-parent/pour-le-parent-2.png) ·
+  [`pour-le-parent-3.png`](1-audit-parent/pour-le-parent-3.png) ·
+  [`pour-le-parent-4.png`](1-audit-parent/pour-le-parent-4.png)
+- **Rapport détaillé des 12 recommandations avant / après** : [`1-audit-parent/AUDIT.md`](1-audit-parent/AUDIT.md)
+- **Planches des 16 pages photographiées sur le build local** (Playwright + réseau simulé e2e) :
+  [`planche-1440-clair.png`](1-audit-parent/captures/planche-1440-clair.png) ·
+  [`planche-1440-sombre.png`](1-audit-parent/captures/planche-1440-sombre.png) ·
+  [`planche-390-clair.png`](1-audit-parent/captures/planche-390-clair.png) ·
+  [`planche-390-sombre.png`](1-audit-parent/captures/planche-390-sombre.png)
+
+## 2c. Application enfant, « Mon Coran »
+
+Digne, sobre et sans aucune décoration sur la page de lecture (pas de motif zellige autour des ayas). Le texte coranique, les noms phonétiques (`Al-Mulk`), les numéros de page du mushaf de Médine (`Page 562`, `Page 563`) et les repères de tajwid sont extraits directement des fichiers officiels de la branche `lot-coran/2-mon-coran` (`hafs-texte.csv`, `hafs-reperes.txt`, `sourates.txt`), jamais retapés ni modifiés, affichés avec la police officielle `coran_hafs.ttf` (Complexe du roi Fahd) et les encres exactes de `TajwidColors.kt`, alignés à droite sans espaces étirés :
+
+- **Lecture « Comme un livre »** (n° 34 — couleurs du tajwid allumées par défaut, défilement dans la page 562 si elle dépasse l'écran du téléphone, changement de page du mushaf `Page 562` → `Page 563`, double page de droite à gauche sur tablette/ordinateur) :
+  - Téléphone (clair et sombre) : [`comme-un-livre-telephone.png`](2c-mon-coran/comme-un-livre-telephone.png) ([HTML](2c-mon-coran/comme-un-livre-telephone.html)) · [`comme-un-livre-telephone-sombre.png`](2c-mon-coran/comme-un-livre-telephone-sombre.png) ([HTML](2c-mon-coran/comme-un-livre-telephone-sombre.html))
+  - Téléphone (couleurs du tajwid éteintes) : [`comme-un-livre-sans-couleurs-telephone.png`](2c-mon-coran/comme-un-livre-sans-couleurs-telephone.png) ([HTML](2c-mon-coran/comme-un-livre-sans-couleurs-telephone.html))
+  - Tablette / ordinateur (double page 562–563) : [`comme-un-livre-tablette-pc.png`](2c-mon-coran/comme-un-livre-tablette-pc.png) ([HTML](2c-mon-coran/comme-un-livre-tablette-pc.html))
+- **« Coran en grand »** (n° 39 — plein écran nu, couleurs du tajwid actives, Page 562, bouton « Sortir » toujours visible) :
+  - Téléphone (clair et sombre) : [`coran-en-grand-telephone.png`](2c-mon-coran/coran-en-grand-telephone.png) ([HTML](2c-mon-coran/coran-en-grand-telephone.html)) · [`coran-en-grand-telephone-sombre.png`](2c-mon-coran/coran-en-grand-telephone-sombre.png) ([HTML](2c-mon-coran/coran-en-grand-telephone-sombre.html))
+  - Tablette / ordinateur : [`coran-en-grand-tablette-pc.png`](2c-mon-coran/coran-en-grand-tablette-pc.png) ([HTML](2c-mon-coran/coran-en-grand-tablette-pc.html))
+
+## 2d. Notification du matin (n° 30) et exception pour un seul soir (n° 11)
+
+Conçues pour 3 enfants (Léa 6 ans, Inès 9 ans, Hugo 12 ans), avec la règle couleur unifiée (action positive en bleu nuit, action secondaire neutre, rouge réservé au SOS et aux suppressions) et les vrais libellés de `Réglages › Alertes et notifications` et `Règles & pauses › Plannings` :
+
+- **Notification du matin (n° 30)** — temps d'écran d'hier et prochaine règle du jour, heure au choix, mode discret sur écran verrouillé (n° 14) et aperçu sur téléphone :
+  [`notification-matin-telephone.png`](2d-matin-et-exception/notification-matin-telephone.png) ([HTML](2d-matin-et-exception/notification-matin-telephone.html)) ·
+  [`notification-matin-ordinateur.png`](2d-matin-et-exception/notification-matin-ordinateur.png) ([HTML](2d-matin-et-exception/notification-matin-ordinateur.html))
+- **Exception pour un seul soir (n° 11)** — décale le coucher pour ce soir uniquement (un ou plusieurs enfants), sans modifier les plannings habituels, retour automatique le lendemain et carte transparente sur l'accueil de l'enfant :
+  [`exception-soir-telephone.png`](2d-matin-et-exception/exception-soir-telephone.png) ([HTML](2d-matin-et-exception/exception-soir-telephone.html)) ·
+  [`exception-soir-ordinateur.png`](2d-matin-et-exception/exception-soir-ordinateur.png) ([HTML](2d-matin-et-exception/exception-soir-ordinateur.html))
+
+## 3a. Messagerie chiffrée de bout en bout (dessin pour décision)
+
+Messages, photos, vidéos, documents et vocaux lisibles uniquement sur les appareils de la famille ; le serveur ne garde qu'une version illisible. **Le SOS reste hors chiffrement** pour partir toujours, et la **limite honnête de la page web** est annoncée avant activation :
+
+- **Première mise en route en 3 étapes** (à quoi ça sert, 12 mots **fictifs d'exemple** à recopier sur papier sans copie automatique ni e-mail + bouton « Imprimer », contrôle de 3 mots) :
+  [`mise-en-route-ordinateur.png`](3a-messagerie-chiffree/mise-en-route-ordinateur.png) ([HTML](3a-messagerie-chiffree/mise-en-route-ordinateur.html)) ·
+  [`mise-en-route-ordinateur-sombre.png`](3a-messagerie-chiffree/mise-en-route-ordinateur-sombre.png) ([HTML](3a-messagerie-chiffree/mise-en-route-ordinateur-sombre.html)) ·
+  [`mise-en-route-telephone.png`](3a-messagerie-chiffree/mise-en-route-telephone.png) ([HTML](3a-messagerie-chiffree/mise-en-route-telephone.html))
+- **Nouvel appareil, deuxième adulte par QR code et phrase perdue** (créer une nouvelle phrase tant qu'un appareil marche, ou repartir à zéro en rouge avec perte définitive annoncée avant) :
+  [`nouvel-appareil-et-secours-ordinateur.png`](3a-messagerie-chiffree/nouvel-appareil-et-secours-ordinateur.png) ([HTML](3a-messagerie-chiffree/nouvel-appareil-et-secours-ordinateur.html)) ·
+  [`nouvel-appareil-et-secours-telephone.png`](3a-messagerie-chiffree/nouvel-appareil-et-secours-telephone.png) ([HTML](3a-messagerie-chiffree/nouvel-appareil-et-secours-telephone.html))
+- **Dans la conversation, des deux côtés** (petit cadenas discret, message pas encore lisible sur cet appareil, 1 phrase à 6 ans / 2 phrases à 12 ans côté enfant sans rien à régler et transparence sur la lecture par les parents) :
+  - Parent : [`conversation-parent-ordinateur.png`](3a-messagerie-chiffree/conversation-parent-ordinateur.png) ([HTML](3a-messagerie-chiffree/conversation-parent-ordinateur.html)) · [`conversation-parent-telephone.png`](3a-messagerie-chiffree/conversation-parent-telephone.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone.html)) · [`conversation-parent-telephone-sombre.png`](3a-messagerie-chiffree/conversation-parent-telephone-sombre.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone-sombre.html))
+  - Enfant (6 ans et 12 ans) : [`conversation-enfant-6-et-12-ans.png`](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.png) ([HTML](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.html))
