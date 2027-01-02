@@ -833,6 +833,8 @@ try {
     const ligne = page.locator(".alert-item");
     const texte = ligne.locator(".alert-text");
     await texte.waitFor();
+    // « Toutes » choisi ici doit encore l'être au retour de la demande.
+    await page.getByRole("button", { name: "Toutes", exact: true }).click();
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       if (process.env.E2E_CAPTURES) await page.screenshot({ path: join(process.env.E2E_CAPTURES, `ligne-${width}.png`) });
@@ -868,6 +870,9 @@ try {
     await page.locator(".app-row.active.step-source").waitFor({ timeout: 5000 });
     assert.equal(await page.locator(".app-row.active .nm").innerText(), cible.app_label);
     await page.goBack();
+    await page.getByText("Tout est lu", { exact: true }).waitFor();
+    await page.getByText("Touchez « Toutes » pour revoir les alertes déjà lues.").waitFor();
+    await page.getByRole("button", { name: "Toutes", exact: true }).click();
     await page.locator(".alert-item").waitFor();
     ok("Installation ouverte sur l’application concernée et retour par le navigateur");
     await context.close();
@@ -892,8 +897,12 @@ try {
     await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Alertes");
     const items = page.locator(".alert-item");
     await items.first().waitFor();          // vue chargée à la demande
-    assert.equal(await items.count(), 5);
     await page.waitForFunction(() => document.querySelectorAll(".alert-item.unread").length === 4, null, { timeout: 5000 });
+    assert.equal(await items.count(), 4);
+    assert.equal(await page.getByRole("button", { name: "Non lues", exact: true }).getAttribute("aria-pressed"), "true");
+    ok("la page s'ouvre sur les alertes non lues");
+    await page.getByRole("button", { name: "Toutes", exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".alert-item").length === 5, null, { timeout: 5000 });
     const text = (await page.locator(".alert-list").allInnerTexts()).join("\n");
     assert.match(text, /Léa a appuyé sur le bouton SOS\./);
     assert.match(text, /Léa est dans la zone « École »\./);
@@ -921,6 +930,9 @@ try {
     await page.getByRole("menuitem", { name: "Tout marquer comme lu" }).click();
     await page.waitForFunction(() => !document.querySelector(".bell-btn .menu-count"));
     assert.equal(await bell.getAttribute("aria-label"), "Alertes");
+    await count(1);
+    await page.getByTestId("alerts-pinned-sos").getByText("Léa a appuyé sur le bouton SOS.").waitFor();
+    ok("un SOS en cours reste affiché, même lu, sans choisir « Toutes »");
     ok("« Marquer comme lue » puis « Tout marquer comme lu » → compteur à zéro");
 
     await page.getByRole("button", { name: "Toutes", exact: true }).click();

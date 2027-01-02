@@ -170,6 +170,8 @@ async function openConsole(state, view, viewport = { width: 1280, height: 900 },
   await page.waitForSelector("main h1");
   await page.waitForLoadState("networkidle").catch(() => {});
   if (view === "settings") await ouvrirReglages(page, "sos");
+  // Ces essais portent sur toutes les alertes : la page s'ouvre sur les non lues.
+  if (view === "alerts") await page.getByRole("button", { name: "Toutes", exact: true }).click();
   return { context, page, errors };
 }
 

@@ -82,11 +82,13 @@ class UsageStatsCollector(private val context: Context) {
         // temps d'écran (ni remontés au parent, ni comptés dans les limites).
         val notScreenTime = SystemPackages(context).notScreenTime()
 
+        val now = System.currentTimeMillis()
         for (offset in 0 until daysBack) {
-            val (dayStart, dayEnd, dayLabel) = dayBounds(offset)
-            // Lot B7 (§4.2) : heure avancée après minuit → ne pas recompter la veille.
-            val effectiveStart = clock?.let { ClockRebase.dayStartFloor(dayStart, dayEnd, it) } ?: dayStart
-            val windows = CollectionWindows.visibleWindows(effectiveStart, dayEnd, notBefore, gaps)
+            val (dayStart, nextDay, dayLabel) = dayBounds(offset)
+            // Lot B7 (§4.2) : heure changée autour de minuit → chaque usage reste dans son jour.
+            val day = ClockRebase.dayWindow(dayStart, nextDay, now, clock ?: ClockRebase.State())
+            if (day.isEmpty()) continue
+            val windows = CollectionWindows.visibleWindows(day.first, day.last + 1, notBefore, gaps)
             if (windows.isEmpty()) continue
             // Agrégation à partir des évènements (durée de premier plan + lancements),
             // sous-fenêtre visible par sous-fenêtre visible.
@@ -129,7 +131,7 @@ class UsageStatsCollector(private val context: Context) {
         return rows
     }
 
-    /** Bornes [minuit, minuit+1j) du jour à J-[offset], + libellé YYYY-MM-DD. */
+    /** Minuit du jour à J-[offset], minuit suivant, + libellé YYYY-MM-DD. */
     private fun dayBounds(offset: Int): Triple<Long, Long, String> {
         val tz = TimeZone.getDefault()
         // Locale.ROOT : calendrier grégorien et chiffres ASCII quelle que soit la langue
@@ -145,7 +147,6 @@ class UsageStatsCollector(private val context: Context) {
             cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH),
         )
         cal.add(Calendar.DAY_OF_YEAR, 1)
-        val end = minOf(cal.timeInMillis, System.currentTimeMillis())
-        return Triple(start, end, label)
+        return Triple(start, cal.timeInMillis, label)
     }
 }

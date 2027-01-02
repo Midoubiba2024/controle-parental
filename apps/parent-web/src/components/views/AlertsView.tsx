@@ -1,5 +1,6 @@
 import { FilterHistory } from "../FilterHistory";
 import { useFilterHistory } from "../../lib/filterHistory";
+import { ReadFilter, type ReadStatus } from "../ReadFilter";
 import { useStepValue, type AlertSource } from "../../lib/navigationSteps";
 import { useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
@@ -82,7 +83,8 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   onNavigate: (view: View, childId: string | null, source: AlertSource) => void;
 }) {
   const { t, fmt } = useI18n();
-  const [status, setStatus] = useStepValue<"all" | "unread">("alerts.status", "all", "filter");
+  // La page s'ouvre sur les alertes non lues ; « Toutes » reste à un appui.
+  const [status, setStatus] = useStepValue<ReadStatus>("alerts.status", "unread", "filter");
   const [type, setType] = useStepValue<AlertType | "">("alerts.type", "", "filter");
   const [child, setChild] = useStepValue("alerts.child", "", "filter");
   const history = useFilterHistory(familyId, child, data.alerts);
@@ -92,10 +94,11 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
     data.alerts.filter((a) => a.type === "sos_ended" && a.source_id).map((a) => a.source_id as string),
   ), [data.alerts]);
 
+  // Un SOS en cours reste affiché même déjà lu : « Non lues » ne doit jamais le cacher.
   const pinnedSos = useMemo(
     () => data.alerts.filter((a) =>
-      isPinnedSos(a, endedSources) && (status === "all" || !isRead(a)) && (!type || a.type === type) && (!child || a.child_id === child)),
-    [data.alerts, endedSources, status, type, child],
+      isPinnedSos(a, endedSources) && (!type || a.type === type) && (!child || a.child_id === child)),
+    [data.alerts, endedSources, type, child],
   );
   const pinnedIds = useMemo(() => new Set(pinnedSos.map((a) => a.id)), [pinnedSos]);
 
@@ -151,7 +154,8 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
   };
 
   if (data.loading) return <ViewSkeleton compact />;
-  const isFiltered = status !== "all" || type !== "" || child !== "";
+  const isFiltered = type !== "" || child !== "";
+  const empty = isFiltered ? "emptyFiltered" : status === "unread" && data.alerts.length > 0 ? "emptyUnread" : "empty";
 
   const renderAlert = (a: ParentAlert, pinned = false) => {
     const filter = a.source_table === "filter_state_events";
@@ -229,7 +233,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
       <section className="card alerts-card" aria-labelledby="alerts-title" {...page}>
         {/* En-tête : titre + direct + pastille non lues + menu « Plus » aligné à droite (PC et mobile). */}
         <EraseBar compact kind="alerts" familyId={familyId} child={eraseChild} sel={sel}
-          onErased={onErased} filtered={status !== "all" || type !== ""}
+          onErased={onErased} filtered={type !== "" || (status !== "all" && data.alerts.some(isRead))}
           selecting={selecting} onSelectingChange={setSelecting}
           heading={
             <div className="alerts-bar-title">
@@ -253,12 +257,8 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
 
         {/* Barre de filtres dédiée, une seule ligne propre sur PC comme sur téléphone. */}
         <div className="alerts-toolbar">
-          <div className="seg alerts-seg" role="group" aria-label={t("views.alerts.filterStatus")}>
-            <button type="button" className={status === "all" ? "on" : ""} aria-pressed={status === "all"}
-              onClick={() => setStatus("all")}>{t("views.alerts.filterAll")}</button>
-            <button type="button" className={status === "unread" ? "on" : ""} aria-pressed={status === "unread"}
-              onClick={() => setStatus("unread")}>{t("views.alerts.filterUnread")}</button>
-          </div>
+          <ReadFilter value={status} onChange={setStatus}
+            all={t("views.alerts.filterAll")} unread={t("views.alerts.filterUnread")} />
           <select className="alerts-type-select" aria-label={t("views.alerts.filterType")} value={type}
             onChange={(e) => setType(isAlertType(e.target.value) ? e.target.value : "")}>
             <option value="">{t("views.alerts.filterAllTypes")}</option>
@@ -287,8 +287,7 @@ export function AlertsView({ data, children, familyId, onNavigate }: {
 
         {filtered.length === 0 && pinnedSos.length === 0 ? (
           <EmptyState icon={BellRing}
-            title={t(isFiltered ? "views.alerts.emptyFilteredTitle" : "views.alerts.emptyTitle")}
-            hint={t(isFiltered ? "views.alerts.emptyFilteredHint" : "views.alerts.emptyHint")} />
+            title={t(`views.alerts.${empty}Title`)} hint={t(`views.alerts.${empty}Hint`)} />
         ) : (
           <>
             {groups.map((g) => (

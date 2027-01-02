@@ -64,6 +64,9 @@ export function PeriodPicker({ period, today, onChange }: {
 
   const isToday = period?.kind === "day" && period.from === today;
   const isYesterday = period?.kind === "day" && period.from === yesterday;
+  // « Ce mois-ci » : toujours le mois d'aujourd'hui, même en venant d'une semaine du mois d'avant.
+  const thisMonth = periodOf("month", today);
+  const isThisMonth = period?.kind === "month" && period.from === thisMonth.from;
 
   return (
     <div className="period-picker">
@@ -80,8 +83,8 @@ export function PeriodPicker({ period, today, onChange }: {
           onClick={() => onChange(periodOf("week", anchor))}>
           {t("views.location.period.week")}
         </button>
-        <button type="button" data-help="period" className={period?.kind === "month" ? "on" : ""} aria-pressed={period?.kind === "month"}
-          onClick={() => onChange(periodOf("month", anchor))}>
+        <button type="button" data-help="period" className={isThisMonth ? "on" : ""} aria-pressed={isThisMonth}
+          onClick={() => onChange(thisMonth)}>
           {t("views.screenTime.periods.month")}
         </button>
         <button type="button" data-help="period" className={period?.kind === "custom" ? "on" : ""} aria-pressed={period?.kind === "custom"}

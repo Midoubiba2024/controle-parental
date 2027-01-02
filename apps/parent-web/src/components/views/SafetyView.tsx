@@ -12,6 +12,8 @@ import { EmptyState, ViewSkeleton } from "../Ui";
 import { ActionError } from "../ActionError";
 import { SettingCheck } from "../SettingCheck";
 import { EraseBar, RowCheck } from "../EraseBar";
+import { ReadFilter, type ReadStatus } from "../ReadFilter";
+import { useStepValue } from "../../lib/navigationSteps";
 import { useEraseSelection } from "../../lib/historyErase";
 import type { View } from "../Dashboard";
 import { ic, icSm, safetyCategoryIcon } from "../icons";
@@ -228,7 +230,9 @@ function SignalsCard({ s, erased, onErased, familyId, child }: {
   const { t } = useI18n();
   const { open } = useAlertSubjects();
   const marking = useActions();
-  const sel = useEraseSelection(s.signals.map((x) => x.id));
+  const [status, setStatus] = useStepValue<ReadStatus>("wellbeing.signals.status", "unread", "filter");
+  const shown = status === "unread" ? s.signals.filter((x) => !x.acknowledged_at) : s.signals;
+  const sel = useEraseSelection(shown.map((x) => x.id));
   return (
     <div className="card" style={{ gridColumn: "1 / -1" }}>
       <h2>{t("views.wellbeing.signals.title")} <span className="muted small">{t("views.wellbeing.signals.subtitle")}</span></h2>
@@ -236,10 +240,17 @@ function SignalsCard({ s, erased, onErased, familyId, child }: {
         <Trans k="views.wellbeing.signals.intro" tags={{ b: (c) => <b>{c}</b> }} />
       </p>
       {(s.signals.length > 0 || erased) && (
-        <EraseBar kind="wellbeing" familyId={familyId} child={child} sel={sel} onErased={onErased} />
+        <EraseBar kind="wellbeing" familyId={familyId} child={child} sel={sel} onErased={onErased}
+          filtered={shown.length < s.signals.length} />
+      )}
+      {s.signals.length > 0 && (
+        <ReadFilter value={status} onChange={setStatus}
+          all={t("views.wellbeing.signals.filterAll")} unread={t("views.wellbeing.signals.filterUnread")} />
       )}
       {s.signals.length === 0 ? (
         <EmptyState icon={FolderOpen} title={t("views.wellbeing.signals.emptyTitle")} hint={t("views.wellbeing.signals.emptyHint")} />
+      ) : shown.length === 0 ? (
+        <EmptyState icon={FolderOpen} title={t("views.alerts.emptyUnreadTitle")} hint={t("views.wellbeing.signals.emptyUnreadHint")} />
       ) : (
         <div className="tbl-wrap"><table className="tbl compact">
           <thead><tr>
@@ -249,7 +260,7 @@ function SignalsCard({ s, erased, onErased, familyId, child }: {
             <th>{t("views.wellbeing.signals.colWhen")}</th><th></th>
           </tr></thead>
           <tbody>
-            {s.signals.map((sig) => (
+            {shown.map((sig) => (
               <tr key={sig.id} style={{ opacity: sig.acknowledged_at ? 0.55 : 1 }}>
                 <td className="col-check"><RowCheck sel={sel} id={sig.id} label={`${safetyCategoryLabel(sig.category)} — ${fmtDateTime(sig.occurred_at)}`} /></td>
                 <td className="wrap">
