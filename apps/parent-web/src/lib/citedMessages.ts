@@ -1,14 +1,27 @@
 /* =============================================================================
    Message cité par une réponse (messages.reply_to). S'il est plus ancien que le
-   fil chargé, il est lu à part ; s'il n'existe plus, on écrit « Message effacé ».
+   fil chargé, il est lu à part par lots de 40 ; s'il n'existe plus, on écrit
+   « Message effacé ». Une panne passagère est réessayée automatiquement.
    ============================================================================= */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
 import type { Message } from "./types";
 
+const CITED_CHUNK = 40;
+const RETRY_DELAYS_MS = [400, 1500, 4000];
+
 export function useCitedMessages(childId: string, messages: readonly Message[]) {
-  // Messages lus à part ; « null » : effacé.
-  const [others, setOthers] = useState<ReadonlyMap<string, Message | null>>(new Map());
+  // Messages lus à part, rattachés à childId ; « null » : effacé.
+  const [cache, setCache] = useState<{ childId: string; map: ReadonlyMap<string, Message | null> }>(() => ({
+    childId,
+    map: new Map(),
+  }));
+  const [retryTick, setRetryTick] = useState(0);
+  const attempts = useRef(0);
+  const others = useMemo(
+    () => (cache.childId === childId ? cache.map : new Map<string, Message | null>()),
+    [cache, childId],
+  );
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
 
   const missing = messages
@@ -17,23 +30,60 @@ export function useCitedMessages(childId: string, messages: readonly Message[]) 
   const wanted = [...new Set(missing)].sort().join(",");
 
   useEffect(() => {
+    attempts.current = 0;
+  }, [childId, wanted]);
+
+  useEffect(() => {
     if (!wanted) return;
     let stale = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const ids = wanted.split(",");
-    void supabase.from("messages").select("*").eq("child_id", childId).in("id", ids).then(({ data, error }) => {
-      if (stale || error) return;
-      const found = new Map(((data ?? []) as Message[]).map((m) => [m.id, m]));
-      setOthers((cur) => {
-        const next = new Map(cur);
-        for (const id of ids) next.set(id, found.get(id) ?? null);
-        return next;
-      });
-    });
-    return () => { stale = true; };
-  }, [wanted, childId]);
+    const onOnline = () => {
+      if (!stale) setRetryTick((n) => n + 1);
+    };
+
+    void (async () => {
+      let failed = false;
+      for (let i = 0; i < ids.length; i += CITED_CHUNK) {
+        if (stale) return;
+        const chunk = ids.slice(i, i + CITED_CHUNK);
+        const { data, error } = await supabase.from("messages").select("*").eq("child_id", childId).in("id", chunk);
+        if (stale) return;
+        if (error) {
+          failed = true;
+          continue;
+        }
+        const found = new Map(((data ?? []) as Message[]).map((m) => [m.id, m]));
+        setCache((cur) => {
+          const next = new Map(cur.childId === childId ? cur.map : undefined);
+          for (const id of chunk) next.set(id, found.get(id) ?? null);
+          return { childId, map: next };
+        });
+      }
+      if (!failed || stale) return;
+      const delay = RETRY_DELAYS_MS[attempts.current];
+      if (delay !== undefined) {
+        attempts.current += 1;
+        timer = setTimeout(() => {
+          if (!stale) setRetryTick((n) => n + 1);
+        }, delay);
+      }
+      window.addEventListener("online", onOnline);
+    })();
+
+    return () => {
+      stale = true;
+      if (timer !== null) clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [wanted, childId, retryTick]);
 
   /** Après une relecture du fil : ce qui a été lu à part est redemandé. */
-  const forget = useCallback(() => setOthers(new Map()), []);
+  const forget = useCallback(() => {
+    attempts.current = 0;
+    setCache({ childId, map: new Map() });
+  }, [childId]);
+
   /** undefined : pas encore connu ; null : effacé. */
   const cited = (id: string): Message | null | undefined => byId.get(id) ?? others.get(id);
   return { cited, forget };

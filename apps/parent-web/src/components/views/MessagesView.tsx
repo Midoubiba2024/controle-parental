@@ -153,7 +153,8 @@ export function MessagesView({ familyId, child, viewerId, obs }: {
   const loadedRef = useRef(false);
   const [selecting, setSelecting] = useState(false);
   // Répondre et réagir (0121). Sur un serveur plus ancien, aucune de ces actions n'apparaît.
-  const { available: canReact, rows: reactionRows, reload: reloadReactions, react } = useMessageReactions(childId);
+  const messageIds = useMemo(() => messages.map((m) => m.id), [messages]);
+  const { available: canReact, rows: reactionRows, reload: reloadReactions, react } = useMessageReactions(childId, messageIds);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -293,7 +294,7 @@ export function MessagesView({ familyId, child, viewerId, obs }: {
       const list = received.current.reduce(withRow, latestMessages((data ?? []) as Message[]));
       setMessages(list);
       forgetCited();
-      void reloadReactions();
+      reloadReactions();
       loadedRef.current = true;
       setLoaded(true);
       void loadAttachmentsByMessage(childId).then((m) => {
