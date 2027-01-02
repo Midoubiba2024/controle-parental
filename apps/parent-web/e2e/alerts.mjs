@@ -80,6 +80,7 @@ function serverState(over = {}) {
     seq: 0,                     // identifiants des abonnements créés
     goneAlways: false,          // le service de push refuse toute adresse (404 / 410)
     legacyServer: false,        // serveur antérieur : « disabled » au lieu de « gone »
+    listeLente: 0,              // délai (ms) de la liste des appareils : réseau lent
     testGone: null,             // essai → 410 : "renew" (une fois), "dead" (puis toute adresse refusée)
     unsubscribeFails: false,    // push_unsubscribe en échec (hors ligne, serveur en panne)
     alerts: [],
@@ -123,7 +124,9 @@ async function mockNetwork(context, state) {
         case "alerts_unread_count": return json(state.alerts.filter((a) => !state.reads.has(a.id)).length);
         case "alerts_mark_read": args.p_ids.forEach((id) => state.reads.add(id)); return json(args.p_ids.length);
         case "alerts_mark_all_read": state.alerts.forEach((a) => state.reads.add(a.id)); return json(state.alerts.length);
-        case "push_subscriptions_list": return json(state.subscriptions.filter((s) => s.owner !== "other").map(({ owner: _o, ...s }) => s));
+        case "push_subscriptions_list":
+          if (state.listeLente) await new Promise((r) => setTimeout(r, state.listeLente));
+          return json(state.subscriptions.filter((s) => s.owner !== "other").map(({ owner: _o, ...s }) => s));
         case "push_subscribe": {
           const hash = await sha256Hex(args.p_endpoint);
           let row = state.subscriptions.find((s) => s.endpoint_hash === hash);
@@ -656,6 +659,8 @@ try {
     await page.getByRole("button", ENABLE).click();
     await page.getByText("Cet appareil reçoit les alertes.").waitFor();
     state.testGone = outcome;
+    // Réseau lent : l'essai suivant ne doit être proposé qu'une fois la nouvelle adresse connue de la page.
+    state.listeLente = 1000;
     await page.getByRole("button", { name: "Envoyer une notification d’essai" }).click();
     if (outcome === "renew") {
       await page.getByText("L’abonnement de cet appareil avait expiré : il vient d’être renouvelé.", { exact: false }).waitFor({ timeout: 8000 });
