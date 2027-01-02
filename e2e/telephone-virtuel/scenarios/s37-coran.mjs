@@ -37,6 +37,26 @@ async function ouvrirAlFatiha(tel) {
   return attendre(tel, "coran-aya-1");
 }
 
+/** Depuis la liste, ouvre une sourate éloignée du début. */
+async function ouvrirSourate(tel, numero) {
+  if (await repere(tel, "coran-retour")) await toucher(tel, "coran-retour");
+  const ligne = await tel.defilerJusqua(null, { identifiant: `coran-sourate-${numero}`, paquet: APPLI, tentatives: 30 });
+  await tel.toucherPoint(ligne.x, ligne.y);
+  return attendre(tel, "coran-retour");
+}
+
+/** Lance la page vers la fin d'une longue sourate (au-dessus du panneau d'écoute) jusqu'à voir `nom`. */
+async function filerJusquA(tel, nom) {
+  const lancer = async (fois) => { for (let i = 0; i < fois; i++) await tel.glisserPage(0.6, 0.2, 80); };
+  for (let essai = 0; essai < 60; essai++) {
+    await lancer(4);
+    if (!(await repere(tel, nom))) continue;
+    await lancer(3);   // jusqu'au bout : le numéro termine l'aya
+    return attendre(tel, nom);
+  }
+  throw new Error(`« ${nom} » introuvable en faisant défiler la sourate.`);
+}
+
 export default {
   id: "S37",
   titre: "Onglet « Mon Coran » : lire, écouter, et toujours accessible",
@@ -45,6 +65,7 @@ export default {
     "S37.2": "Jeu bloqué : « Lire le Coran », sur l'écran de pause, ouvre le Coran, que rien ne recouvre ; l'appel d'urgence (112) reste proposé sur l'écran de pause",
     "S37.3": "« Écouter » : la récitation d'une aya se lance pour de vrai sur le téléphone, puis l'écran revient tout seul à « Écouter »",
     "S37.4": "L'enfant quitte l'appli pendant la récitation : le son s'arrête aussitôt",
+    "S37.5": "Numéros à deux et trois chiffres (Al-Mulk 13, Al-Baqara 286) : texte officiel, avec captures à relire (le sens des chiffres dessinés se juge sur l'image)",
   },
 
   async executer({ tel, verifier, etat }) {
@@ -133,6 +154,28 @@ export default {
         await tel.accueil();
         await jusqua(async () => !(await tel.sonnerie()).lecteurs.length, { delai: 8_000, pas: 500, quoi: "l'arrêt de la récitation après avoir quitté l'appli" });
         return "L'enfant revient à l'accueil d'Android : plus aucun son joué par l'appli.";
+      });
+
+      await verifier("S37.5", async () => {
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel);
+        await ouvrirOnglet(tel, "nav_coran");
+        const verifierAya = async (sourate, aya) => {
+          const affichee = normaliser((await attendre(tel, `coran-aya-${aya}`)).texte);
+          exiger(affichee === normaliser(ayaOfficielle(sourate, aya)), `Aya ${sourate}:${aya} : « ${affichee} » au lieu de « ${ayaOfficielle(sourate, aya)} ».`);
+        };
+
+        await ouvrirSourate(tel, 67);
+        await tel.defilerJusqua(null, { identifiant: "coran-aya-13", paquet: APPLI });
+        await tel.glisserPage(0.55, 0.35, 700);   // les ayas suivantes entrent à l'écran
+        await verifierAya(67, 13);
+        await tel.capture("coran-numeros-13", `Al-Mulk, autour de l'aya 13 : on doit lire ١٣ (13), ١٤, ١٥`);
+
+        await ouvrirSourate(tel, 2);
+        await filerJusquA(tel, "coran-aya-286");
+        await verifierAya(2, 286);
+        await tel.capture("coran-numeros-286", "Fin d'Al-Baqara : on doit lire ٢٨٦ (286)");
+        return "Al-Mulk 13 et Al-Baqara 286 : texte identique au fichier officiel ; les chiffres dessinés sont à relire sur les deux captures.";
       });
     } finally {
       // Jamais de blocage laissé aux scénarios suivants.
