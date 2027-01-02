@@ -322,7 +322,6 @@ fun MyDataScreen(
     }
     val chatLifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     var legacy by remember { mutableStateOf(false) }
-    var missingChatRpc by remember { mutableStateOf(false) }
     var lastOlderRevalidatedAtMs by remember { mutableLongStateOf(0L) }
     var actionErrorAtMs by remember { mutableLongStateOf(0L) }
     val chatLock = remember { Mutex() }
@@ -343,8 +342,7 @@ fun MyDataScreen(
         val before = if (older) beforeItems.lastOrNull() else null
         // Onglet quitté en pleine lecture : ce n'est pas une panne de réseau.
         val page = try {
-            if (opening && tab == ChildTab.MESSAGES) Conversation.openingPage(messageClient::conversation)
-            else messageClient.conversation(before)
+            messageClient.conversation(before)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -364,18 +362,18 @@ fun MyDataScreen(
         } else {
             val slice = Conversation.olderSlice(beforeItems, page, opening)
             if (Conversation.shouldRevalidateOlder(slice.size, lastOlderRevalidatedAtMs, nowElapsed)) {
-                val alive = runCatching { messageClient.existingMessageIds(Conversation.idsToCheck(slice)) }.getOrNull()
+                val alive = runCatching { messageClient.existingMessageIds(slice.map { it.id }) }.getOrNull()
                 if (alive != null) {
                     lastOlderRevalidatedAtMs = nowElapsed
                     revalidatedOlderIds = alive
-                    Conversation.revalidated(slice, alive)
+                    slice.filter { it.id in alive }
                 } else slice
             } else slice
         }
         val items = Conversation.combine(page.items, previous)
         val disappeared = Conversation.disappeared(beforeItems, items, page, older, opening, revalidatedOlderIds)
         cancelRemovedNotifications(disappeared)
-        legacy = Conversation.nextLegacy(legacy, page.modern, missingChatRpc)
+        legacy = Conversation.nextLegacy(legacy, page.modern)
         val unread = items.filter { !it.mine && !it.read }
         val opened = if (tab == ChildTab.MESSAGES) {
             ((if (opening) emptySet() else chat.openedUnread) + unread.map { it.id }).intersect(items.map { it.id }.toSet())
@@ -389,11 +387,6 @@ fun MyDataScreen(
             modern = page.modern && !legacy,
             more = if (!older && previous.isNotEmpty()) chat.more else page.more,
             openedUnread = opened,
-            firstAtOpening = when {
-                tab != ChildTab.MESSAGES -> null
-                opening -> unread.lastOrNull()?.id
-                else -> chat.firstAtOpening
-            },
             actionError = keptError,
         )
         if (tab != ChildTab.MESSAGES || unread.isEmpty()) return@withLock
@@ -411,7 +404,7 @@ fun MyDataScreen(
             var opening = true
             while (true) {
                 readMessages(opening = opening)
-                opening = opening && chat.offline
+                opening = false
                 delay(if (tab == ChildTab.MESSAGES) 5_000 else 15_000)
             }
         }
@@ -1171,10 +1164,7 @@ fun MyDataScreen(
                     } else {
                         val code = (result as? SupabaseClient.GetResult.Error)?.code.orEmpty()
                         val missingRpc = Conversation.isMissingRpcError(code)
-                        if (missingRpc) {
-                            missingChatRpc = true
-                            legacy = true
-                        }
+                        if (missingRpc) legacy = true
                         actionErrorAtMs = BootClock.elapsedMs()
                         chat = chat.copy(modern = chat.modern && !legacy, actionError = when {
                             missingRpc -> R.string.chat_legacy

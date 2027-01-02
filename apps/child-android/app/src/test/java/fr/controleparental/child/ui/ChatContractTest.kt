@@ -3,7 +3,6 @@ package fr.controleparental.child.ui
 import fr.controleparental.child.compliance.RepoFiles
 import fr.controleparental.child.enforce.hideArguments
 import fr.controleparental.child.ui.model.*
-import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.*
@@ -102,39 +101,6 @@ class ChatContractTest {
 
         assertFalse(Conversation.nextLegacy(currentLegacy = true, pageModern = true))
         assertTrue(Conversation.nextLegacy(currentLegacy = true, pageModern = false))
-    }
-
-    @Test fun `une fonction absente reste indisponible après relecture des colonnes`() {
-        assertTrue(Conversation.nextLegacy(currentLegacy = true, pageModern = true, missingRpc = true))
-    }
-
-    @Test fun `relecture des anciennes pages - une citation masquée ailleurs disparaît aussi hors de la page`() {
-        val reply = last.copy(id = "r", replyTo = "ancien", quote = Quote("Bonjour", false))
-        val slice = listOf(reply, last)
-        assertEquals(setOf("r", "m1", "ancien"), Conversation.idsToCheck(slice).toSet())
-        assertEquals(slice, Conversation.revalidated(slice, setOf("r", "m1", "ancien")))
-        assertEquals(listOf(reply.copy(quote = null)), Conversation.revalidated(slice, setOf("r")))
-    }
-
-    @Test fun `ouverture au-delà de 50 non lus, arrêt à la première page contenant un message déjà lu`() = runBlocking {
-        val recent = (100 downTo 51).map { last.copy(id = "m$it", mine = it == 51) }
-        val older = (50 downTo 1).map { last.copy(id = "m$it", read = it < 42) }
-        val cursors = mutableListOf<String?>()
-        val page = requireNotNull(Conversation.openingPage { cursor ->
-            cursors += cursor?.id
-            when (cursor?.id) {
-                null -> ChatPage(recent, more = true, modern = true)
-                "m51" -> ChatPage(older, more = true, modern = true)
-                else -> error("Le reste doit attendre une demande de Léa")
-            }
-        })
-        assertEquals(listOf(null, "m51"), cursors)
-        assertTrue(page.more)
-        assertEquals("m42", page.items.last { !it.mine && !it.read }.id)
-        assertEquals("m1", page.items.last().id)
-        assertNull(Conversation.openingPage { cursor ->
-            if (cursor == null) ChatPage(recent, more = true, modern = true) else null
-        })
     }
 
     @Test fun `messages disparus détectés sans confondre avec la tranche ancienne non relue à l'ouverture`() {
