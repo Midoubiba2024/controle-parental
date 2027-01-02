@@ -84,15 +84,41 @@ Conçues pour 3 enfants (Léa 6 ans, Inès 9 ans, Hugo 12 ans), avec la règle c
 
 ## 3a. Messagerie chiffrée de bout en bout (dessin pour décision)
 
-Messages, photos, vidéos, documents et vocaux lisibles uniquement sur les appareils de la famille ; le serveur ne garde qu'une version illisible. **Le SOS reste hors chiffrement** pour partir toujours, et la **limite honnête de la page web** est annoncée avant activation :
+Alignée sur les remarques de `docs/32-MESSAGERIE-CHIFFREE.md` (§1 et §9) et sur la vraie barre de saisie de l'application enfant (aucun bouton micro direct : l'enfant passe par `+` puis le dictaphone du téléphone). **Le SOS fonctionne séparément**, même sans clé de messagerie, et la **limite de la page web** est annoncée avant activation :
 
-- **Première mise en route en 3 étapes** (à quoi ça sert, 12 mots **fictifs d'exemple** à recopier sur papier sans copie automatique ni e-mail + bouton « Imprimer », contrôle de 3 mots) :
+- **Première mise en route en 3 étapes** (avertissement complet avant activation, 12 mots **fictifs d'exemple** à recopier à la main sans bouton « Imprimer » ni copie automatique ni e-mail, vérification des **12 mots en entier** + confirmation distincte) :
   [`mise-en-route-ordinateur.png`](3a-messagerie-chiffree/mise-en-route-ordinateur.png) ([HTML](3a-messagerie-chiffree/mise-en-route-ordinateur.html)) ·
   [`mise-en-route-ordinateur-sombre.png`](3a-messagerie-chiffree/mise-en-route-ordinateur-sombre.png) ([HTML](3a-messagerie-chiffree/mise-en-route-ordinateur-sombre.html)) ·
   [`mise-en-route-telephone.png`](3a-messagerie-chiffree/mise-en-route-telephone.png) ([HTML](3a-messagerie-chiffree/mise-en-route-telephone.html))
-- **Nouvel appareil, deuxième adulte par QR code et phrase perdue** (créer une nouvelle phrase tant qu'un appareil marche, ou repartir à zéro en rouge avec perte définitive annoncée avant) :
+- **Relier un nouvel appareil et phrase de secours** (même parcours quel que soit l'adulte avec QR code + code à copier toujours proposé sans appareil photo + confirmation réciproque ; remplacement ou nouveau départ avec les textes exacts) :
   [`nouvel-appareil-et-secours-ordinateur.png`](3a-messagerie-chiffree/nouvel-appareil-et-secours-ordinateur.png) ([HTML](3a-messagerie-chiffree/nouvel-appareil-et-secours-ordinateur.html)) ·
   [`nouvel-appareil-et-secours-telephone.png`](3a-messagerie-chiffree/nouvel-appareil-et-secours-telephone.png) ([HTML](3a-messagerie-chiffree/nouvel-appareil-et-secours-telephone.html))
-- **Dans la conversation, des deux côtés** (petit cadenas discret, message pas encore lisible sur cet appareil, 1 phrase à 6 ans / 2 phrases à 12 ans côté enfant sans rien à régler et transparence sur la lecture par les parents) :
+- **Dans la conversation, des deux côtés** (trois sortes de bulles — *Avant le chiffrement*, *Protégée* avec petit cadenas discret, *Impossible à ouvrir* avec les phrases exactes ; 1 phrase à 6 ans / 2 phrases à 12 ans côté enfant sans bouton micro direct) :
   - Parent : [`conversation-parent-ordinateur.png`](3a-messagerie-chiffree/conversation-parent-ordinateur.png) ([HTML](3a-messagerie-chiffree/conversation-parent-ordinateur.html)) · [`conversation-parent-telephone.png`](3a-messagerie-chiffree/conversation-parent-telephone.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone.html)) · [`conversation-parent-telephone-sombre.png`](3a-messagerie-chiffree/conversation-parent-telephone-sombre.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone-sombre.html))
   - Enfant (6 ans et 12 ans) : [`conversation-enfant-6-et-12-ans.png`](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.png) ([HTML](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.html))
+
+## 3b. « Mon Coran », ajouts acceptés côté enfant (6 et 12 ans)
+
+Texte coranique, noms phonétiques (`Al-Fatiha`, `Al-Mulk`, `Ar-Rahman`, `Ya-Sin`, `Al-Ikhlas`), numéros de page du mushaf de Médine et couleurs du tajwid extraits directement de la branche `lot-coran/2-mon-coran` (`hafs-texte.csv`, `hafs-reperes.txt`, `sourates.txt`, `TajwidColors.kt`, police `coran_hafs.ttf`), alignés à droite sans grand espace vide et sans aucun compteur imposé :
+
+- **Répéter en boucle (n° 20) et Marque-pages / Aller à une aya (n° 21)** — 6 ans et 12 ans, clair et sombre :
+  [`boucle-et-marque-pages-6-et-12-ans.png`](3b-coran-ajouts/boucle-et-marque-pages-6-et-12-ans.png) ([HTML](3b-coran-ajouts/boucle-et-marque-pages-6-et-12-ans.html)) ·
+  [`boucle-et-marque-pages-sombre.png`](3b-coran-ajouts/boucle-et-marque-pages-sombre.png) ([HTML](3b-coran-ajouts/boucle-et-marque-pages-sombre.html))
+- **Rappel du moment de Coran (n° 32) et Garder une sourate sans Internet (n° 19)** — heure choisie facultative à 6 ans, place occupée et retrait à 12 ans :
+  [`hors-ligne-et-rappel-6-et-12-ans.png`](3b-coran-ajouts/hors-ligne-et-rappel-6-et-12-ans.png) ([HTML](3b-coran-ajouts/hors-ligne-et-rappel-6-et-12-ans.html))
+- **Explications selon l'âge (n° 42)** — séparées du texte coranique, aucune explication rédigée (`[texte de la source reconnue]` + emplacement de la source), 6 et 12 ans, clair et sombre :
+  [`explications-par-age-6-et-12-ans.png`](3b-coran-ajouts/explications-par-age-6-et-12-ans.png) ([HTML](3b-coran-ajouts/explications-par-age-6-et-12-ans.html)) ·
+  [`explications-par-age-sombre.png`](3b-coran-ajouts/explications-par-age-sombre.png) ([HTML](3b-coran-ajouts/explications-par-age-sombre.html))
+- **Vue tablette / ordinateur** (Page 562 + outils d'étude côte à côte) :
+  [`coran-ajouts-tablette-pc.png`](3b-coran-ajouts/coran-ajouts-tablette-pc.png) ([HTML](3b-coran-ajouts/coran-ajouts-tablette-pc.html))
+
+## 3c. Changer un planning commun pour un seul enfant (n° 13)
+
+Dans `Règles & pauses › Plannings`, quand un planning commun (« Coucher en semaine », partagé par Léa, Inès et Hugo) est modifié pour **Hugo**, deux choix limpides (**« Seulement Hugo »** — crée un planning séparé sans toucher à Léa ni Inès — ou **« Pour tous »**) avec l'effet immédiat sur chacun des 3 téléphones :
+
+- **Ordinateur (clair et sombre)** :
+  [`planning-un-enfant-ordinateur.png`](3c-planning-un-enfant/planning-un-enfant-ordinateur.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-ordinateur.html)) ·
+  [`planning-un-enfant-ordinateur-sombre.png`](3c-planning-un-enfant/planning-un-enfant-ordinateur-sombre.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-ordinateur-sombre.html))
+- **Téléphone (clair et sombre)** :
+  [`planning-un-enfant-telephone.png`](3c-planning-un-enfant/planning-un-enfant-telephone.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-telephone.html)) ·
+  [`planning-un-enfant-telephone-sombre.png`](3c-planning-un-enfant/planning-un-enfant-telephone-sombre.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-telephone-sombre.html))

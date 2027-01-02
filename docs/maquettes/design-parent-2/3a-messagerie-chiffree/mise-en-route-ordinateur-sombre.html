@@ -79,7 +79,8 @@
       --lea-bg: #362856; --lea-ink: #E6DCFF; --lea-bd: #695499;
       --bubble-parent: #5E4399; --bubble-parent-ink: #FFFFFF;
       --bubble-child: #273D48; --bubble-child-ink: #FBF3E6;
-      --locked-bg: #243742; --locked-bd: #4E6A78;
+      --bubble-old: #23333D; --bubble-old-bd: #465F6D;
+      --locked-bg: #243742; --locked-bd: #567382;
       --strip: #0E1920;
      }
   html, body {
@@ -115,7 +116,7 @@
 
   .main { padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-  .page-title { font-family: "Fraunces", Georgia, serif; font-size: 25px; font-weight: 700; color: var(--ink); margin: 0; line-height: 1.15; }
+  .page-title { font-family: "Fraunces", Georgia, serif; font-size: 24px; font-weight: 700; color: var(--ink); margin: 0; line-height: 1.15; }
   .page-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
   .topbar-right { display: flex; align-items: center; gap: 8px; }
   .icon-pill {
@@ -129,8 +130,8 @@
     background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
     padding: 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
   }
-  .h2 { font-family: "Fraunces", Georgia, serif; font-size: 18px; font-weight: 700; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; color: var(--ink); }
-  .sub { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.45; }
+  .h2 { font-family: "Fraunces", Georgia, serif; font-size: 17.5px; font-weight: 700; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; color: var(--ink); }
+  .sub { font-size: 12.8px; color: var(--muted); margin: 0; line-height: 1.45; }
 
   .btn-primary {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -171,19 +172,17 @@
   .box.neutral { background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); }
 
   /* Grille 12 mots fictifs */
-  .words-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0; }
+  .words-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 8px 0; }
   .word-cell {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
     padding: 7px 9px; display: flex; align-items: center; gap: 6px; font-size: 13px;
   }
+  .word-cell.verify {
+    background: var(--neutral-bg); border: 1.5px solid var(--border-strong); padding: 6px 8px; justify-content: space-between;
+  }
   .word-num { font-size: 11px; font-weight: 800; color: var(--muted); min-width: 18px; }
   .word-txt { font-weight: 700; color: var(--ink); }
 
-  .input-slot {
-    min-height: 44px; padding: 0 12px; border-radius: 11px; border: 1.5px solid var(--border-strong);
-    background: var(--neutral-bg); color: var(--ink); font-size: 14px; font-weight: 700;
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  }
   .check-line {
     display: flex; align-items: flex-start; gap: 10px; padding: 10px 11px; border-radius: 12px;
     background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; line-height: 1.4;
@@ -207,21 +206,27 @@
   .mob-btn {
     width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--border);
     background: var(--neutral-bg); color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
   }
   .stage-sep {
     background: var(--strip); color: #FBF3E6; padding: 7px 14px; font-size: 12px; font-weight: 700;
     display: flex; align-items: center; justify-content: space-between;
   }
+  .code-box {
+    padding: 8px 10px; border-radius: 10px; background: var(--neutral-bg); border: 1.5px solid var(--border-strong);
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--ink);
+    letter-spacing: 0.03em; word-break: break-all; line-height: 1.4;
+  }
 
   body { width: 1440px; }
   .steps-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
-  .step-card { display: flex; flex-direction: column; gap: 12px; }
+  .step-card { display: flex; flex-direction: column; gap: 11px; }
   .step-foot { margin-top: auto; padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
-  .bullet { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+  .bullet { display: flex; align-items: flex-start; gap: 8px; font-size: 12.6px; line-height: 1.42; color: var(--ink); }
   .bullet svg { flex-shrink: 0; margin-top: 2px; }
 </style></head><body>
   <div class="mockup-strip">
-    <span>MAQUETTE · 3a Messagerie verrouillée de bout en bout — Première mise en route en 3 étapes (sombre · 1440 px)</span>
+    <span>MAQUETTE · 3a Messagerie chiffrée de bout en bout — Première mise en route en 3 étapes (sombre · 1440 px)</span>
     <span class="mockup-pill">12 mots FICTIFS (exemple) · Famille DURAND</span>
   </div>
 
@@ -315,8 +320,8 @@
     <main class="main">
       <div class="topbar">
         <div>
-          <h1 class="page-title">Réglages · Messages verrouillés de bout en bout</h1>
-          <div class="page-sub">Samedi 2 janvier 2027 · Parcours de première mise en route (3 étapes successives)</div>
+          <h1 class="page-title">Réglages · Messages chiffrés de bout en bout</h1>
+          <div class="page-sub">Samedi 2 janvier 2027 · Conversation de Léa · Première mise en route (chaque adulte a sa propre feuille de 12 mots)</div>
         </div>
         <div class="topbar-right">
           <div class="icon-pill"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg> Sombre</div>
@@ -325,62 +330,57 @@
       </div>
 
       <div class="steps-3">
-        <!-- ÉTAPE 1 : À quoi ça sert + SOS + limite honnête page web -->
+        <!-- ÉTAPE 1 : À quoi ça sert + avertissement exact de docs/32 §1 -->
         <section class="card step-card">
           <div style="display:flex;align-items:center;gap:10px">
             <span class="step-num">1</span>
             <div>
-              <div style="font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase">Étape 1 sur 3</div>
-              <h2 class="h2" style="margin:0;font-size:17px">À quoi ça sert ?</h2>
+              <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase">Étape 1 sur 3</div>
+              <h2 class="h2" style="margin:0;font-size:17px">À lire avant d’activer</h2>
             </div>
           </div>
 
           <p class="sub">
-            Les textes, photos, vidéos, documents et vocaux échangés dans Amana sont verrouillés sur l’appareil qui envoie et ouverts seulement sur les appareils de votre famille.
+            Chaque nouveau texte, photo, vidéo, document ou vocal est protégé sur l’appareil qui l’envoie. Seuls vos appareils déjà reliés et le téléphone de Léa peuvent l’ouvrir.
           </p>
 
-          <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px">
-            <div class="bullet"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> <span><strong>Illisible sur le serveur</strong> : personne dehors ne peut lire vos échanges.</span></div>
-            <div class="bullet"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg> <span><strong>Le SOS reste en dehors</strong> : une alerte d’urgence n’est pas verrouillée, pour partir toujours, même sans clé.</span></div>
-            <div class="bullet"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> <span><strong>Les enfants n’ont rien à régler</strong> : leurs téléphones reçoivent la clé automatiquement.</span></div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div class="bullet"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> <span><strong>Un parent doit vérifier chaque téléphone une fois.</strong> Chaque enfant a ses propres clés.</span></div>
+            <div class="bullet"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg> <span><strong>Le SOS fonctionne séparément, même sans clé de messagerie.</strong></span></div>
+          </div>
+
+          <div class="box sand" style="flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:7px;font-weight:800"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Avertissement important</div>
+            <div>Si vous perdez tous vos appareils déjà reliés et votre phrase de secours, vous risquez de perdre vos anciens messages. Nous ne pouvons pas les déverrouiller pour vous. Notez votre phrase sur papier et rangez-la en lieu sûr.</div>
+            <div>Les anciens échanges envoyés en clair le restent jusqu’à leur effacement.</div>
           </div>
 
           <div class="box neutral">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-            <div>
-              <strong>Limite honnête (page web)</strong><br>
-              L’application parent est une page web. Le verrouillage protège ce qui est gardé sur le serveur, mais dépend de votre navigateur et du site qui vous ouvre la page.
-            </div>
-          </div>
-
-          <div class="box sand">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-            <div>
-              <strong>À savoir avant d’activer :</strong> si vous perdez tous vos appareils en règle <em>et</em> votre phrase sur papier, les anciens messages resteront illisibles.
-            </div>
+            <div><strong>Limite de la page web :</strong> le site qui ouvre cette page pourrait lire vos messages s’il était modifié par une personne malveillante.</div>
           </div>
 
           <div class="step-foot">
-            <div class="btn-primary">Continuer vers la phrase de secours <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></div>
+            <div class="btn-primary">Continuer vers ma phrase sur papier <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></div>
             <div class="btn-neutral">Plus tard</div>
           </div>
         </section>
 
-        <!-- ÉTAPE 2 : Phrase de secours (12 mots FICTIFS, zéro copier/mail, Imprimer) -->
+        <!-- ÉTAPE 2 : 12 mots FICTIFS à recopier sur papier — PAS de bouton Imprimer ni Copier -->
         <section class="card step-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <div style="display:flex;align-items:center;gap:10px">
               <span class="step-num">2</span>
               <div>
-                <div style="font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase">Étape 2 sur 3</div>
-                <h2 class="h2" style="margin:0;font-size:17px">Votre phrase de secours</h2>
+                <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase">Étape 2 sur 3</div>
+                <h2 class="h2" style="margin:0;font-size:17px">Noter les 12 mots</h2>
               </div>
             </div>
             <span class="badge sand">Exemple fictif</span>
           </div>
 
           <p class="sub">
-            Recopiez ces 12 mots dans l’ordre sur une feuille de papier et rangez-la en lieu sûr. Elle sert à rouvrir vos messages si vous changez d’appareil.
+            Recopiez ces 12 mots à la main, dans l’ordre et avec leurs accents, sur une feuille de papier. Cette feuille est personnelle (chaque adulte garde la sienne).
           </p>
 
           <div class="words-grid">
@@ -399,51 +399,91 @@
 
           <div class="box neutral" style="font-size:12px">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
-            <span><strong>Mots d’exemple (fictifs)</strong>. Pour votre sécurité, ces mots ne sont ni copiés dans le presse-papiers ni envoyés par e-mail.</span>
+            <span><strong>Mots d’exemple (fictifs)</strong>. Pour votre sécurité : pas d’impression, pas de copie automatique et aucun envoi par e-mail. Les mots seront masqués à l’étape suivante.</span>
+          </div>
+
+          <div class="box green" style="font-size:12px">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>La feuille ne quitte jamais cet appareil : personne ne peut vous la renvoyer si vous la perdez.</span>
           </div>
 
           <div class="step-foot">
-            <div class="btn-neutral"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Imprimer cette feuille</div>
-            <div class="btn-primary">J’ai noté les 12 mots sur papier <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></div>
+            <div class="btn-primary">J’ai recopié les 12 mots sur papier <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></div>
+            <div class="btn-neutral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg> Retour</div>
           </div>
         </section>
 
-        <!-- ÉTAPE 3 : Contrôle de 3 mots + confirmation finale -->
+        <!-- ÉTAPE 3 : Vérification des DOUZE mots en entier + confirmation explicite distincte -->
         <section class="card step-card">
           <div style="display:flex;align-items:center;gap:10px">
             <span class="step-num">3</span>
             <div>
-              <div style="font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase">Étape 3 sur 3</div>
-              <h2 class="h2" style="margin:0;font-size:17px">Vérifier 3 mots</h2>
+              <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase">Étape 3 sur 3</div>
+              <h2 class="h2" style="margin:0;font-size:17px">Vérifier les 12 mots</h2>
             </div>
           </div>
 
           <p class="sub">
-            Tapez 3 mots depuis votre papier pour être sûr qu’ils sont bien lisibles et dans le bon ordre.
+            Retapez vos <strong>12 mots dans l’ordre</strong> depuis votre feuille pour être sûr qu’elle est complète et lisible.
           </p>
 
-          <div style="display:flex;flex-direction:column;gap:9px">
-            <div>
-              <div style="font-size:12.5px;font-weight:700;margin-bottom:4px">Mot n° 3</div>
-              <div class="input-slot"><span>cahier</span> <span style="color:var(--green-ink)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg></span></div>
-            </div>
-            <div>
-              <div style="font-size:12.5px;font-weight:700;margin-bottom:4px">Mot n° 7</div>
-              <div class="input-slot"><span>soleil</span> <span style="color:var(--green-ink)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg></span></div>
-            </div>
-            <div>
-              <div style="font-size:12.5px;font-weight:700;margin-bottom:4px">Mot n° 11</div>
-              <div class="input-slot"><span>olive</span> <span style="color:var(--green-ink)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg></span></div>
-            </div>
-          </div>
+          <div class="words-grid">
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">1.</span><span class="word-txt">nuage</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">2.</span><span class="word-txt">pomme</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">3.</span><span class="word-txt">cahier</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">4.</span><span class="word-txt">rivière</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">5.</span><span class="word-txt">lanterne</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">6.</span><span class="word-txt">jardin</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">7.</span><span class="word-txt">soleil</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">8.</span><span class="word-txt">bateau</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">9.</span><span class="word-txt">colline</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">10.</span><span class="word-txt">plume</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">11.</span><span class="word-txt">olive</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div>
+    <div class="word-cell verify">
+      <span style="display:inline-flex;align-items:center;gap:5px"><span class="word-num">12.</span><span class="word-txt">chemin</span></span>
+      <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+    </div></div>
 
           <div class="check-line">
             <span class="check-sq"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
-            <span>J’ai compris : sans appareil en règle ni cette feuille, mes anciens messages ne pourront plus être ouverts.</span>
+            <span>Je confirme : sans appareil déjà relié ni cette feuille, mes anciens messages risquent de rester illisibles. Le SOS reste indépendant.</span>
           </div>
 
           <div class="step-foot">
-            <div class="btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Activer le verrouillage des messages</div>
+            <div class="btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Activer la protection des messages</div>
             <div class="btn-neutral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg> Revoir les 12 mots</div>
           </div>
         </section>
