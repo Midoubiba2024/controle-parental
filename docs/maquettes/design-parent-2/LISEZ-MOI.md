@@ -58,3 +58,14 @@ Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px)
   [`planche-1440-sombre.png`](1-audit-parent/captures/planche-1440-sombre.png) ·
   [`planche-390-clair.png`](1-audit-parent/captures/planche-390-clair.png) ·
   [`planche-390-sombre.png`](1-audit-parent/captures/planche-390-sombre.png)
+
+## 2c. Application enfant, « Mon Coran »
+
+Digne, sobre et sans aucune décoration sur la page de lecture (pas de motif zellige autour des ayas). Le texte coranique de la sourate *Al Mulk* (`الملك`, 30 ayas) est extrait directement de `apps/child-android/app/src/main/assets/coran/hafs-texte.csv` et `sourates.txt`, jamais retapé ni modifié, affiché avec la police officielle `coran_hafs.ttf` (Complexe du roi Fahd) :
+
+- **Lecture « Comme un livre »** (n° 34 — tourner les pages ou basculer sur « Défiler », ayas à la suite comme dans un mushaf, double page de droite à gauche sur tablette/ordinateur) :
+  [`comme-un-livre-telephone.png`](2c-mon-coran/comme-un-livre-telephone.png) ([HTML](2c-mon-coran/comme-un-livre-telephone.html)) ·
+  [`comme-un-livre-tablette-pc.png`](2c-mon-coran/comme-un-livre-tablette-pc.png) ([HTML](2c-mon-coran/comme-un-livre-tablette-pc.html))
+- **« Coran en grand »** (n° 39 — plein écran nu, rien autour des ayas, bouton « Sortir » toujours visible en haut) :
+  [`coran-en-grand-telephone.png`](2c-mon-coran/coran-en-grand-telephone.png) ([HTML](2c-mon-coran/coran-en-grand-telephone.html)) ·
+  [`coran-en-grand-tablette-pc.png`](2c-mon-coran/coran-en-grand-tablette-pc.png) ([HTML](2c-mon-coran/coran-en-grand-tablette-pc.html))
