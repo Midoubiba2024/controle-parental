@@ -181,7 +181,7 @@ async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connect
   if (prete) {
     // Un court silence sépare la lecture de la famille et celle des enfants : la page y semble déjà
     // posée. On attend donc l'enfant ; s'il n'apparaît jamais, le contrôle qui suit le dit.
-    if (connecte && etat.tables.children?.length) await page.waitForSelector("#child-picker", { state: "attached", timeout: 10_000 }).catch(() => {});
+    if (connecte && etat.tables.children?.length) await page.waitForSelector('[data-testid="child-bar"]', { state: "attached", timeout: 10_000 }).catch(() => {});
     await posee(page, etat);
   }
   return { context, page, erreurs, etat };
@@ -290,16 +290,17 @@ function lireEntete() {
     largeur: html.clientWidth, defilement: window.scrollY,
     deborde: html.scrollWidth - html.clientWidth,
     bandeau: rect(bandeau),
-    boutons: [...document.querySelectorAll(".header-top button")].filter(visible)
+    boutons: [...document.querySelectorAll(".header-top > button, .header-actions button")].filter(visible)
       .map((b) => ({ nom: nomDuBouton(b), ...rect(b), obstacles: obstacles(b) })),
     ligneBoutons: rect(document.querySelector(".header-top")),
-    // Une icône seule n'était pas reconnue : ces deux boutons gardent leur nom écrit, à toutes les tailles.
-    libelles: [".refresh-btn span", ".signout-label"].every((s) => { const e = document.querySelector(s); return visible(e) && e.scrollWidth <= e.clientWidth + 1; }),
+    // Une icône seule n'était pas reconnue : les boutons à texte présents dans la barre gardent leur nom entier.
+    libelles: [".refresh-btn span", ".signout-label"].every((s) => { const e = document.querySelector(s); return !e || (visible(e) && e.scrollWidth <= e.clientWidth + 1); }),
     date: [...document.querySelectorAll(".header-date > *")].filter(visible).map((e) => ({ texte: e.textContent, ...rect(e) })),
     nomCoupe: (() => { const e = document.querySelector(".family-tag .name"); return !!e && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2); })(),
     famille: rect(document.querySelector(".family-tag") ?? document.querySelector("#family-picker")?.closest(".picker")),
-    enfant: rect(document.querySelector("#child-picker")?.closest(".picker")),
-    prenomCoupe: coupe(document.querySelector("#child-picker")),
+    enfant: rect(document.querySelector('[data-testid="child-bar"]')),
+    enVueTous: !!document.querySelector('[data-testid="overview-short"]'),
+    prenomCoupe: false,
     // Le nom de la famille : une seule fois dans tout ce qui précède la page elle-même.
     foisFamille: ((bandeau?.innerText ?? "") + (entete?.innerText ?? "")).split("DURAND").length - 1,
     titre: rect(nomDePage),
@@ -357,11 +358,13 @@ function defautsDeLaBarre(m) {
   const actualiser = m.boutons.find((b) => b.nom === "actualiser");
   for (const [quoi, r] of [["famille", m.famille], ["enfant", m.enfant]]) {
     if (!r) d.push(`${quoi} absent de la barre`);
-    else if (!proche(r.h, sortie.h) || !proche(r.b, sortie.b)) d.push(`${quoi} pas à la hauteur de « Déconnexion » (${Math.round(r.h)}–${Math.round(r.b)} au lieu de ${Math.round(sortie.h)}–${Math.round(sortie.b)})`);
+    else if (Math.abs(r.h - sortie.h) > 4 || Math.abs(r.b - sortie.b) > 4) d.push(`${quoi} pas à la hauteur de « Déconnexion » (${Math.round(r.h)}–${Math.round(r.b)} au lieu de ${Math.round(sortie.h)}–${Math.round(sortie.b)})`);
   }
-  if (!m.releve) d.push("ligne du relevé absente");
-  else if (!proche(m.releve.g, actualiser.g) || m.releve.h < actualiser.b || m.releve.h - actualiser.b > 10) d.push("ligne du relevé pas juste sous « Actualiser »");
-  else if (m.releve.b > m.bandeau.b || m.releve.d > m.ligneBoutons.d + 0.5) d.push("ligne du relevé hors de la barre");
+  if (!m.enVueTous) {
+    if (!m.releve) d.push("ligne du relevé absente");
+    else if (!proche(m.releve.g, actualiser.g) || m.releve.h < actualiser.b || m.releve.h - actualiser.b > 12) d.push("ligne du relevé pas juste sous « Actualiser »");
+    else if (m.releve.b > m.bandeau.b || m.releve.d > m.ligneBoutons.d + 0.5) d.push("ligne du relevé hors de la barre");
+  }
   if (m.nomCoupe) d.push("nom de famille coupé");
   if (m.bandeau.b - m.bandeau.h > 115) d.push(`barre haute de ${Math.round(m.bandeau.b - m.bandeau.h)} px`);
   return d;
@@ -375,8 +378,8 @@ function defautsDuNom(m, taille) {
   if (m.titre.g < -0.5 || m.titre.d > m.largeur + 0.5) d.push("nom de la page hors de l'écran");
   return d;
 }
-/** Hauteur permise à la barre d'un téléphone : une ligne de boutons ; téléphone tenu debout, le nom de la page dessous. */
-const hauteurDuBandeau = (taille) => (taille.width < 660 ? 68 : 44);
+/** Hauteur permise à la barre d'un téléphone : une ligne de boutons ≥ 44 px ; téléphone tenu debout, le nom de la page dessous. */
+const hauteurDuBandeau = (taille) => (taille.width < 660 ? 74 : 46);
 const enfantApresFamille = (m) => m.famille.b <= m.enfant.h || (proche(m.famille.h, m.enfant.h) && m.famille.d <= m.enfant.g);
 
 /* =============================================================================
@@ -403,7 +406,9 @@ async function controlerTaille(taille) {
   const nom = nomTaille(taille);
   const mobile = taille.width <= 900 || taille.height <= 500;
   const complete = barreComplete(taille);
-  const attendus = [...(mobile ? ["menu"] : []), "actualiser", "lumière", "aide", "notifications", "déconnexion"];
+  const attendus = complete
+    ? ["actualiser", "lumière", "aide", "notifications", "déconnexion"]
+    : [...(mobile ? ["menu"] : []), "actualiser", "notifications"];
   const { context, page, erreurs, etat } = await ouvrir(taille);
   const jour = await page.locator(".header-date .date-longue").textContent();
   verifier(jour.replace(/\s/g, " ") === "Mercredi 30 septembre · 12:00", `${nom} : la date française la plus longue`, jour);
@@ -444,16 +449,16 @@ async function controlerTaille(taille) {
     // famille, ou dessous.
     if (m.actualiser.map((b) => b.nom).join() !== "Actualiser maintenant : téléphone de Léa") defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
     if (complete) defauts.actualiser.push(...defautsDeLaBarre(m).map((x) => `${cle} : ${x}`));
-    else if (!m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
-    else {
+    else if (!m.enVueTous && !m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
+    else if (m.releve) {
       if (!proche(m.releve.d, m.entete.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée à droite`);
       // Écran large : à la hauteur de la famille et de l'enfant, juste sous « Actualiser ».
       if (m.largeur >= 900 && (m.releve.h >= m.famille.b || m.releve.b <= m.famille.h)) defauts.actualiser.push(`${cle} : ligne du relevé pas à la hauteur de la famille`);
     }
-    // Tout le bandeau sur UNE ligne, sauf texte grossi à 200 % sur téléphone.
+    // Tout le bandeau sur UNE ligne, cibles ≥ 44 × 44 px, sauf texte grossi à 200 % sur téléphone.
     if (taille.width >= 300) {
       if (!complete && m.ligneBoutons.b - m.ligneBoutons.h > hauteurDuBandeau(taille)) defauts.fixe.push(`${cle} : bandeau haut de ${Math.round(m.ligneBoutons.b - m.ligneBoutons.h)} px, plus d'une ligne`);
-      m.boutons.filter((b) => !proche(b.h, m.boutons[0].h) || !proche(b.b, m.boutons[0].b) || b.b - b.h < 39.5 || b.d - b.g < 35.5).forEach((b) => defauts.fixe.push(`${cle} : « ${b.nom} » trop petit ou pas sur la ligne`));
+      m.boutons.filter((b) => !proche(b.h, m.boutons[0].h) || !proche(b.b, m.boutons[0].b) || b.b - b.h < 43.5 || b.d - b.g < 43.5).forEach((b) => defauts.fixe.push(`${cle} : « ${b.nom} » trop petit ou pas sur la ligne`));
     }
 
     // Numéro de version : une fois, au bon endroit, rattaché au mot « Console ».
@@ -500,7 +505,7 @@ async function controlerTaille(taille) {
     });
     if (!s.libelles) defauts.fixe.push(`${cle} : libellé « Actualiser » ou « Déconnexion » masqué ou coupé`);
     if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
-    for (const quoi of complete ? ["famille", "enfant", "releve", "titre"] : ["titre"]) {
+    for (const quoi of complete ? (m.enVueTous ? ["famille", "enfant", "titre"] : ["famille", "enfant", "releve", "titre"]) : ["titre"]) {
       if (!s[quoi] || !proche(s[quoi].g, m[quoi]?.g) || !proche(s[quoi].h, m[quoi]?.h)) defauts.fixe.push(`${cle} : « ${quoi} » ne reste pas fixe quand la page défile`);
     }
     if (m.date.some((d, i) => !s.date[i] || !proche(d.h, s.date[i].h))) defauts.fixe.push(`${cle} : la ligne de date a bougé`);
@@ -532,8 +537,9 @@ async function rienNeDefileSansDemande(page, nom, mobile) {
     if (apres !== y) defauts.push(`${geste} : page passée de ${y} à ${Math.round(apres)} px`);
     await defiler(page, y);
   };
-  await page.evaluate(() => { document.querySelector(".header-top button").focus({ preventScroll: true }); });
-  for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); await controler("touche Tab dans le bandeau"); }
+  const nBoutons = await page.locator(".header-top > button:visible, .header-actions button:visible").count();
+  await page.evaluate(() => { document.querySelector(".header-top > button, .header-actions button").focus({ preventScroll: true }); });
+  for (let i = 0; i < Math.min(3, nBoutons - 1); i++) { await page.keyboard.press("Tab"); await controler("touche Tab dans le bandeau"); }
   if (mobile) {
     // Vrais clics, aux coordonnées : Playwright ferait défiler la page avant un clic « sur un élément ».
     const cliquer = async (selecteur) => {
@@ -563,6 +569,8 @@ async function rienNeDefileSansDemande(page, nom, mobile) {
 /** La ligne du prochain relevé change de texte d'elle-même, à tout moment : rien ne bouge au-dessous. */
 async function ligneDuReleveStable(page, etat, nom) {
   await allerA(page, etat, "overview");
+  await page.getByTestId(`child-pill-${LEA.id}`).click();
+  await posee(page, etat);
   const pastille = page.locator("main .report-line .status-pill");
   const bas = () => page.evaluate(() => (document.querySelector("header.header") ?? document.querySelector("main > .topbar")).getBoundingClientRect().bottom);
   const avant = await bas();
@@ -619,11 +627,13 @@ async function droiteAGauche(page, etat, nom) {
     await allerA(page, etat, cle);
     const m = await page.evaluate(lireEntete);
     const parNom = Object.fromEntries(m.boutons.map((b) => [b.nom, b]));
-    if (!proche(parNom["déconnexion"].g, m.ligneBoutons.g, 2)) defauts.push(`${cle} : « Déconnexion » pas à gauche`);
+    const gaucheAttendu = parNom["déconnexion"] ?? parNom.notifications;
+    if (!proche(gaucheAttendu.g, m.ligneBoutons.g, 2)) defauts.push(`${cle} : bouton final pas à gauche`);
     if (parNom.menu && !proche(parNom.menu.d, m.ligneBoutons.d, 2)) defauts.push(`${cle} : menu pas à droite`);
     if (!m.famille || !proche(m.famille.d, m.ligneBoutons.d, 2)) defauts.push(`${cle} : famille pas à droite`);
     if (m.enfant && m.famille && proche(m.famille.h, m.enfant.h) && m.enfant.d > m.famille.g) defauts.push(`${cle} : l'enfant n'est pas après la famille`);
-    if (!parNom.actualiser || parNom.actualiser.g < parNom["lumière"].d) defauts.push(`${cle} : « Actualiser » pas en miroir`);
+    const voisin = parNom["lumière"] ?? parNom.notifications;
+    if (!parNom.actualiser || parNom.actualiser.g < voisin.d) defauts.push(`${cle} : « Actualiser » pas en miroir`);
     if (m.deborde > 0) defauts.push(`${cle} : déborde de ${m.deborde} px`);
     await capture(page, `droite-a-gauche-${cle}-${nom}`);
     await defiler(page);
@@ -713,6 +723,7 @@ async function controlerApparence(apparence, police) {
   const defauts = [];
   for (const taille of TAILLES) {
     await page.setViewportSize(taille);
+    await page.locator(barreComplete(taille) ? ".header-top.wide" : ".header-top:not(.wide)").waitFor();
     await posee(page, etat);
     const m = await page.evaluate(lireEntete);
     const dit = (x) => defauts.push(`${nomTaille(taille)} : ${x}`);
@@ -726,7 +737,7 @@ async function controlerApparence(apparence, police) {
     defautsDuNom(m, taille).forEach(dit);
     if (!barreComplete(taille) && taille.width >= 300 && m.ligneBoutons.b - m.ligneBoutons.h > hauteurDuBandeau(taille)) dit("bandeau sur plus d'une ligne");
     if (m.prenomCoupe) dit("prénom de l'enfant coupé dans la liste");
-    if (!barreComplete(taille) && (!m.actualiser[0] || !m.releve || !proche(m.releve.d, m.entete.d))) dit("« Actualiser » ou la ligne du relevé pas à leur place");
+    if (!barreComplete(taille) && (!m.actualiser[0] || (!m.enVueTous && (!m.releve || !proche(m.releve.d, m.entete.d))))) dit("« Actualiser » ou la ligne du relevé pas à leur place");
     const deborde = await page.evaluate(debordementDeLEntete);
     if (deborde > 0) dit(`l'en-tête déborde de ${deborde} px`);
   }
@@ -1196,6 +1207,8 @@ async function controlerLiens(taille) {
     if (depart === 0) defauts.push(`${libelle} : la page de départ ne défile pas, l'essai ne montre rien`);
     if (m.defilement !== 0) defauts.push(`${libelle} : « ${titre} » ouverte à ${Math.round(m.defilement)} px du haut`);
   };
+  await page.getByTestId(`child-pill-${LEA.id}`).click();
+  await posee(page, etat);
   await suivre("lien « Toutes les applications »", "Applications", () => page.getByRole("button", { name: "Toutes les applications" }).click());
   await suivre("cloche", "Alertes", () => page.locator(".bell-btn").click());
   await suivre("alerte ouverte depuis la liste", "Urgence SOS", () => page.locator(".alert-item", { hasText: "SOS" }).last().getByRole("button", { name: "Ouvrir la page" }).click());

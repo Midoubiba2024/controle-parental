@@ -492,6 +492,7 @@ try {
     await r.page.getByRole("button", { name: "Plus tard" }).click();
     await r.page.locator(".shell h1").waitFor();
     expect(await r.page.getByTestId("mfa-reminder").isVisible(), "« Plus tard » : console + rappel discret");
+    await r.page.getByTestId("mfa-reminder").locator("summary").click();
     await r.page.getByRole("button", { name: "Activer la double authentification" }).click();
     await r.page.getByRole("img", { name: "QR code à scanner avec votre application de codes" }).waitFor();
     await r.page.getByRole("button", { name: "Annuler" }).click();
@@ -509,7 +510,7 @@ try {
     expect(!(await page.locator(".shell").count()), "console non affichée sans facteur");
     await page.getByRole("button", { name: "Activer maintenant" }).click();
     await page.getByRole("img", { name: "QR code à scanner avec votre application de codes" }).waitFor();
-    expect(calls(st, "enroll").at(-1)?.body?.issuer === "Supervision", "nom affiché dans l'application de codes (issuer)");
+    expect(calls(st, "enroll").at(-1)?.body?.issuer === "Amana", "nom affiché dans l'application de codes (issuer)");
     await page.getByRole("button", { name: "Annuler" }).click();
     expect(await page.getByText("Pour ce service, la double authentification est obligatoire").isVisible(), "« Annuler » revient à l'obligation, pas à la console");
     await shot(page, "F2-obligatoire");
@@ -879,7 +880,7 @@ try {
     await notes.getByRole("button", { name: "Vérifier le réglage de position" }).click();
     await page.locator(".shell h1").waitFor();
     await settle(page);
-    expect(await page.locator("#child-picker").inputValue() === "child-old", "la page s'ouvre pour Hugo, l'enfant de la note");
+    expect(await page.getByTestId("child-pill-child-old").getAttribute("aria-pressed") === "true", "la page s'ouvre pour Hugo, l'enfant de la note");
     expect((await page.locator(".shell h1").textContent()).includes("Position & trajets"), "… sur la page Position & trajets, où se règle la position");
     await page.getByRole("heading", { name: "Partage de position" }).waitFor();
     await context.close();

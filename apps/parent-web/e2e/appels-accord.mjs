@@ -361,7 +361,8 @@ try {
     await c.statut.getByText(/Un parent a arrêté le partage à \d{2}:\d{2}\. Plus rien n’est recueilli\./).waitFor();
     assert.equal(await c.pastille.innerText(), "Coupé");
     assert.ok(await c.bouton("Demander l’accord de Léa").isEnabled());
-    await c.page.getByRole("button", { name: "Tout", exact: true }).click();
+    await c.page.getByTestId("period-more-btn").click();
+    await c.page.getByTestId("period-more-menu").locator('[data-period="all"]').click();
     assert.equal(await c.correspondant("Numéro finissant par 00 01").count(), 3);
     ok("arrêté par un parent : plus rien n'est recueilli, les appels déjà partagés restent affichés");
     await c.fermer();
@@ -370,7 +371,8 @@ try {
   // --- La liste : ce que l'on voit d'un correspondant ---------------------------------------
   {
     const c = await ouvrir(serveur());
-    await c.page.getByRole("button", { name: "Tout", exact: true }).click();
+    await c.page.getByTestId("period-more-btn").click();
+    await c.page.getByTestId("period-more-menu").locator('[data-period="all"]').click();
     const vues = () => c.page.locator("table.tbl tbody tr").evaluateAll((lignes) => lignes.map((l) => [...l.cells].filter((td) => !td.classList.contains("col-check")).map((x) => {
       const copie = x.cloneNode(true);
       copie.querySelectorAll(".visually-hidden").forEach((cache) => cache.remove());
@@ -390,7 +392,8 @@ try {
     await c.fermer();
 
     const d = await ouvrir(serveur({ journal: CORRESPONDANTS }));
-    await d.page.getByRole("button", { name: "Tout", exact: true }).click();
+    await d.page.getByTestId("period-more-btn").click();
+    await d.page.getByTestId("period-more-menu").locator('[data-period="all"]').click();
     await d.correspondant("Numéro finissant par 00 01 · a91f").waitFor();
     const seconds = await d.page.locator("table.tbl tbody tr td.who").evaluateAll((els) => els.map((el) => (el.querySelector("[aria-hidden]") ?? el).textContent.replace(/\s+/g, " ")));
     assert.deepEqual(seconds, ["•• •• 00 01 · a91f", "•• •• 00 01 · c40e", "•• •• 00 02", "Numéro court ou spécial", "Numéro masqué"]);
@@ -515,13 +518,13 @@ try {
     const retenue = new Promise((r) => { lacher = r; });
     etat.avant = () => (etat.appels.at(-1).enfant === HUGO ? retenue : undefined);
     const partie = c.page.waitForRequest((r) => r.url().endsWith("/calls_consent_view") && r.postData().includes(HUGO));
-    await c.page.locator("#child-picker").selectOption(HUGO);
+    await c.page.getByTestId(`child-pill-${HUGO}`).click();
     await partie;
     await c.carte.getByRole("heading", { name: "Accord de Hugo" }).waitFor();
     assert.deepEqual([await c.statut.count(), await c.carte.getByRole("button").count()], [0, 0], "l'état de Léa est affiché sous le nom de Hugo");
     lacher();
     await c.statut.getByText("Hugo n’a pas encore répondu à votre demande.").waitFor();
-    await c.page.locator("#child-picker").selectOption(LEA);
+    await c.page.getByTestId(`child-pill-${LEA}`).click();
     await c.statut.getByText(PAS_ENCORE).waitFor();
     assert.doesNotMatch(await c.statut.innerText(), /Hugo|Demande envoyée/);
     ok("changer d'enfant : chacun son accord, sa demande et son nom");

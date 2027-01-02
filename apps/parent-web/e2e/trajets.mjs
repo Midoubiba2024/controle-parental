@@ -389,8 +389,9 @@ cas("P18 — Historique des trajets : carte en fin de page, Aujourd'hui par déf
   egal(await choix.first().getAttribute("aria-pressed"), "true", "« Aujourd'hui » par défaut");
   egal((await choix.first().innerText()).replaceAll("\u00A0", " "), "Aujourd’hui");
 
-  // Passage sur « Hier » : les 2 trajets d'hier apparaissent avec zones, heures, durée et distance.
-  await choix.nth(1).click();
+  // Passage sur « Hier » (dans « Plus ») : les 2 trajets d'hier apparaissent avec zones, heures, durée et distance.
+  await carteTrajets.getByTestId("period-more-btn").click();
+  await carteTrajets.getByTestId("period-more-menu").locator('[data-period="yesterday"]').click();
   const lignes = carteTrajets.locator(".trip-history-item");
   await lignes.first().waitFor();
   egal(await lignes.count(), 2, "deux trajets hier");

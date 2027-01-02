@@ -411,13 +411,15 @@ try {
     }
   }
 
-  // --- 8. Ajout au LOT 25 : « Déconnexion » au MÊME endroit sur toutes les pages ----
+  // --- 8. Ajout au LOT 25 + Lot 1 (Audit #1) : « Déconnexion » au MÊME endroit sur PC (≥ 1024 px),
+  //        et dans le menu latéral sur mobile/tablette (< 1024 px) où la cloche termine l'en-tête. ----
   for (const vp of [{ width: 1440, height: 900 }, { width: 375, height: 812 }, { width: 900, height: 800 }]) {
+    const wide = vp.width >= 1024;
     let ref = null;
     for (const view of ["overview", "alerts", "settings", "requests", "security", "location"]) {
       const state = serverState();
       const { context, page, errors } = await openConsole(state, view, vp);
-      const btn = page.getByTestId("signout-header");
+      const btn = wide ? page.getByTestId("signout-header") : page.locator(".bell-btn");
       await btn.waitFor();
       const b = await btn.boundingBox();
       const top = await page.locator(".header-top").boundingBox();
@@ -425,13 +427,14 @@ try {
       await page.screenshot({ path: join(shots, `entete-${vp.width}-${view}.png`), clip: { x: 0, y: 0, width: vp.width, height: Math.min(260, vp.height) } });
       if (process.env.MESURE) console.log(vp.width, view, JSON.stringify(pos));
       assert.ok(pos.top <= 2, `${vp.width}px ${view} : bouton pas sur la 1re ligne de l'en-tête (${pos.top}px)`);
+      assert.ok(b.height >= 44 && b.width >= 44, `${vp.width}px ${view} : cible < 44 px (${Math.round(b.width)}×${Math.round(b.height)})`);
       ref ??= pos;
       assert.ok(Math.abs(pos.top - ref.top) <= 2 && Math.abs(pos.right - ref.right) <= 2,
         `${vp.width}px ${view} : bouton déplacé ${JSON.stringify(pos)} au lieu de ${JSON.stringify(ref)}`);
       assert.deepEqual(errors, []);
       await context.close();
     }
-    ok(`${vp.width}×${vp.height} : « Déconnexion » en haut à droite, au même endroit sur les 6 pages`);
+    ok(`${vp.width}×${vp.height} : ${wide ? "« Déconnexion »" : "cloche d'alertes"} en haut à droite, au même endroit sur les 6 pages`);
   }
   // Même chose en RTL : en haut à GAUCHE.
   for (const view of ["overview", "alerts"]) {
@@ -456,25 +459,27 @@ try {
   }
   ok("RTL : « Déconnexion » en haut à gauche (overview, alerts)");
 
-  // --- 7. Ajout au LOT 25 : « Déconnexion » visible sur la page d'accueil ---------
+  // --- 7. Ajout au LOT 25 + Lot 1 (Audit #1) : sur mobile, en-tête allégé (≥ 44 px, date visible)
+  //        et « Se déconnecter » accessible dans le tiroir sans débordement ---------
   for (const [width, rtl] of [[320, false], [360, false], [375, false], [390, false], [360, true]]) {
     const state = serverState();
     const { context, page, errors } = await openConsole(state, "overview", { width, height: 800 });
     if (rtl) await page.evaluate(() => { document.documentElement.dir = "rtl"; });
-    const btn = page.getByTestId("signout-header");
-    await btn.waitFor();
-    assert.ok(await btn.isVisible(), `${width}px : bouton de déconnexion invisible`);
-    const label = btn.locator(".signout-label");
-    assert.ok(await label.isVisible(), `${width}px : libellé « Déconnexion » masqué`);
-    assert.equal((await label.innerText()).trim(), "Déconnexion");
-    const b = await btn.boundingBox();
-    const bell = await page.locator(".bell-btn").boundingBox();
-    assert.ok(b.x >= 0 && b.x + b.width <= width, `${width}px : bouton hors de l'écran (${JSON.stringify(b)})`);
-    assert.ok(b.x >= bell.x + bell.width || b.x + b.width <= bell.x, `${width}px : bouton par-dessus la cloche`);
+    const bell = page.locator(".bell-btn");
+    await bell.waitFor();
+    const bBell = await bell.boundingBox();
+    assert.ok(bBell.height >= 44 && bBell.width >= 44, `${width}px : cloche < 44 px`);
+    assert.ok(bBell.x >= 0 && bBell.x + bBell.width <= width, `${width}px : cloche hors de l'écran`);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(over <= 0, `${width}px${rtl ? " (rtl)" : ""} : défilement horizontal de ${over}px`);
+    // Ouvre le menu tiroir : « Se déconnecter », Thème et Aide y sont tous présents (≥ 44 px).
+    await page.locator(".menu-btn").click();
+    const sideBtn = page.getByTestId("signout-sidebar");
+    await sideBtn.waitFor();
+    assert.ok(await sideBtn.isVisible(), `${width}px : « Se déconnecter » invisible dans le menu`);
+    assert.ok((await sideBtn.boundingBox()).height >= 44, `${width}px : « Se déconnecter » < 44 px`);
     if (width === 360 && !rtl) await page.screenshot({ path: join(shots, "deconnexion-360.png") });
-    ok(`accueil ${width}px${rtl ? " en RTL" : ""} : « Déconnexion » visible avec son libellé, sans débordement`);
+    ok(`accueil ${width}px${rtl ? " en RTL" : ""} : en-tête allégé ≥ 44 px, « Se déconnecter » dans le menu, sans débordement`);
     assert.deepEqual(errors, []);
     await context.close();
   }

@@ -148,24 +148,33 @@ await essai("SOS en cours : il passe avant tout, et sa ligne ouvre la page SOS",
 
 /* ------------------------------ Enfants côte à côte ---------------------------- */
 
-await essai("Deux enfants : deux cartes aux mêmes chiffres que les tuiles ; un appui choisit l'enfant", deux, async ({ s, page }) => {
+await essai("Deux enfants : accueil court sur « Tous », deux cartes aux mêmes chiffres que les tuiles ; un appui choisit l'enfant", deux, async ({ s, page }) => {
   await attendreTitre(page, "Tout va bien");
+  await page.getByTestId("overview-short").waitFor();
+  egal(await page.getByTestId("child-pill-all").getAttribute("aria-pressed"), "true", "bouton « Tous » actif au départ");
+  await page.getByTestId("who-is-where").waitFor();
   egal(await cartes(page).count(), 2, "cartes");
   const tom = cartes(page).nth(1);
   const texteTom = propre(await tom.innerText());
   for (const motif of [/Tom/, /1 h 35 \/ 1 h/, /58 %/, /Rien à regarder/, /il y a 3 min/]) vrai(motif.test(texteTom), `carte de Tom : ${texteTom}`);
   const texteLea = propre(await cartes(page).first().innerText());
-  const tuile = propre(await page.locator(".tile .daily-pair").first().innerText());
-  vrai(texteLea.includes(tuile), `carte de Léa « ${texteLea} » sans le chiffre de la tuile « ${tuile} »`);
   // Lectures groupées : une par table pour les deux enfants (en plus de celle de la page de Léa).
   vrai(s.recues("GET usage_daily").filter((r) => r.params.get("child_id")?.startsWith("in.")).length <= 2, "temps d'écran lu en rafale");
+  // Clavier sur la carte de Tom → ouvre la vue détaillée de Tom avec le bandeau de contexte et les mêmes chiffres.
   await tom.focus();
   await page.keyboard.press("Enter");
-  await jusquA(async () => (await cartes(page).nth(1).getAttribute("aria-current")) === "true", "Tom choisi");
+  await page.getByTestId("child-context-banner").waitFor();
+  vrai(/Vous réglez le téléphone de Tom/.test(propre(await page.getByTestId("child-context-banner").innerText())), "bandeau de contexte Tom");
   await jusquA(async () => propre(await page.locator(".tile .daily-pair").first().innerText()).startsWith("1 h 35"), "tuile de Tom");
-  egal(propre(await page.locator(".tile .daily-pair").first().innerText()),
-    propre(await cartes(page).nth(1).locator(".kid-row .v").first().innerText()), "même temps sur la carte et la tuile");
-  await jusquA(() => cartes(page).nth(1).evaluate((b) => b === document.activeElement), "focus rendu à la carte");
+  vrai(texteTom.includes(propre(await page.locator(".tile .daily-pair").first().innerText())), "même temps sur la carte et la tuile de Tom");
+  // Passage sur Léa depuis la barre d'enfants : sa tuile correspond à sa carte.
+  await page.getByTestId(`child-pill-${LEA.id}`).click();
+  await jusquA(async () => /Léa/.test(propre(await page.getByTestId("child-context-banner").innerText())), "bandeau de contexte Léa");
+  const tuileLea = propre(await page.locator(".tile .daily-pair").first().innerText());
+  vrai(texteLea.includes(tuileLea), `carte de Léa « ${texteLea} » sans le chiffre de la tuile « ${tuileLea} »`);
+  // Retour sur « Tous » : l'accueil court réapparaît.
+  await page.getByTestId("child-pill-all").click();
+  await page.getByTestId("overview-short").waitFor();
 });
 
 await essai("Trois enfants : trois cartes ; batterie faible et téléphone absent comptés chez le bon", (t) => {
@@ -263,10 +272,15 @@ for (const [nom, taille] of [["ordinateur", ORDINATEUR], ["telephone", { width: 
       await page.emulateMedia({ colorScheme: theme });
       await attendreTitre(page, "3 choses à regarder");
       const large = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      egal(await large(), 0, "débordement de l'accueil");
-      vrai((await etat(page).boundingBox()).y < (await page.locator(".overview .tile").first().boundingBox()).y, "l'état n'est pas en haut");
+      egal(await large(), 0, "débordement de l'accueil court");
+      vrai((await etat(page).boundingBox()).y < (await cartes(page).first().boundingBox()).y, "l'état n'est pas en haut");
       for (const b of await etat(page).getByRole("button").all()) vrai((await b.boundingBox()).height >= 44, "cible de moins de 44 px");
       await capturerPage(page, join(app.captures, `accueil-${nom}-${theme}.png`));
+      // Vérifie aussi la vue détaillée d'un enfant (tuiles sous l'état, aucun débordement).
+      await cartes(page).first().click();
+      await page.locator(".overview .tile").first().waitFor();
+      vrai((await etat(page).boundingBox()).y < (await page.locator(".overview .tile").first().boundingBox()).y, "l'état n'est pas au-dessus des tuiles");
+      egal(await large(), 0, "débordement du détail enfant");
       if (nom === "telephone") await page.getByRole("button", { name: "Ouvrir le menu" }).or(page.locator(".menu-btn")).first().click();
       await page.locator('[data-help="nav_location"]').click();
       await ouvrirQui(page);

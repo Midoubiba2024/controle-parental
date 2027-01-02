@@ -11,7 +11,7 @@ try {
     const profondeur = () => page.evaluate(() => history.length);
     const depart = await profondeur();
     assert.equal(await retour(page).count(), 0);
-    await page.locator(".screen-periods button").nth(2).click();
+    await page.locator('.screen-periods [data-period="7d"]').click();
     const jour = page.locator(".app-days button").nth(2);
     await jour.click();
     assert.equal(await profondeur(), depart + 1);
@@ -27,7 +27,7 @@ try {
     await page.goBack();
     await retour(page).waitFor({ state: "detached" });
     assert.equal(await jour.getAttribute("aria-pressed"), "false");
-    assert.equal(await page.locator(".screen-periods button").nth(2).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('.screen-periods [data-period="7d"]').getAttribute("aria-pressed"), "true");
     await page.goForward();
     await retour(page).waitFor();
     assert.equal(await jour.getAttribute("aria-pressed"), "true");
