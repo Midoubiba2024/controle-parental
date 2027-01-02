@@ -2,6 +2,7 @@ package fr.controleparental.child.ui
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.provider.Settings
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -11,6 +12,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -30,6 +34,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
@@ -48,6 +54,8 @@ import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.tabs.CoranActions
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
+import fr.controleparental.child.ui.tabs.animationsReduced
+import fr.controleparental.child.ui.tabs.pageTurnEffect
 import fr.controleparental.child.ui.theme.ChildTheme
 import fr.controleparental.child.ui.theme.Palette
 import fr.controleparental.child.ui.theme.ink
@@ -81,6 +89,7 @@ class CoranTabTest {
         override fun showMeanings(on: Boolean) { ui = ui!!.copy(showMeanings = on) }
         override fun colors(on: Boolean) { ui = ui!!.copy(colors = on) }
         override fun naturalMadd(on: Boolean) { ui = ui!!.copy(naturalMadd = on) }
+        override fun bookMode(on: Boolean) { ui = ui!!.copy(bookMode = on) }
         override fun repeat(on: Boolean) { ui = ui!!.copy(repeat = on) }
         override fun textSize(size: Int) { ui = ui!!.copy(textSize = size) }
         override fun listen() { faits += "écouter ${ui!!.open}:${ui!!.selection}" }
@@ -260,6 +269,71 @@ class CoranTabTest {
         }
         assertEquals(0, compose.onAllNodesWithTag("coran-legende").fetchSemanticsNodes().size)
         assertTrue(compose.onAllNodesWithText(contexte.getString(R.string.coran_madd2)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun modeLectureDefilerParDefautEtCommeUnLivreTourneDeGaucheADroite() {
+        afficher(CoranFixtures.ui())
+        assertTrue(!ui!!.bookMode)
+        compose.onNodeWithTag("coran-mode-defiler").assertIsSelected()
+        compose.onNodeWithTag("coran-mode-livre").assertIsNotSelected().performClick()
+        assertTrue(ui!!.bookMode)
+
+        ui = ui!!.copy(open = 2)
+        compose.waitForIdle()
+        val pagesBaqara = ui!!.library!!.pages(ui!!.index.sura(2)).size
+        compose.onNodeWithTag("coran-livre").assertIsDisplayed()
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 2, 1, pagesBaqara))
+        compose.onNodeWithTag("coran-page-precedente").assertIsNotEnabled()
+        compose.onNodeWithTag("coran-page-suivante").assertIsEnabled()
+
+        // Tourner de gauche à droite avance à la page suivante (sens du mushaf).
+        compose.onNodeWithTag("coran-livre").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 3, 2, pagesBaqara))
+        compose.onNodeWithTag("coran-aya-6").assertIsDisplayed()
+
+        // Retour par glissé droite vers gauche.
+        compose.onNodeWithTag("coran-livre").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 2, 1, pagesBaqara))
+
+        // Boutons accessibles (TalkBack / appui simple).
+        compose.onNodeWithTag("coran-page-suivante").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 3, 2, pagesBaqara))
+        compose.onNodeWithTag("coran-page-precedente").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 2, 1, pagesBaqara))
+    }
+
+    @Test
+    fun effetLivreCoupeSiAnimationsReduitesEtDefilementDansLaPageEnZoom() {
+        val normal = pageTurnEffect(0.5f, reducedMotion = false)
+        assertTrue(normal.alpha < 1f && normal.scale < 1f && normal.rotationY != 0f)
+        val coupe = pageTurnEffect(0.5f, reducedMotion = true)
+        assertEquals(1f, coupe.alpha, 0.0001f)
+        assertEquals(1f, coupe.scale, 0.0001f)
+        assertEquals(0f, coupe.rotationY, 0.0001f)
+
+        val avant = Settings.Global.getFloat(contexte.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        try {
+            Settings.Global.putFloat(contexte.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            assertTrue(animationsReduced(contexte))
+            afficher(CoranFixtures.ui().copy(open = 2, bookMode = true, textSize = 72))
+            val pagesBaqara = ui!!.library!!.pages(ui!!.index.sura(2)).size
+            // Défilement vertical dans la page zoomée sans changer de page.
+            compose.onNodeWithTag("coran-page-contenu-0").performTouchInput { swipeUp() }
+            compose.waitForIdle()
+            compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 2, 1, pagesBaqara))
+            compose.onNodeWithTag("coran-aya-5").performScrollTo().assertIsDisplayed()
+            // Navigation par bouton sans animation quand le système réduit les animations.
+            compose.onNodeWithTag("coran-page-suivante").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 3, 2, pagesBaqara))
+        } finally {
+            Settings.Global.putFloat(contexte.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, avant)
+        }
     }
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size

@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "fr-rFR-w400dp-h860dp-xhdpi")
 class CoranCapturesTest(private val scenario: Scenario) {
 
-    class Scenario(val name: String, val sura: Int, val dark: Boolean, val fontScale: Float) {
+    class Scenario(val name: String, val sura: Int, val dark: Boolean, val fontScale: Float, val bookMode: Boolean = false) {
         override fun toString() = name
     }
 
@@ -42,7 +42,9 @@ class CoranCapturesTest(private val scenario: Scenario) {
         compose.setContent {
             ChildTheme(darkTheme = scenario.dark) {
                 val d = LocalDensity.current
-                val ui = remember(scenario.sura) { CoranFixtures.ui().copy(open = scenario.sura) }
+                val ui = remember(scenario.sura, scenario.bookMode) {
+                    CoranFixtures.ui().copy(open = scenario.sura, bookMode = scenario.bookMode)
+                }
                 CompositionLocalProvider(LocalDensity provides Density(d.density, scenario.fontScale)) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         CoranTab(ui, CoranActions.NONE)
@@ -77,6 +79,11 @@ class CoranCapturesTest(private val scenario: Scenario) {
                     out += arrayOf(Scenario("coran-tajwid-$nom-$mode", sourate, dark, scale))
                 }
             }
+            for ((mode, dark, scale) in modes) {
+                out += arrayOf(Scenario("coran-livre-baqara-1-5-$mode", 2, dark, scale, bookMode = true))
+            }
+            out += arrayOf(Scenario("coran-livre-fatiha-clair-100", 1, false, 1f, bookMode = true))
+            out += arrayOf(Scenario("coran-livre-fatiha-sombre-100", 1, true, 1f, bookMode = true))
             return out
         }
     }
