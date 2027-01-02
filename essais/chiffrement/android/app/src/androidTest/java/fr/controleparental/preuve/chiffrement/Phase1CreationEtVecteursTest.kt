@@ -285,6 +285,15 @@ class Phase1CreationEtVecteursTest {
         }
 
         val nIter = 20
+        val chiffreurA = HpkeSolutionA.creerChiffreurA(waPkR65)
+        val dechiffreurA = HpkeSolutionA.creerDechiffreurA(waPkR65, waSkR32)
+        val tACache0 = System.nanoTime()
+        repeat(nIter) {
+            val brut = chiffreurA.encrypt(cleEpoqueTemoin, infoTemoin)
+            dechiffreurA.decrypt(brut, infoTemoin)
+        }
+        val hpkeAPrimitiveReutiliseeMs = (System.nanoTime() - tACache0) / 1_000_000.0 / nIter
+
         val tA0 = System.nanoTime()
         repeat(nIter) {
             val e = HpkeSolutionA.scellerEnveloppeA(waPkR65, infoTemoin, cleEpoqueTemoin)
@@ -385,6 +394,7 @@ class Phase1CreationEtVecteursTest {
             put(
                 "mesures",
                 JSONObject().apply {
+                    put("hpkeA_primitive_reutilisee_ms", "%.2f".format(java.util.Locale.US, hpkeAPrimitiveReutiliseeMs).toDouble())
                     put("hpkeA_aller_retour_ms", "%.2f".format(java.util.Locale.US, hpkeAMs).toDouble())
                     put("hpkeB_aller_retour_ms", "%.2f".format(java.util.Locale.US, hpkeBMs).toDouble())
                     put("texte_chiffre_ms", "%.2f".format(java.util.Locale.US, texteChiffreMs).toDouble())

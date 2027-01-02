@@ -36,17 +36,32 @@ object HpkeSolutionA {
 
     data class EnveloppeHpkeA(val enc: ByteArray, val chiffre: ByteArray)
 
+    fun creerChiffreurA(pkDestinataire65: ByteArray): HybridEncrypt {
+        val pubKey = HpkePublicKey.create(parametres, Bytes.copyFrom(pkDestinataire65), null)
+        val handle = KeysetHandle.newBuilder()
+            .addEntry(KeysetHandle.importKey(pubKey).withRandomId().makePrimary())
+            .build()
+        return handle.getPrimitive(RegistryConfiguration.get(), HybridEncrypt::class.java)
+    }
+
+    fun creerDechiffreurA(pkDestinataire65: ByteArray, skDestinataire32: ByteArray): HybridDecrypt {
+        val pubKey = HpkePublicKey.create(parametres, Bytes.copyFrom(pkDestinataire65), null)
+        val privKey = HpkePrivateKey.create(
+            pubKey,
+            SecretBytes.copyFrom(skDestinataire32, InsecureSecretKeyAccess.get()),
+        )
+        val handle = KeysetHandle.newBuilder()
+            .addEntry(KeysetHandle.importKey(privKey).withRandomId().makePrimary())
+            .build()
+        return handle.getPrimitive(RegistryConfiguration.get(), HybridDecrypt::class.java)
+    }
+
     fun scellerEnveloppeA(
         pkDestinataire65: ByteArray,
         info: ByteArray,
         clair: ByteArray,
     ): EnveloppeHpkeA {
-        val pubKey = HpkePublicKey.create(parametres, Bytes.copyFrom(pkDestinataire65), null)
-        val handle = KeysetHandle.newBuilder()
-            .addEntry(KeysetHandle.importKey(pubKey).withRandomId().makePrimary())
-            .build()
-        val encryptor = handle.getPrimitive(RegistryConfiguration.get(), HybridEncrypt::class.java)
-        val brut = encryptor.encrypt(clair, info)
+        val brut = creerChiffreurA(pkDestinataire65).encrypt(clair, info)
         require(brut.size >= 65 + 16) { "Sortie Tink HPKE trop courte : ${brut.size}" }
         return EnveloppeHpkeA(
             enc = brut.copyOfRange(0, 65),
@@ -61,18 +76,9 @@ object HpkeSolutionA {
         info: ByteArray,
         chiffre: ByteArray,
     ): ByteArray {
-        val pubKey = HpkePublicKey.create(parametres, Bytes.copyFrom(pkDestinataire65), null)
-        val privKey = HpkePrivateKey.create(
-            pubKey,
-            SecretBytes.copyFrom(skDestinataire32, InsecureSecretKeyAccess.get()),
-        )
-        val handle = KeysetHandle.newBuilder()
-            .addEntry(KeysetHandle.importKey(privKey).withRandomId().makePrimary())
-            .build()
-        val decryptor = handle.getPrimitive(RegistryConfiguration.get(), HybridDecrypt::class.java)
         val concatene = ByteArray(enc65.size + chiffre.size)
         System.arraycopy(enc65, 0, concatene, 0, enc65.size)
         System.arraycopy(chiffre, 0, concatene, enc65.size, chiffre.size)
-        return decryptor.decrypt(concatene, info)
+        return creerDechiffreurA(pkDestinataire65, skDestinataire32).decrypt(concatene, info)
     }
 }
