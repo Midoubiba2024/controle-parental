@@ -41,6 +41,7 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
   const [err, setErr] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const [m, inv] = await Promise.all([listMembers(familyId), listInvitations(familyId)]);
@@ -63,8 +64,14 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
   }
 
   return (
-    <section className="card stack" style={{ gap: 18 }} aria-labelledby="fam-members" data-testid="members-card">
-      <CardHead id="fam-members" icon={Users} title={t("views.family.members.title")} sub={t("views.family.members.sub")} />
+    <section className="card stack" style={{ gap: 16 }} aria-labelledby="fam-members" data-testid="members-card">
+      <CardHead id="fam-members" icon={Users} title={t("views.family.members.title")} sub={t("views.family.members.sub")}
+        action={isOwner ? (
+          <button type="button" className={inviteOpen ? "ghost" : "primary"} data-testid="open-invite"
+            aria-expanded={inviteOpen} onClick={() => setInviteOpen((v) => !v)}>
+            {inviteOpen ? t("views.family.invite.closeButton") : t("views.family.invite.openButton")}
+          </button>
+        ) : undefined} />
       <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 10 }}>
         {members.map((m) => (
           <MemberRow key={m.user_id} familyId={familyId} m={m} name={nameOf(m)} isOwner={isOwner} busy={busy}
@@ -78,8 +85,15 @@ export function MembersCard({ familyId, onMembers, onLeft }: {
         {t("views.family.members.roleHelp")}{!isOwner && me ? ` ${t("views.family.members.ownerOnly")}` : ""}
       </p>
       {err && <p className="msg error" role="alert">{err}</p>}
-      {me && <MyName familyId={familyId} current={me.display_name ?? ""} onSaved={refresh} />}
-      {isOwner && <InviteForm familyId={familyId} invitations={invitations} onChanged={refresh} />}
+      {isOwner && <InviteForm familyId={familyId} invitations={invitations} formOpen={inviteOpen} onChanged={refresh} />}
+      {me && (
+        <details className="family-sub-drawer">
+          <summary>{t("views.family.drawers.myNameToggle")}</summary>
+          <div style={{ marginTop: 10 }}>
+            <MyName familyId={familyId} current={me.display_name ?? ""} onSaved={refresh} />
+          </div>
+        </details>
+      )}
     </section>
   );
 }
@@ -198,8 +212,8 @@ function MyName({ familyId, current, onSaved }: { familyId: string; current: str
   );
 }
 
-function InviteForm({ familyId, invitations, onChanged }: {
-  familyId: string; invitations: FamilyInvitation[]; onChanged: () => void;
+function InviteForm({ familyId, invitations, formOpen, onChanged }: {
+  familyId: string; invitations: FamilyInvitation[]; formOpen: boolean; onChanged: () => void;
 }) {
   const { t } = useI18n();
   const when = useExpiryLabel();
@@ -254,29 +268,35 @@ function InviteForm({ familyId, invitations, onChanged }: {
     onChanged();
   }
 
+  const visibleTickets = tickets.filter((i) => i.email !== inviting);
+  if (!formOpen && visibleTickets.length === 0 && invitations.length === 0) return null;
+
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <form onSubmit={submit} className="panel stack" style={{ gap: 12 }} aria-labelledby="invite-title">
-        <h3 id="invite-title" style={{ margin: 0 }} tabIndex={-1} ref={titleRef}>{t("views.family.invite.title")}</h3>
-        <p className="card-sub" style={{ margin: 0 }}>{t("views.family.invite.intro")}</p>
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px 16px", alignItems: "end" }}>
-          <label htmlFor="invite-email">{t("views.family.invite.emailLabel")}
-            <input id="invite-email" type="email" value={email} required inputMode="email" autoCapitalize="none"
-              autoCorrect="off" spellCheck={false} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label htmlFor="invite-role">{t("views.family.invite.roleLabel")}
-            <select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as "parent" | "guardian")}>
-              <option value="parent">{roleLabel("parent")}</option>
-              <option value="guardian">{roleLabel("guardian")}</option>
-            </select>
-          </label>
-          <button type="submit" disabled={!email.trim()} aria-busy={submitting}><UserPlus {...ic} size={18} />{submitting ? t("common.busy") : t("views.family.invite.submit")}</button>
-        </div>
-        {err && <p className="msg error" role="alert">{err}</p>}
-      </form>
+      {formOpen && (
+        <form onSubmit={submit} className="panel stack" style={{ gap: 12 }} aria-labelledby="invite-title">
+          <h3 id="invite-title" style={{ margin: 0 }} tabIndex={-1} ref={titleRef}>{t("views.family.invite.title")}</h3>
+          <p className="card-sub" style={{ margin: 0 }}>{t("views.family.invite.intro")}</p>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px 16px", alignItems: "end" }}>
+            <label htmlFor="invite-email">{t("views.family.invite.emailLabel")}
+              <input id="invite-email" type="email" value={email} required inputMode="email" autoCapitalize="none"
+                autoCorrect="off" spellCheck={false} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <label htmlFor="invite-role">{t("views.family.invite.roleLabel")}
+              <select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as "parent" | "guardian")}>
+                <option value="parent">{roleLabel("parent")}</option>
+                <option value="guardian">{roleLabel("guardian")}</option>
+              </select>
+            </label>
+            <button type="submit" disabled={!email.trim()} aria-busy={submitting}><UserPlus {...ic} size={18} />{submitting ? t("common.busy") : t("views.family.invite.submit")}</button>
+          </div>
+          {err && <p className="msg error" role="alert">{err}</p>}
+        </form>
+      )}
+      {!formOpen && err && <p className="msg error" role="alert">{err}</p>}
       {/* Même adresse invitée de nouveau : son ancien code, que le serveur annule, n'est plus
           affiché dès la demande. Il revient si la création échoue. */}
-      {tickets.filter((i) => i.email !== inviting).map((i) => (
+      {visibleTickets.map((i) => (
         <InviteTicket key={i.invitation_id} invite={i} onResend={() => void invite(i.email, i.role)} onNoted={() => {
           setTickets((list) => list.filter((x) => x !== i));
           titleRef.current?.focus();           // le bouton cliqué disparaît

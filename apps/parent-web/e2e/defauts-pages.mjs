@@ -284,11 +284,15 @@ const politique = (s) => s.tables.filter_policy[0];
 // Demande du parent du 25/12/2026 : « Renforcé » choisi dans la fiche de l'enfant redevenait « Standard » en
 // revenant sur la page. Ce n'était pas un réglage, seulement le mode du prochain code d'appairage.
 cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android et le code reste Standard", "family", (t) => { t.device_status[0].is_device_owner = false; }, async ({ s, page }) => {
+  // Sur téléphone (< 768 px), la fiche complète de l'enfant est dans l'onglet « Enfants ».
+  const tabChildren = page.getByTestId("family-tab-children");
+  if (await tabChildren.isVisible().catch(() => false)) await tabChildren.click();
   const reel = page.getByTestId("current-mode");
   egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
   egal(await page.locator('select[id^="mode-"], option[value="reinforced"]').count(), 0, "aucun choix de mode");
   verifier(await page.getByText(/toujours en mode Standard/).isVisible(), "mode du prochain appairage");
   egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "aucune invitation à effacer le téléphone");
+  await page.getByTestId("device-details-toggle").first().click();
   await page.getByRole("button", { name: "Passer en mode Renforcé" }).click();
   for (const texte of [/Le 112/, /synchronisation/, /câble de données/]) {
     await page.getByText(texte).first().waitFor();
@@ -310,7 +314,7 @@ cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android
   await page.getByText(/Mode Renforcé actif/).waitFor({ timeout: 15000 });
   egal(await lien.count(), 0, "fermeture automatique du guide");
   egal(propre(await reel.innerText()), "Mode du téléphone : Renforcé", "confirmation Android");
-  await page.getByRole("button", { name: "Générer un code d’appairage" }).click();
+  await page.getByTestId("pair-device").click();
   await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
   egal(s.recues("RPC pairing_start")[0].corps.p_mode, "standard", "mode envoyé avec le code");
 });
@@ -1578,6 +1582,8 @@ cas("SOS : une relecture partie avant « Aide en route » et arrivée après ne 
 
 /* ------------------------- Fréquence des relevés (Famille) ----------------- */
 cas("Fréquence des relevés : affichée tout de suite, focus gardé, retour à l'ancienne valeur en cas d'échec", "family", null, async ({ s, page }) => {
+  const tabChildren = page.getByTestId("family-tab-children");
+  if (await tabChildren.isVisible().catch(() => false)) await tabChildren.click();
   const frequence = page.getByLabel(/Fréquence|relevé/i).and(page.locator("select")).first();
   await frequence.waitFor();
   const envoi = s.retenir("RPC set_report_interval", { moment: "avant", fois: 1 });

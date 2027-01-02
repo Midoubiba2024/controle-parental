@@ -915,7 +915,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
         <NavigationContext.Provider value={steps.navigation}>
         <Suspense fallback={<ViewSkeleton />}>
           {view === "family" ? (
-            <FamilyView key={familyId} familyId={familyId!} onChildrenChanged={loadChildren}
+            <FamilyView key={familyId} familyId={familyId!} familyName={currentFamily?.name ?? null}
+              identities={identities} onChildrenChanged={loadChildren}
               onFamiliesChanged={refreshFamilies} onJoined={onJoined} onNavigate={go} onNoticesChanged={onNoticesChanged} />
           ) : view === "settings" ? (
             <SettingsView userId={session.user.id} familyId={familyId} familyName={currentFamily?.name ?? null} luLe={obs.fetchedAt} />
