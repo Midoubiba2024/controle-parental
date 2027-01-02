@@ -20,10 +20,12 @@ et émojis, réponse à un message précis, réaction, effacement d'un message, 
 6. La conversation s'ouvre sur le premier message non lu, sans cacher les précédents.
 7. Ni SOS ni 112 sur cette page : ils restent sur l'Accueil.
 8. Un ancien téléphone ou un ancien serveur continue de fonctionner : champ absent = rien à afficher.
+   Limite passagère : un ancien téléphone (avant cette mise à jour) peut réafficher un message « à l'écran » masqué ailleurs, jusqu'à sa mise à jour.
 
 ## Serveur (migration 0121)
 
-- `messages.reply_to uuid null` : message cité, du même enfant (vérifié à l'insertion). Sans clé étrangère : si le message
+- Le fil appartient à l'enfant ; la borne d'appairage est appliquée par l'application, comme avant 0121.
+- `messages.reply_to uuid null` : message cité, du même enfant (vérifié à l'insertion ; l'enfant ne peut pas citer un message qu'il a déjà masqué). Sans clé étrangère : si le message
   cité n'est plus lisible (effacé, ou masqué par l'enfant), l'application écrit « Message effacé ».
 - `messages.child_hidden_at timestamptz null` : jamais modifiable directement. La lecture par l'enfant (RLS) exclut les
   messages masqués, et leurs pièces jointes (table et stockage).
