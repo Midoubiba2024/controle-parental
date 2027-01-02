@@ -169,8 +169,15 @@ class CoranTabTest {
         assertTrue(monochrome.none { it in encres })
         assertTrue(Palette.Clair.encre.toInt() in monochrome)
         assertEquals(couleurs.size, monochrome.size)
+        // Là où la couleur est pleine, l'encre doit l'être aussi : même forme, au même endroit.
+        // Tolérance de 2 sur 255 par canal : un bord couvert à 254/255 s'arrondit différemment selon
+        // l'encre. Une lettre déplacée ou changée donnerait un écart de plusieurs dizaines.
+        val encre = Palette.Clair.encre.toInt()
         for (i in couleurs.indices) if (couleurs[i] in encres) {
-            assertEquals("encre au pixel $i", Palette.Clair.encre.toInt(), monochrome[i])
+            val ecart = listOf(16, 8, 0).maxOf { canal ->
+                kotlin.math.abs(((encre shr canal) and 0xFF) - ((monochrome[i] shr canal) and 0xFF))
+            }
+            assertTrue("encre au pixel $i : écart de $ecart", ecart <= 2)
         }
         assertEquals(avant.layoutInput.text.spanStyles.filter { it.item.brush == null }, apres.layoutInput.text.spanStyles)
         assertTrue(apres.layoutInput.text.spanStyles.none { it.item.brush != null })
