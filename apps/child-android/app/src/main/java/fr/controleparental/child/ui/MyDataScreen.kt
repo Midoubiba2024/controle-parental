@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -495,10 +496,13 @@ fun MyDataScreen(
     // Un SOS « frais » (déclenché dans ce démarrage, dans la durée de suivi) est
     // affiché tout de suite ; un SOS plus ancien seulement si le serveur confirme
     // qu'il est encore ouvert (pas d'état périmé affiché à la réouverture).
-    var sosConfirmed by remember { mutableStateOf(false) }
-    var sosSnapshot by remember { mutableStateOf<SosDelivery.Snapshot?>(null) }
-    var sosView by remember { mutableStateOf<SosDelivery.View?>(null) }
+    // Une nouvelle alerte ne doit jamais hériter de la réponse à la précédente.
+    var sosConfirmed by remember(sosActive?.id) { mutableStateOf(false) }
+    var sosSnapshot by remember(sosActive?.id) { mutableStateOf<SosDelivery.Snapshot?>(null) }
+    var sosView by remember(sosActive?.id) { mutableStateOf<SosDelivery.View?>(null) }
     val lifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    val host = LocalView.current
+    var visibleHelpId by remember { mutableStateOf<String?>(null) }
     // Part de la carte d’état du SOS réellement à l’écran (hors boutons fixes, carte pas sortie par
     // le défilement) ; null = pas encore mesurée.
     var sosCardFraction by remember { mutableStateOf<Float?>(null) }
@@ -535,6 +539,7 @@ fun MyDataScreen(
                 is SosDelivery.Read.Ok -> {
                     last = read.snapshot; unreadableSince = null
                     if (!fresh && !SosDelivery.followable(read.snapshot, elapsed)) { sosActive = null; return@LaunchedEffect }
+                    sosFollow.signalHelpOnce(active.id, read.snapshot) { SosNotifier.vibrateHelp(context, sosScreen) }
                     sosConfirmed = true
                 }
                 SosDelivery.Read.Absent -> when {
@@ -562,28 +567,22 @@ fun MyDataScreen(
             if ((view.stage == SosDelivery.Stage.SEEN || view.stage == SosDelivery.Stage.HELP_COMING) &&
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
-                withFrameNanos { }
-                // Carte réellement à l'écran (pas sortie par le défilement), étape
-                // réellement écrite (pas remplacée par un échec d'envoi ni par « Envoi… »),
-                // et écran réellement allumé sans appel en cours (le capteur de proximité
-                // peut éteindre l'écran pendant que l'app reste au premier plan) : sinon
-                // la notification du service prend le relais.
-                if ((sosCardFraction ?: 0f) >= SOS_CARD_SEEN_FRACTION && sosFailedId == null && !sosBusy && sosScreen.cardCanBeSeen()) {
-                    SosNotifier.markShown(active.id, view.stage)
-                    if (view.stage == SosDelivery.Stage.HELP_COMING) {
-                        if (last?.ackShown == true) {
-                            sosFollow.removeSeen(active.id)
-                            sosFollow.removeWaiting(active.id)
-                        } else if (!ackReported) {
-                            // Lue sur la carte : confirmation valable. Mémorisée d'abord : si
-                            // cet envoi échoue, la boucle du service le réessaie (même après
-                            // la mort du processus).
-                            sosFollow.markSeen(active.id, System.currentTimeMillis())
-                            sosFollow.removeWaiting(active.id)
-                            ackReported = runCatching { locationRepo.sosAckShown(active.id) }.getOrDefault(false)
-                            if (ackReported) sosFollow.removeSeen(active.id)
-                        }
+                // Laisser passer la recomposition puis le dessin. Revérifier la fenêtre après
+                // cette attente (appel, dialogue, changement d’application ou nouveau SOS).
+                repeat(2) { withFrameNanos { } }
+                val readable = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    host.hasWindowFocus() && sosActive?.id == active.id && sosFailedId == null &&
+                    !sosBusy && sosScreen.cardCanBeSeen()
+                if (view.stage == SosDelivery.Stage.SEEN) {
+                    if (readable && (sosCardFraction ?: 0f) >= SOS_CARD_SEEN_FRACTION) {
+                        SosNotifier.markShown(active.id, view.stage)
                     }
+                } else if (last?.ackShown == true) {
+                    SosNotifier.markShown(active.id, view.stage)
+                    sosFollow.removeSeen(active.id)
+                    sosFollow.removeWaiting(active.id)
+                } else if (!ackReported) {
+                    ackReported = sosFollow.confirmHelpBanner(active.id, visibleHelpId, readable, locationRepo::sosAckShown)
                 }
             }
             if (view.stage == SosDelivery.Stage.RESOLVED) return@LaunchedEffect
@@ -1153,6 +1152,7 @@ fun MyDataScreen(
         tab = tab,
         onTab = { tab = it; compliance.close() },
         onSosCardVisible = { sosCardFraction = it },
+        onHelpVisible = { visibleHelpId = it },
         topBanner = topBanner,
     )
 }

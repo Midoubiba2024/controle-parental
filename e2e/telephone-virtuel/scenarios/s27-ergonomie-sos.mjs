@@ -28,7 +28,7 @@ export default {
   titre: "Ergonomie du SOS : appuis répétés sur SOS et sur un message rapide (LOT 24)",
   fonctions: {
     "S27.1": "Trois appuis rapprochés sur « SOS » : un SEUL épisode, les deux appuis de plus y sont comptés (×2) avec UNE seule nouvelle alerte aux parents ; l'enfant lit que son appui est compté (sans prétendre ses parents prévenus : aucun de leurs téléphones n'est abonné sur le banc) ; la console affiche « a appuyé de nouveau sur SOS (×2, dernier à …) » ; SOS et 112 restent utilisables",
-    "S27.4": "Relance : une nouvelle alerte au plus une fois par 30 secondes et par SOS — après 30 secondes, un appui alerte de nouveau, y compris après « Aide en route » (alerte « relance après Aide en route »)",
+    "S27.4": "Relance au plus une fois par 30 secondes, y compris après « Aide en route ». La réponse apparaît en haut de « Mes règles » et reste sur l’accueil avec SOS et 112.",
     "S27.2": "Appuis répétés sur « Je suis perdu(e) », clavier ouvert : retour « ✓ » immédiat SUR le bouton touché, un SEUL message envoyé, clavier refermé et « Tes messages » à l'écran",
     "S27.3": "Une fois le SOS clos par le parent, un nouvel appui crée bien un NOUVEL épisode (la réutilisation ne bloque jamais un SOS)",
   },
@@ -147,13 +147,32 @@ export default {
         const apresFenetre = await jusqua(async () => { const n = await alertes(); return n > avant ? n : null; },
           { delai: 20_000, quoi: "la nouvelle alerte de relance après 30 secondes" });
         etape("le parent répond « Aide en route », puis 30 secondes plus tard l'enfant appuie encore");
+        await ouvrirOnglet(tel, "nav_rules");
+        exiger(!await parIdentifiant(tel, "aide-en-route"), "Aide annoncée avant la réponse du parent.");
         await etat.parent.modifier("sos_events", `id=eq.${sos.id}`, { status: "acked", acked_at: new Date().toISOString(), acked_by: etat.parent.id });
+        const aide = await jusqua(() => parIdentifiant(tel, "aide-en-route"),
+          { delai: 30_000, quoi: "le bandeau d’aide sur Mes règles" });
+        const { hauteur } = await tel.taille();
+        await tel.capture("sos-aide-regles", "Léa lit la réponse du parent en haut de Mes règles");
+        exiger(aide.haut >= 0 && aide.haut < hauteur / 5 && aide.bas > aide.haut,
+          "Le bandeau d’aide n’est pas visible en haut de l’écran.");
+        exiger(estTexte(aide.texte, "sos_notif_help_title") && estTexte(aide.texte, "sos_notif_help_text"),
+          "Le titre et la phrase doivent être lus ensemble.");
+        exiger(!await parIdentifiant(tel, "sos-bouton"), "La réponse a fait quitter Mes règles.");
+        await jusqua(() => base.compter("public.sos_events", `id = '${sos.id}' and ack_shown_at is not null`),
+          { delai: 25_000, quoi: "la confirmation d’affichage avant le retour à l’accueil" });
         await vieillirRelance(base, sos.id);
         await appuyer();
         const derniere = await jusqua(async () => (await base.lignes(`select detail from public.parent_alerts
             where source_id = '${sos.id}' and type = 'sos' order by created_at desc limit 1`))[0]?.detail?.after_help === true || null,
           { delai: 20_000, quoi: "l'alerte « relance après Aide en route »" }).catch(() => null);
         await tel.capture("sos-relance-apres-aide", "Appui après « Aide en route » : le même SOS, une nouvelle alerte aux parents");
+        exiger(await parIdentifiant(tel, "aide-en-route"), "Le bandeau a disparu après la relance.");
+        for (const tag of ["sos-bouton", "urgence-bouton"]) {
+          const bouton = await parIdentifiant(tel, tag);
+          exiger(bouton?.actif && bouton.cliquable && bouton.haut >= aide.bas && bouton.bas <= hauteur,
+            `Secours masqué ou inactif après la réponse : ${tag}.`);
+        }
         const [s] = await base.lignes(`select repress_count, status from public.sos_events where id = '${sos.id}'`);
         exiger(derniere, "Après « Aide en route », la relance n'alerte pas les parents (detail.after_help absent).");
         exiger((await episodes(sos.t0)).length === 1, "Un nouvel épisode a été créé pendant le SOS en cours.");
