@@ -1,7 +1,4 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R10 Après — Demandes à réponse immédiate</title>
-<style>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R10 Après — Demandes à réponse immédiate (bleu nuit = accord)</title><style>
 
 @font-face {
   font-family: "Figtree";
@@ -31,13 +28,11 @@
 :root {
   --bg: #FBF3E6; --surface: #FFFAF0; --sunken: #F4EAD9; --border: #E5D3B8; --divider: #EDE0CB;
   --ink: #22343E; --ink2: #4C5B63; --brand: #2D4956; --brand-dark: #1D323C;
-  --terra: #A54D35; --gold: #CF9C66; --gold-btn: #F3CD84; --gold-ink: #4A2F06;
-  --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
+  --gold: #CF9C66; --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
   --warn: #7A3E06; --warn-bg: #FCEBD9; --warn-bd: #E8C59B;
-  --danger: #9B231B; --danger-bg: #FCE4E4; --danger-bd: #F1BDBD;
+  --sos: #C62828; --sos-ink: #8E1B1B; --sos-bg: #FCE4E4; --sos-bd: #E89B9B;
   --lea: #4B2DA8; --lea-solid: #6041CC; --lea-bg: #EFE9FF; --lea-tint: #F7F4FE; --lea-bd: #D4C6F7;
-  --ines: #175230; --ines-solid: #1E663B; --ines-bg: #E2F4E8; --ines-bd: #B6DEC4;
-  --hugo: #0F4D6E; --hugo-solid: #006497; --hugo-bg: #E1F2FB; --hugo-bd: #B2D9EE;
+  --ines: #175230; --ines-solid: #1E663B; --hugo: #0F4D6E; --hugo-solid: #006497;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: "Figtree", system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 14.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
@@ -49,28 +44,21 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
 .ribbon .tag { background: rgba(243,205,132,0.22); color: #F3CD84; border: 1px solid rgba(243,205,132,0.45); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; white-space: nowrap; }
 .card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px; box-shadow: 0 2px 6px rgba(34,52,62,0.03), 0 10px 24px -18px rgba(34,52,62,0.16); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-family: inherit; font-size: 13.5px; font-weight: 700; border: 1.5px solid transparent; white-space: nowrap; }
-.btn-brand { background: var(--brand); color: #fff; }
-.btn-terra { background: var(--terra); color: #fff; }
-.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--border); }
-.btn-soft { background: var(--sunken); color: var(--ink); border-color: var(--border); }
+/* Règle unique : action positive = bleu nuit ; refus / secondaire = neutre ; rouge = SOS et suppressions */
+.btn-pos { background: var(--brand); color: #fff; }
+.btn-sos { background: var(--sos); color: #fff; }
+.btn-neutral { background: var(--surface); color: var(--ink); border-color: var(--border); }
 .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.badge-sos { background: var(--sos); color: #fff; }
 .badge-good { background: var(--good-bg); color: var(--good); border: 1px solid var(--good-bd); }
 .badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-bd); }
 .badge-lea { background: var(--lea-bg); color: var(--lea); border: 1px solid var(--lea-bd); }
-.badge-ines { background: var(--ines-bg); color: var(--ines); border: 1px solid var(--ines-bd); }
-.badge-hugo { background: var(--hugo-bg); color: var(--hugo); border: 1px solid var(--hugo-bd); }
-.badge-neutral { background: var(--sunken); color: var(--ink); border: 1px solid var(--border); }
 .muted { color: var(--ink2); }
 .small { font-size: 12.5px; }
 .dot-g { width: 8px; height: 8px; border-radius: 50%; background: #2E7D4F; display: inline-block; flex-shrink: 0; }
-.dot-w { width: 8px; height: 8px; border-radius: 50%; background: #C26A12; display: inline-block; flex-shrink: 0; }
 .ring-lea { padding: 2px; border-radius: 50%; border: 2.5px solid var(--lea-solid); display: inline-flex; flex-shrink: 0; }
-.ring-hugo { padding: 2px; border-radius: 9px; border: 2.5px solid var(--hugo-solid); display: inline-flex; flex-shrink: 0; }
-</style></head>
-<body>
-  <div class="ribbon"><span>R10 APRÈS · Demandes 390 px (1 geste pour répondre)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
-  
+</style></head><body><div class="ribbon"><span>R10 APRÈS · Demandes 390 px (bleu nuit = accord, neutre = refus)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
       <main style="padding:14px;display:flex;flex-direction:column;gap:12px">
         <h2 style="font-size:19px">En attente (2)</h2>
         <article class="card" style="padding:15px;display:flex;flex-direction:column;gap:11px">
@@ -98,8 +86,8 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
             <div style="flex:1"><strong>Léa · +15 min demandées</strong><div class="small muted">« Je finis mon dessin animé » · 10:03</div></div>
           </div>
           <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:8px">
-            <button class="btn btn-terra"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Accorder 15 min</button>
-            <button class="btn btn-ghost"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Refuser</button>
+            <button class="btn btn-pos"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Accorder 15 min</button>
+            <button class="btn btn-neutral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Refuser</button>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--brand);font-weight:700;padding-top:2px">
             <span>Changer la durée (15 min ▾)</span>
@@ -132,13 +120,12 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
             <div style="flex:1"><strong>Léa · Débloquer LEGO DUPLO</strong><div class="small muted">Nouvelle application · 07:15</div></div>
           </div>
           <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:8px">
-            <button class="btn btn-terra"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Autoriser aujourd’hui</button>
-            <button class="btn btn-ghost"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Refuser</button>
+            <button class="btn btn-pos"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Autoriser aujourd’hui</button>
+            <button class="btn btn-neutral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Refuser</button>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--brand);font-weight:700;padding-top:2px">
             <span>Autoriser toujours</span>
             <span>+ Ajouter un mot</span>
           </div>
         </article>
-      </main>
-</body></html>
+      </main></body></html>

@@ -1,7 +1,4 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R09 Après — Alertes tactiles 44 px et contenu utile</title>
-<style>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R09 Après — Alertes avec SOS en cours toujours en haut et filtres 44 px</title><style>
 
 @font-face {
   font-family: "Figtree";
@@ -31,13 +28,11 @@
 :root {
   --bg: #FBF3E6; --surface: #FFFAF0; --sunken: #F4EAD9; --border: #E5D3B8; --divider: #EDE0CB;
   --ink: #22343E; --ink2: #4C5B63; --brand: #2D4956; --brand-dark: #1D323C;
-  --terra: #A54D35; --gold: #CF9C66; --gold-btn: #F3CD84; --gold-ink: #4A2F06;
-  --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
+  --gold: #CF9C66; --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
   --warn: #7A3E06; --warn-bg: #FCEBD9; --warn-bd: #E8C59B;
-  --danger: #9B231B; --danger-bg: #FCE4E4; --danger-bd: #F1BDBD;
+  --sos: #C62828; --sos-ink: #8E1B1B; --sos-bg: #FCE4E4; --sos-bd: #E89B9B;
   --lea: #4B2DA8; --lea-solid: #6041CC; --lea-bg: #EFE9FF; --lea-tint: #F7F4FE; --lea-bd: #D4C6F7;
-  --ines: #175230; --ines-solid: #1E663B; --ines-bg: #E2F4E8; --ines-bd: #B6DEC4;
-  --hugo: #0F4D6E; --hugo-solid: #006497; --hugo-bg: #E1F2FB; --hugo-bd: #B2D9EE;
+  --ines: #175230; --ines-solid: #1E663B; --hugo: #0F4D6E; --hugo-solid: #006497;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: "Figtree", system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 14.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
@@ -49,38 +44,68 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
 .ribbon .tag { background: rgba(243,205,132,0.22); color: #F3CD84; border: 1px solid rgba(243,205,132,0.45); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; white-space: nowrap; }
 .card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px; box-shadow: 0 2px 6px rgba(34,52,62,0.03), 0 10px 24px -18px rgba(34,52,62,0.16); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-family: inherit; font-size: 13.5px; font-weight: 700; border: 1.5px solid transparent; white-space: nowrap; }
-.btn-brand { background: var(--brand); color: #fff; }
-.btn-terra { background: var(--terra); color: #fff; }
-.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--border); }
-.btn-soft { background: var(--sunken); color: var(--ink); border-color: var(--border); }
+/* Règle unique : action positive = bleu nuit ; refus / secondaire = neutre ; rouge = SOS et suppressions */
+.btn-pos { background: var(--brand); color: #fff; }
+.btn-sos { background: var(--sos); color: #fff; }
+.btn-neutral { background: var(--surface); color: var(--ink); border-color: var(--border); }
 .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.badge-sos { background: var(--sos); color: #fff; }
 .badge-good { background: var(--good-bg); color: var(--good); border: 1px solid var(--good-bd); }
 .badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-bd); }
 .badge-lea { background: var(--lea-bg); color: var(--lea); border: 1px solid var(--lea-bd); }
-.badge-ines { background: var(--ines-bg); color: var(--ines); border: 1px solid var(--ines-bd); }
-.badge-hugo { background: var(--hugo-bg); color: var(--hugo); border: 1px solid var(--hugo-bd); }
-.badge-neutral { background: var(--sunken); color: var(--ink); border: 1px solid var(--border); }
 .muted { color: var(--ink2); }
 .small { font-size: 12.5px; }
 .dot-g { width: 8px; height: 8px; border-radius: 50%; background: #2E7D4F; display: inline-block; flex-shrink: 0; }
-.dot-w { width: 8px; height: 8px; border-radius: 50%; background: #C26A12; display: inline-block; flex-shrink: 0; }
 .ring-lea { padding: 2px; border-radius: 50%; border: 2.5px solid var(--lea-solid); display: inline-flex; flex-shrink: 0; }
-.ring-hugo { padding: 2px; border-radius: 9px; border: 2.5px solid var(--hugo-solid); display: inline-flex; flex-shrink: 0; }
-</style></head>
-<body>
-  <div class="ribbon"><span>R09 APRÈS · Alertes 390 px (filtres 44 px + vrai détail)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
-  
+</style></head><body><div class="ribbon"><span>R09 APRÈS · Alertes 390 px (SOS rouge en tête + filtres 44 px)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
       <main style="padding:14px;display:flex;flex-direction:column;gap:12px">
+        <!-- SOS EN COURS : TOUJOURS tout en haut, rouge, avant les filtres -->
+        <section style="background:var(--sos-bg);border:2px solid var(--sos);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span class="badge badge-sos"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>SOS EN COURS</span>
+            <span style="font-size:12.5px;font-weight:700;color:var(--sos-ink)">il y a 2 min</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="ring-lea"><span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;border:2px solid transparent;overflow:hidden;flex-shrink:0;background:#FBF3E6"><svg width="40" height="40" viewBox="0 0 120 120" aria-hidden="true"><g transform="translate(60 64) scale(1.15) translate(-60 -60)"><defs>
+        <linearGradient id="skyL" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFE6C7"/><stop offset="100%" stop-color="#F7C59F"/></linearGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#skyL)"/>
+      <circle cx="96" cy="24" r="14" fill="#FFF3C4" opacity="0.85"/>
+      <path d="M0 92 Q35 76 70 86 Q100 94 120 82 L120 120 L0 120 Z" fill="#8FB996"/>
+      <path d="M24 122 C26 94 40 84 60 84 C80 84 94 94 96 122 Z" fill="#6D4C9E"/>
+      <path d="M48 86 Q60 95 72 86" fill="none" stroke="#EDE4FA" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="28" cy="54" r="14" fill="#4A2E20"/>
+      <circle cx="92" cy="54" r="14" fill="#4A2E20"/>
+      <circle cx="34" cy="44" r="4" fill="#E68A9E"/><circle cx="86" cy="44" r="4" fill="#E68A9E"/>
+      <path d="M34 52 C34 26 86 26 86 52 L84 72 L36 72 Z" fill="#4A2E20"/>
+      <rect x="53" y="72" width="14" height="16" rx="6" fill="#F0C29F"/>
+      <ellipse cx="60" cy="54" rx="22" ry="24" fill="#F6CCA9"/>
+      <path d="M38 46 Q48 34 60 36 Q72 34 82 46 Q74 28 60 28 Q46 28 38 46 Z" fill="#4A2E20"/>
+      <circle cx="51" cy="54" r="3" fill="#2A1F1D"/><circle cx="52" cy="53" r="1" fill="#fff"/>
+      <circle cx="69" cy="54" r="3" fill="#2A1F1D"/><circle cx="70" cy="53" r="1" fill="#fff"/>
+      <ellipse cx="45" cy="61" rx="4.5" ry="2.5" fill="#E5989B" opacity="0.55"/>
+      <ellipse cx="75" cy="61" rx="4.5" ry="2.5" fill="#E5989B" opacity="0.55"/>
+      <path d="M53 64 Q60 70 67 64" fill="none" stroke="#8A4B3C" stroke-width="2.4" stroke-linecap="round"/></g></svg></span></span>
+            <div>
+              <strong style="font-size:15.5px;color:var(--sos-ink)">Léa a appuyé sur SOS</strong>
+              <div class="small" style="color:var(--sos-ink)">Toujours affiché, quel que soit le filtre</div>
+            </div>
+          </div>
+          <button class="btn btn-sos" style="width:100%">Ouvrir la fiche SOS →</button>
+        </section>
+
         <div style="display:flex;align-items:center;justify-content:space-between">
           <h2 style="font-size:20px">Alertes <span class="badge badge-lea" style="vertical-align:middle">2 non lues</span></h2>
-          <button class="btn btn-ghost" style="padding:0 12px">Plus ▾</button>
+          <button class="btn btn-neutral" style="padding:0 12px">Plus ▾</button>
         </div>
+
         <div style="display:flex;gap:7px">
-          <button class="btn btn-brand" style="flex:1">Non lues (2)</button>
-          <button class="btn btn-ghost" style="flex:1">Toutes</button>
-          <button class="btn btn-ghost" style="padding:0 12px">Type ▾</button>
+          <button class="btn btn-pos" style="flex:1">Non lues (2)</button>
+          <button class="btn btn-neutral" style="flex:1">Toutes</button>
+          <button class="btn btn-neutral" style="padding:0 12px">Type ▾</button>
         </div>
+
         <article class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
           <div style="display:flex;align-items:center;gap:10px">
             <span class="ring-lea"><span style="display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;border:2px solid transparent;overflow:hidden;flex-shrink:0;background:#FBF3E6"><svg width="38" height="38" viewBox="0 0 120 120" aria-hidden="true"><g transform="translate(60 64) scale(1.15) translate(-60 -60)"><defs>
@@ -109,10 +134,11 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
             </div>
           </div>
           <div style="display:flex;gap:8px">
-            <button class="btn btn-brand" style="flex:1">Répondre</button>
-            <button class="btn btn-ghost">Marquer lue</button>
+            <button class="btn btn-pos" style="flex:1">Répondre</button>
+            <button class="btn btn-neutral">Marquer lue</button>
           </div>
         </article>
+
         <article class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px">
           <div style="display:flex;align-items:center;gap:10px">
             <span class="ring-lea"><span style="display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;border:2px solid transparent;overflow:hidden;flex-shrink:0;background:#FBF3E6"><svg width="38" height="38" viewBox="0 0 120 120" aria-hidden="true"><g transform="translate(60 64) scale(1.15) translate(-60 -60)"><defs>
@@ -141,9 +167,8 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
             </div>
           </div>
           <div style="display:flex;gap:8px">
-            <button class="btn btn-ghost" style="flex:1">Voir la carte</button>
-            <button class="btn btn-ghost">Marquer lue</button>
+            <button class="btn btn-neutral" style="flex:1">Voir la carte</button>
+            <button class="btn btn-neutral">Marquer lue</button>
           </div>
         </article>
-      </main>
-</body></html>
+      </main></body></html>

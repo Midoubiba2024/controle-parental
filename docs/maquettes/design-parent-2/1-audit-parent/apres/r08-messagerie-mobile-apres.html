@@ -1,7 +1,4 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R08 Après — Messagerie mobile aérée</title>
-<style>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R08 Après — Messagerie mobile complète et dégagée</title><style>
 
 @font-face {
   font-family: "Figtree";
@@ -31,13 +28,11 @@
 :root {
   --bg: #FBF3E6; --surface: #FFFAF0; --sunken: #F4EAD9; --border: #E5D3B8; --divider: #EDE0CB;
   --ink: #22343E; --ink2: #4C5B63; --brand: #2D4956; --brand-dark: #1D323C;
-  --terra: #A54D35; --gold: #CF9C66; --gold-btn: #F3CD84; --gold-ink: #4A2F06;
-  --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
+  --gold: #CF9C66; --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
   --warn: #7A3E06; --warn-bg: #FCEBD9; --warn-bd: #E8C59B;
-  --danger: #9B231B; --danger-bg: #FCE4E4; --danger-bd: #F1BDBD;
+  --sos: #C62828; --sos-ink: #8E1B1B; --sos-bg: #FCE4E4; --sos-bd: #E89B9B;
   --lea: #4B2DA8; --lea-solid: #6041CC; --lea-bg: #EFE9FF; --lea-tint: #F7F4FE; --lea-bd: #D4C6F7;
-  --ines: #175230; --ines-solid: #1E663B; --ines-bg: #E2F4E8; --ines-bd: #B6DEC4;
-  --hugo: #0F4D6E; --hugo-solid: #006497; --hugo-bg: #E1F2FB; --hugo-bd: #B2D9EE;
+  --ines: #175230; --ines-solid: #1E663B; --hugo: #0F4D6E; --hugo-solid: #006497;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: "Figtree", system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 14.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
@@ -49,31 +44,24 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
 .ribbon .tag { background: rgba(243,205,132,0.22); color: #F3CD84; border: 1px solid rgba(243,205,132,0.45); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; white-space: nowrap; }
 .card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px; box-shadow: 0 2px 6px rgba(34,52,62,0.03), 0 10px 24px -18px rgba(34,52,62,0.16); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-family: inherit; font-size: 13.5px; font-weight: 700; border: 1.5px solid transparent; white-space: nowrap; }
-.btn-brand { background: var(--brand); color: #fff; }
-.btn-terra { background: var(--terra); color: #fff; }
-.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--border); }
-.btn-soft { background: var(--sunken); color: var(--ink); border-color: var(--border); }
+/* Règle unique : action positive = bleu nuit ; refus / secondaire = neutre ; rouge = SOS et suppressions */
+.btn-pos { background: var(--brand); color: #fff; }
+.btn-sos { background: var(--sos); color: #fff; }
+.btn-neutral { background: var(--surface); color: var(--ink); border-color: var(--border); }
 .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.badge-sos { background: var(--sos); color: #fff; }
 .badge-good { background: var(--good-bg); color: var(--good); border: 1px solid var(--good-bd); }
 .badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-bd); }
 .badge-lea { background: var(--lea-bg); color: var(--lea); border: 1px solid var(--lea-bd); }
-.badge-ines { background: var(--ines-bg); color: var(--ines); border: 1px solid var(--ines-bd); }
-.badge-hugo { background: var(--hugo-bg); color: var(--hugo); border: 1px solid var(--hugo-bd); }
-.badge-neutral { background: var(--sunken); color: var(--ink); border: 1px solid var(--border); }
 .muted { color: var(--ink2); }
 .small { font-size: 12.5px; }
 .dot-g { width: 8px; height: 8px; border-radius: 50%; background: #2E7D4F; display: inline-block; flex-shrink: 0; }
-.dot-w { width: 8px; height: 8px; border-radius: 50%; background: #C26A12; display: inline-block; flex-shrink: 0; }
 .ring-lea { padding: 2px; border-radius: 50%; border: 2.5px solid var(--lea-solid); display: inline-flex; flex-shrink: 0; }
-.ring-hugo { padding: 2px; border-radius: 9px; border: 2.5px solid var(--hugo-solid); display: inline-flex; flex-shrink: 0; }
-</style></head>
-<body>
-  <div class="ribbon"><span>R08 APRÈS · Messagerie 390 px (bulles immédiates, boutons 44 px)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
-  
+</style></head><body><div class="ribbon"><span>R08 APRÈS · Messagerie 390 px (micro vocal, répondre, réactions, plein écran)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
       <main style="padding:12px;display:flex;flex-direction:column;gap:10px">
         <section class="card" style="overflow:hidden;display:flex;flex-direction:column">
-          <div style="padding:12px 14px;background:var(--lea-tint);border-bottom:1px solid var(--lea-bd);display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <div style="padding:11px 13px;background:var(--lea-tint);border-bottom:1px solid var(--lea-bd);display:flex;align-items:center;justify-content:space-between;gap:8px">
             <div style="display:flex;align-items:center;gap:9px">
               <span class="ring-lea"><span style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;border:2px solid transparent;overflow:hidden;flex-shrink:0;background:#FBF3E6"><svg width="36" height="36" viewBox="0 0 120 120" aria-hidden="true"><g transform="translate(60 64) scale(1.15) translate(-60 -60)"><defs>
         <linearGradient id="skyL" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFE6C7"/><stop offset="100%" stop-color="#F7C59F"/></linearGradient>
@@ -95,31 +83,54 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
       <ellipse cx="45" cy="61" rx="4.5" ry="2.5" fill="#E5989B" opacity="0.55"/>
       <ellipse cx="75" cy="61" rx="4.5" ry="2.5" fill="#E5989B" opacity="0.55"/>
       <path d="M53 64 Q60 70 67 64" fill="none" stroke="#8A4B3C" stroke-width="2.4" stroke-linecap="round"/></g></svg></span></span>
-              <div><strong style="font-size:15px">Léa</strong><div class="small muted">Visible par Léa · 7 derniers jours</div></div>
+              <div><strong style="font-size:15px">Léa</strong><div class="small muted">Visible par Léa · 7 jours</div></div>
             </div>
-            <button class="btn btn-ghost" style="padding:0 11px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>Options</button>
+            <button class="btn btn-neutral" style="padding:0 11px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>Options</button>
           </div>
-          <div style="padding:14px;background:var(--bg);display:flex;flex-direction:column;gap:10px;min-height:310px">
+
+          <!-- Accès rapide « Message à l'écran de l'enfant » -->
+          <div style="padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--divider);display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="font-size:12.5px;font-weight:700;color:var(--brand);display:inline-flex;align-items:center;gap:6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>Message à l’écran de Léa</span>
+            <span style="font-size:12px;font-weight:800;color:var(--brand)">Afficher ›</span>
+          </div>
+
+          <div style="padding:13px;background:var(--bg);display:flex;flex-direction:column;gap:10px">
             <div style="align-self:center;background:var(--surface);border:1px solid var(--border);padding:3px 11px;border-radius:99px;font-size:12px;font-weight:700;color:var(--ink2)">Samedi 2 janvier</div>
-            <div style="align-self:flex-end;background:var(--lea-solid);color:#fff;padding:10px 13px;border-radius:16px 16px 4px 16px;max-width:85%">
+
+            <div style="align-self:flex-end;background:var(--lea-solid);color:#fff;padding:10px 13px;border-radius:16px 16px 4px 16px;max-width:86%">
               Coucou Léa, on part au parc à 16 h !
-              <div style="font-size:11px;opacity:0.85;margin-top:3px;text-align:right">10:02 · lu ✓✓</div>
+              <div style="font-size:11px;opacity:0.88;margin-top:3px;text-align:right">10:02 · lu ✓✓</div>
             </div>
-            <div style="align-self:flex-start;background:var(--surface);border:1px solid var(--border);padding:10px 13px;border-radius:16px 16px 16px 4px;max-width:85%">
-              D'accord ! Je peux prendre mon vélo&nbsp;?
-              <div class="small muted" style="font-size:11px;margin-top:3px">10:04</div>
+
+            <!-- Bulle de Léa avec réaction cœur + menu d'actions (Répondre · Écouter · Cœur) -->
+            <div style="align-self:flex-start;max-width:88%;display:flex;flex-direction:column;gap:5px">
+              <div style="background:var(--surface);border:1.5px solid var(--lea-bd);padding:10px 13px;border-radius:16px 16px 16px 4px;position:relative">
+                D’accord ! Je peux prendre mon vélo&nbsp;?
+                <div class="small muted" style="font-size:11px;margin-top:3px">10:04</div>
+                <span style="position:absolute;right:10px;bottom:-11px;background:var(--surface);border:1px solid var(--border);border-radius:99px;padding:1px 7px;font-size:12px">❤️ 1</span>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:6px">
+                <span style="min-height:36px;padding:0 10px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:4px;color:var(--brand)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>Répondre</span>
+                <span style="min-height:36px;padding:0 10px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:4px;color:var(--brand)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>Écouter</span>
+                <span style="min-height:36px;padding:0 9px;border-radius:99px;background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:700;display:inline-flex;align-items:center;color:var(--brand)">❤️</span>
+              </div>
             </div>
-            <div style="align-self:flex-end;background:var(--lea-solid);color:#fff;padding:10px 13px;border-radius:16px 16px 4px 16px;max-width:85%">
-              Oui, n'oublie pas ton casque.
-              <div style="font-size:11px;opacity:0.85;margin-top:3px;text-align:right">10:05 · lu ✓✓</div>
+
+            <!-- Réponse liée à un message précis -->
+            <div style="align-self:flex-end;background:var(--lea-solid);color:#fff;padding:10px 13px;border-radius:16px 16px 4px 16px;max-width:86%">
+              <div style="background:rgba(255,255,255,0.16);border-left:3px solid #F3CD84;padding:4px 8px;border-radius:6px;font-size:11.5px;margin-bottom:5px">Je peux prendre mon vélo&nbsp;?</div>
+              Oui, n’oublie pas ton casque.
+              <div style="font-size:11px;opacity:0.88;margin-top:3px;text-align:right">10:05 · lu ✓✓</div>
             </div>
           </div>
+
+          <!-- Barre d'écriture : Joindre (+) · Champ · Micro « Enregistrer un vocal » · Envoyer -->
           <div style="padding:10px;background:var(--surface);border-top:1px solid var(--divider);display:flex;align-items:center;gap:7px">
-            <button class="icon-btn" aria-label="Joindre"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-            <div style="flex:1;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:var(--bg);padding:0 12px;display:flex;align-items:center;color:var(--ink2);font-size:14px">Écrire à Léa…</div>
-            <button class="icon-btn" aria-label="Message vocal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
-            <button style="width:44px;height:44px;border-radius:12px;border:0;background:var(--lea-solid);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
+            <button class="icon-btn" aria-label="Joindre photo, vidéo ou document"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <div style="flex:1;min-height:44px;border-radius:12px;border:1.5px solid var(--border);background:var(--bg);padding:0 11px;display:flex;align-items:center;color:var(--ink2);font-size:13.5px">Écrire à Léa…</div>
+            <button class="icon-btn" style="background:var(--sunken);border-color:#D4C19E;color:var(--brand)" aria-label="Enregistrer un vocal" title="Enregistrer un vocal"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
+            <button style="width:44px;height:44px;border-radius:12px;border:0;background:var(--brand);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0" aria-label="Envoyer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
           </div>
+          <div style="padding:0 12px 9px;background:var(--surface);font-size:11.5px;color:var(--ink2);text-align:right">Appuyez sur le micro pour enregistrer un vocal (60 s max)</div>
         </section>
-      </main>
-</body></html>
+      </main></body></html>

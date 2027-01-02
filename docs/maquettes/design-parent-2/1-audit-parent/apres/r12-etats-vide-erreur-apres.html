@@ -1,7 +1,4 @@
-<!doctype html>
-<html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R12 Après — État vide guidé et erreur réseau rassurante</title>
-<style>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>R12 Après — État vide guidé et erreur réseau rassurante (bleu nuit)</title><style>
 
 @font-face {
   font-family: "Figtree";
@@ -31,13 +28,11 @@
 :root {
   --bg: #FBF3E6; --surface: #FFFAF0; --sunken: #F4EAD9; --border: #E5D3B8; --divider: #EDE0CB;
   --ink: #22343E; --ink2: #4C5B63; --brand: #2D4956; --brand-dark: #1D323C;
-  --terra: #A54D35; --gold: #CF9C66; --gold-btn: #F3CD84; --gold-ink: #4A2F06;
-  --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
+  --gold: #CF9C66; --good: #1E5A38; --good-bg: #E5F2EA; --good-bd: #BDDDC8;
   --warn: #7A3E06; --warn-bg: #FCEBD9; --warn-bd: #E8C59B;
-  --danger: #9B231B; --danger-bg: #FCE4E4; --danger-bd: #F1BDBD;
+  --sos: #C62828; --sos-ink: #8E1B1B; --sos-bg: #FCE4E4; --sos-bd: #E89B9B;
   --lea: #4B2DA8; --lea-solid: #6041CC; --lea-bg: #EFE9FF; --lea-tint: #F7F4FE; --lea-bd: #D4C6F7;
-  --ines: #175230; --ines-solid: #1E663B; --ines-bg: #E2F4E8; --ines-bd: #B6DEC4;
-  --hugo: #0F4D6E; --hugo-solid: #006497; --hugo-bg: #E1F2FB; --hugo-bd: #B2D9EE;
+  --ines: #175230; --ines-solid: #1E663B; --hugo: #0F4D6E; --hugo-solid: #006497;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: "Figtree", system-ui, sans-serif; background: var(--bg); color: var(--ink); font-size: 14.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
@@ -49,30 +44,22 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
 .ribbon .tag { background: rgba(243,205,132,0.22); color: #F3CD84; border: 1px solid rgba(243,205,132,0.45); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; white-space: nowrap; }
 .card { background: var(--surface); border: 1.5px solid var(--border); border-radius: 18px; box-shadow: 0 2px 6px rgba(34,52,62,0.03), 0 10px 24px -18px rgba(34,52,62,0.16); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 12px; font-family: inherit; font-size: 13.5px; font-weight: 700; border: 1.5px solid transparent; white-space: nowrap; }
-.btn-brand { background: var(--brand); color: #fff; }
-.btn-terra { background: var(--terra); color: #fff; }
-.btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--border); }
-.btn-soft { background: var(--sunken); color: var(--ink); border-color: var(--border); }
+/* Règle unique : action positive = bleu nuit ; refus / secondaire = neutre ; rouge = SOS et suppressions */
+.btn-pos { background: var(--brand); color: #fff; }
+.btn-sos { background: var(--sos); color: #fff; }
+.btn-neutral { background: var(--surface); color: var(--ink); border-color: var(--border); }
 .icon-btn { width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.badge-sos { background: var(--sos); color: #fff; }
 .badge-good { background: var(--good-bg); color: var(--good); border: 1px solid var(--good-bd); }
 .badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-bd); }
 .badge-lea { background: var(--lea-bg); color: var(--lea); border: 1px solid var(--lea-bd); }
-.badge-ines { background: var(--ines-bg); color: var(--ines); border: 1px solid var(--ines-bd); }
-.badge-hugo { background: var(--hugo-bg); color: var(--hugo); border: 1px solid var(--hugo-bd); }
-.badge-neutral { background: var(--sunken); color: var(--ink); border: 1px solid var(--border); }
 .muted { color: var(--ink2); }
 .small { font-size: 12.5px; }
 .dot-g { width: 8px; height: 8px; border-radius: 50%; background: #2E7D4F; display: inline-block; flex-shrink: 0; }
-.dot-w { width: 8px; height: 8px; border-radius: 50%; background: #C26A12; display: inline-block; flex-shrink: 0; }
 .ring-lea { padding: 2px; border-radius: 50%; border: 2.5px solid var(--lea-solid); display: inline-flex; flex-shrink: 0; }
-.ring-hugo { padding: 2px; border-radius: 9px; border: 2.5px solid var(--hugo-solid); display: inline-flex; flex-shrink: 0; }
-</style></head>
-<body>
-  <div class="ribbon"><span>R12 APRÈS · États vide et erreur (1 carte utile au lieu de 4 cadres vides)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
-  
+</style></head><body><div class="ribbon"><span>R12 APRÈS · États vide et erreur (actions positives en bleu nuit)</span><span class="tag">MAQUETTE APRÈS · Données fictives</span></div>
       <main style="padding:22px;display:grid;grid-template-columns:1fr 1fr;gap:18px">
-        <!-- État vide utile -->
         <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px;align-items:flex-start">
           <span class="badge badge-lea">Sans appareil relié</span>
           <div style="width:48px;height:48px;border-radius:14px;background:var(--sunken);color:var(--brand);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M12 18h.01"/></svg></div>
@@ -80,11 +67,10 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
             <h2 style="font-size:19px">Reliez le téléphone de Léa</h2>
             <p class="small muted" style="margin-top:5px">Dès que son téléphone sera relié, vous verrez ici son temps d’écran, sa batterie et ses demandes.</p>
           </div>
-          <button class="btn btn-terra" style="width:100%"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>Créer un code d’appairage</button>
+          <button class="btn btn-pos" style="width:100%"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>Créer un code d’appairage</button>
           <p class="small muted">Rien n’est collecté tant qu’aucun appareil n’est relié.</p>
         </section>
 
-        <!-- État d'erreur / coupure rassurant -->
         <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px;align-items:flex-start;border-color:var(--warn-bd);background:#FFF9F0">
           <span class="badge badge-warn">Connexion interrompue</span>
           <div style="width:48px;height:48px;border-radius:14px;background:var(--warn-bg);color:var(--warn);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13a10 10 0 0 1 14 0"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M12 20h.01"/></svg></div>
@@ -92,8 +78,7 @@ h1, h2, h3 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-s
             <h2 style="font-size:19px">Impossible de joindre le serveur</h2>
             <p class="small muted" style="margin-top:5px">Les règles déjà enregistrées sur le téléphone de Léa continuent de fonctionner normalement.</p>
           </div>
-          <button class="btn btn-brand" style="width:100%"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>Réessayer maintenant</button>
+          <button class="btn btn-pos" style="width:100%"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>Réessayer maintenant</button>
           <p class="small muted">Vérifiez votre connexion Internet puis réessayez.</p>
         </section>
-      </main>
-</body></html>
+      </main></body></html>

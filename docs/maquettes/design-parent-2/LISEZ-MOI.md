@@ -1,6 +1,6 @@
-# Propositions de design — Amana (console parent et application enfant)
+# Propositions de design — Amana (application parent et application enfant)
 
-Toutes les données affichées sont **100 % fictives** (famille DURAND, Léa 6 ans, Hugo 12 ans, `parent@exemple.fr`).
+Toutes les données affichées sont **100 % fictives** (famille DURAND, Léa 6 ans, Inès 9 ans, Hugo 12 ans, `parent@exemple.fr`, samedi 2 janvier 2027).
 Toutes les polices (`Figtree`, `Fraunces`, `Nunito`, police Hafs du Complexe du roi Fahd) et icônes sont sous licence libre et embarquées dans des maquettes HTML autonomes.
 
 ## 2a. « Famille & appareils », à refaire
@@ -47,7 +47,12 @@ Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px)
 
 ## Partie 1. Contrôle du design de toute l'application parent (`apps/parent-web`)
 
-- **Rapport complet et 12 recommandations avant / après classées par impact** : [`1-audit-parent/AUDIT.md`](1-audit-parent/AUDIT.md)
+- **Planches comparatives pour le parent (avant / après, lisibles sur téléphone)** :
+  [`pour-le-parent-1.png`](1-audit-parent/pour-le-parent-1.png) ·
+  [`pour-le-parent-2.png`](1-audit-parent/pour-le-parent-2.png) ·
+  [`pour-le-parent-3.png`](1-audit-parent/pour-le-parent-3.png) ·
+  [`pour-le-parent-4.png`](1-audit-parent/pour-le-parent-4.png)
+- **Rapport détaillé des 12 recommandations avant / après** : [`1-audit-parent/AUDIT.md`](1-audit-parent/AUDIT.md)
 - **Planches des 16 pages photographiées sur le build local** (Playwright + réseau simulé e2e) :
   [`planche-1440-clair.png`](1-audit-parent/captures/planche-1440-clair.png) ·
   [`planche-1440-sombre.png`](1-audit-parent/captures/planche-1440-sombre.png) ·
