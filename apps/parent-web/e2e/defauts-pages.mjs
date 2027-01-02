@@ -1699,7 +1699,10 @@ cas("Bilan : trois phrases, et rien si la lecture échoue", "overview", null, as
 
 /* ============ Sauvegarde des réglages dans un fichier ========================= */
 const carteFichier = (page) => page.getByTestId("regles-file");
-cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglages d'avant", "rules", null, async ({ s, page }) => {
+cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglages d'avant", "rules", (tables) => {
+  tables.app_rules[0].parent_note = "Après le repas";
+  tables.access_policies[0].finish_praise = false;
+}, async ({ s, page }) => {
   const carte = carteFichier(page);
   await carte.locator("> summary").click();
   const limite = () => s.tables.access_policies[0].daily_limit_minutes;
@@ -1709,10 +1712,18 @@ cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglage
   await carte.getByText("Fichier enregistré dans vos téléchargements").waitFor();
   const contenu = JSON.parse(readFileSync(await fichier.path(), "utf8"));
   egal([contenu.format, contenu.child, contenu.settings.version], ["controle-parental/reglages", "Léa", 1], "contenu du fichier");
+  const note = () => s.tables.app_rules.find((r) => r.target_value === "game")?.parent_note;
+  const jeu = contenu.settings.apps.find((r) => r.target_value === "game");
+  egal(jeu.parent_note, "Après le repas", "note enregistrée avec sa règle");
+  const bravo = () => s.tables.access_policies[0].finish_praise;
+  egal(contenu.settings.rules.finish_praise, false, "choix de la félicitation enregistré");
+  contenu.settings.rules.finish_praise = true;
+  jeu.parent_note = "Jusqu’à dimanche";
   contenu.settings.rules.daily_limit_minutes = 47;
   const choisir = () => carte.locator('input[type="file"]').setInputFiles({ name: "reglages.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(contenu)) });
   await choisir();
   await carte.getByText(/Remettre pour Léa les réglages de Léa/).waitFor();
+  await carte.getByText(/Les règles absentes du fichier disparaissent avec leurs notes/).waitFor();
   await capture(page, "sauvegarde-question");
   await carte.getByRole("button", { name: "Annuler" }).click();
   egal([limite(), s.recues("RPC settings_restore").length], [avant, 0], "rien n'est remis sans accord");
@@ -1720,9 +1731,23 @@ cas("Sauvegarde : enregistrer, remettre après accord, puis revenir aux réglage
   await carte.getByRole("button", { name: "Remettre ces réglages" }).click();
   await carte.getByText(/^Réglages remis/).waitFor();
   egal(limite(), 47, "limite du fichier remise");
+  egal(note(), "Jusqu’à dimanche", "note du fichier remise");
+  egal(bravo(), true, "félicitation du fichier remise");
+  const temps = page.getByTestId("regles-time");
+  await temps.locator("> summary").click();
+  const case_ = temps.getByLabel("Féliciter l’enfant qui s’arrête avant la fin de son temps");
+  await jusquA(() => case_.isChecked(), "case relue après la remise");
+  await carte.locator("> summary").click();
   await carte.getByRole("button", { name: "Revenir aux réglages d’avant" }).click();
   await carte.getByText("Les réglages d’avant sont de retour.").waitFor();
   egal(limite(), avant, "limite d'avant revenue");
+  egal(note(), "Après le repas", "note d’avant revenue");
+  egal(bravo(), false, "choix d’avant revenu");
+  for (const r of contenu.settings.apps) delete r.parent_note;
+  await choisir();
+  await carte.getByRole("button", { name: "Remettre ces réglages" }).click();
+  await carte.getByText(/^Réglages remis/).waitFor();
+  egal(note(), "Après le repas", "un ancien fichier conserve la note de la règle");
 });
 cas("Sauvegarde : fichier étranger ou refusé par le serveur, rien ne change", "rules", null, async ({ s, page }) => {
   const carte = carteFichier(page);

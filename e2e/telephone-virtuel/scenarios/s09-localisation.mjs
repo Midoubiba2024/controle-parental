@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent, dormir, positionsDuSysteme, NonVerifiable } from "../lib/outils.mjs";
-import { motifAppli as M } from "../lib/textes.mjs";
+import { motifAppli as M, texteAppli as T } from "../lib/textes.mjs";
 import { attendreEcranPrincipal, exiger, commander, ouvrirOnglet, relireLesRegles } from "./commun.mjs";
 
 const MIGRATION = new URL("../../../supabase/migrations/0102_arrivee_attendue.sql", import.meta.url);
@@ -25,6 +25,7 @@ export default {
     "S09.4": "Partage désactivé par le parent : plus aucune position, même sur demande",
     "S09.5": "Entrée dans une zone (« École ») signalée au parent",
     "S09.6": "Sortie de la zone signalée au parent",
+    "S09.8": "Heure attendue du jour et nom de la zone sur l’accueil",
     "S09.7": "Arrivée attendue : l'enfant voit la zone et l'heure dans « Mes données » ; le serveur la vérifie toutes les 5 minutes",
   },
 
@@ -204,6 +205,29 @@ export default {
         await tel.capture("arrivee-attendue", "Mes données : l'enfant voit l'arrivée attendue par ses parents");
         await tel.accueil();
         return `L'enfant lit « ${ligne.texte} » ; vérification planifiée toutes les 5 minutes.`;
+      });
+      await verifier("S09.8", async () => {
+        await parent.rest("geofences", { methode: "POST", corps: {
+          family_id: cible.familleId, child_id: cible.enfantId, name: "Maison (essai)", type: "custom",
+          center_lat: PLACE.latitude, center_lng: PLACE.longitude, radius_m: 200,
+          enabled: true, notify_enter: true, expected_minute: 1439, expected_days: 127 } });
+        await tel.relancerAppli();
+        await attendreEcranPrincipal(tel);
+        await tel.defilerJusqua(T("arrival_when", T("arrival_time", 23, 59)), { paquet: APPLI });
+        // Même jour et même instant que le rendez-vous, y compris au changement d’heure.
+        const fuseau = (await tel.shell("getprop persist.sys.timezone")).trim();
+        const jour = (await tel.shell("TZ=Europe/Paris date +%F")).trim();
+        const heure = (timeZone, instant) => new Intl.DateTimeFormat("fr-FR", {
+          timeZone, hour: "2-digit", minute: "2-digit",
+        }).format(instant);
+        const soir = [21, 22].map(h => new Date(jour + "T" + h + ":59:00Z"))
+          .find(d => heure("Europe/Paris", d) === "23:59");
+        exiger(soir && fuseau, "Le jour et le fuseau du téléphone doivent être connus.");
+        const lieu = heure(fuseau, soir) === "23:59" ? "Maison (essai)" : T("arrival_zone", "Maison (essai)");
+        const zone = await tel.defilerJusqua(lieu, { paquet: APPLI });
+        exiger(zone.texte === lieu || zone.description === lieu, "La précision du fuseau doit correspondre à l’heure du téléphone.");
+        await tel.capture("heure-accueil", "L’heure du jour sur l’accueil de Léa");
+        return "Heure et zone affichées, même quand le partage régulier est désactivé.";
       });
     } finally {
       await parent.supprimer("geofences", `child_id=eq.${cible.enfantId}`).catch(() => {});

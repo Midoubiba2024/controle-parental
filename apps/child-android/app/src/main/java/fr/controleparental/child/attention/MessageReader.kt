@@ -47,9 +47,12 @@ object MessageReader {
         if (same || text.isBlank()) return
         _state.value = State(Phase.PREPARING, key)
         var created: TextToSpeech? = null
-        created = TextToSpeech(context.applicationContext) { status -> onReady(created, status, key, text) }
+        val tts = runCatching {
+            TextToSpeech(context.applicationContext) { status -> onReady(created, status, key, text) }
+        }.getOrElse { return unavailable(key) }
+        created = tts
         // Moteur absent : la réponse est arrivée pendant la création, rien à garder.
-        if (_state.value == State(Phase.PREPARING, key)) engine = created else runCatching { created.shutdown() }
+        if (_state.value == State(Phase.PREPARING, key)) engine = tts else runCatching { tts.shutdown() }
     }
 
     @Synchronized
@@ -62,13 +65,33 @@ object MessageReader {
         )
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) = Unit
-            override fun onDone(id: String?) = finished(tts, key)
+            override fun onDone(id: String?) { if (id == key) finished(tts, key) }
             // Voix en panne : le dire. Revenir à « Écouter » sans un mot ferait croire que l'appui n'a rien fait.
             @Deprecated("Remplacé par onError(id, code)")
             override fun onError(id: String?) = failed(tts, key)
         })
-        if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, key) == TextToSpeech.SUCCESS) _state.value = State(Phase.SPEAKING, key)
-        else unavailable(key)
+        // Une longue liste de règles peut dépasser la limite d’Android. Seul le
+        // dernier morceau termine la lecture, un arrêt vide toute la file.
+        val parts = pieces(text, TextToSpeech.getMaxSpeechInputLength())
+        _state.value = State(Phase.SPEAKING, key)
+        for ((i, part) in parts.withIndex()) {
+            val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val id = if (i == parts.lastIndex) key else "$key-$i"
+            if (tts.speak(part, mode, null, id) != TextToSpeech.SUCCESS) return unavailable(key)
+        }
+    }
+
+    internal fun pieces(text: String, limit: Int): List<String> = buildList {
+        require(limit >= 2)
+        var start = 0
+        while (text.length - start > limit) {
+            val boundary = start + limit
+            var end = text.lastIndexOf(' ', boundary - 1).takeIf { it > start }?.plus(1) ?: boundary
+            if (text[end - 1].isHighSurrogate()) end--
+            add(text.substring(start, end))
+            start = end
+        }
+        add(text.substring(start))
     }
 
     private fun useOfflineFrench(tts: TextToSpeech): Boolean = runCatching {

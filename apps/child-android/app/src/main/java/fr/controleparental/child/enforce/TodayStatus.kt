@@ -13,6 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object TodayStatus {
 
+    data class App(val pkg: String, val label: String, val game: Boolean)
+    data class Play(val app: App, val decision: Decision)
+
+    // Une seule application à expliquer, jamais lancée ni transmise.
+    @Volatile var selected: String? = null
+
     data class Snapshot(
         /** Temps compté aujourd'hui dans la limite globale (ms). */
         val usedMs: Long,
@@ -26,6 +32,11 @@ object TodayStatus {
         val othersMs: Long = 0L,
         /** Part de [othersMs] d'avant le nouvel appairage d'aujourd'hui (appareil retiré depuis). */
         val earlierMs: Long = 0L,
+        val apps: List<App> = emptyList(),
+        val play: Play? = null,
+        val rules: RuleSet? = null,
+        /** Inventaire connu, mais ni choix explicite ni jeu par défaut. */
+        val needsChoice: Boolean = false,
     )
 
     private val _state = MutableStateFlow<Snapshot?>(null)
@@ -34,5 +45,5 @@ object TodayStatus {
     fun publish(snapshot: Snapshot) { _state.value = snapshot }
 
     /** Désenrôlement : plus rien de l'ancien appairage. */
-    fun clear() { _state.value = null }
+    fun clear() { selected = null; _state.value = null }
 }

@@ -104,6 +104,7 @@ import fr.controleparental.child.ui.model.SignalUi
 import fr.controleparental.child.ui.model.SosTexts
 import fr.controleparental.child.ui.model.SosUi
 import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.model.ExpectedArrival
 import fr.controleparental.child.ui.model.UiText
 import fr.controleparental.child.ui.model.WeekSummary
 import fr.controleparental.child.compliance.ComplianceModels
@@ -209,7 +210,7 @@ fun MyDataScreen(
 
     // Règles actives (lues depuis le cache chiffré, synchronisé par le service), relues à
     // chaque retour sur l'écran (LOT 16 : « Mes règles » et l'accueil restent à jour).
-    val rules = remember(resumeTick) {
+    val cachedRules = remember(resumeTick) {
         val json = PolicyCache(context).rulesJson
         if (json != null) runCatching { PolicyClient.parseRuleSet(JSONObject(json)) }.getOrNull() else null
     }
@@ -275,11 +276,11 @@ fun MyDataScreen(
     // (hors ligne) OU la base (zones pas encore synchronisées).
     val geofenceManager = remember { GeofenceManager(context) }
     var zoneCount by remember { mutableStateOf(geofenceManager.registeredZoneCount()) }
-    var expectedArrivals by remember { mutableStateOf(emptyList<Pair<String, Int>>()) }
+    var expectedArrivals by remember(enrollment.deviceId) { mutableStateOf(emptyList<ExpectedArrival>()) }
     LaunchedEffect(resumeTick) {
         val remote = runCatching { locationRepo.geofencesOrNull() }.getOrNull() ?: return@LaunchedEffect
         zoneCount = maxOf(zoneCount, remote.size)
-        expectedArrivals = remote.filter { it.notifyEnter }.mapNotNull { z -> z.expectedMinute?.let { z.name to it } }
+        expectedArrivals = remote.filter { it.notifyEnter }.mapNotNull { z -> z.expectedMinute?.let { ExpectedArrival(z.name, it, z.expectedDays) } }
     }
 
     // Bilan de la semaine : relu à chaque retour ; hors ligne, le dernier affiché reste.
@@ -653,7 +654,7 @@ fun MyDataScreen(
             sosLiveMinutes = sosMinutes,
             zoneCount = zoneCount,
             zonesActive = zonesActive,
-            expectedArrivals = expectedArrivals,
+            expectedArrivals = expectedArrivals.map { it.name to it.minute },
             callLogFeature = calls != null,
             callLogShared = callsShared,
             filterFeature = Config.featureNetworkFilter,
@@ -683,10 +684,12 @@ fun MyDataScreen(
 
     val pm = context.packageManager
     val dayStart = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).let { it.toLocalDate().atStartOfDay(it.zone).toInstant().toEpochMilli() }
+    val rules = todaySnapshot?.rules ?: cachedRules
     val rulesUi = remember(rules, filterUi, dayStart) {
-        RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi)
+        RulesSummary.of(rules?.forDay(dayStart), appLabel = { pkg -> runCatching { AppMeta.resolve(pm, pkg)?.first }.getOrNull() }, filter = filterUi,
+            date = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate())
     }
-    val today = TodaySummary.of(rules, todaySnapshot, nowMs, ZoneId.systemDefault())
+    val today = TodaySummary.of(rules, todaySnapshot?.takeIf { supervisionVisible && usageGranted }, nowMs, ZoneId.systemDefault())
 
     val permissions = buildList {
         add(
@@ -813,7 +816,9 @@ fun MyDataScreen(
         childName = profile.displayName,
         reinforced = protections.isDeviceOwner,
         sos = sosUi,
-        today = today,
+        today = today.copy(arrivals = ExpectedArrival.upcoming(
+            expectedArrivals, nowMs, loc?.geofenceAlertsEnabled == true && rules != null, rules?.policy,
+        )),
         messages = parentMessageUi,
         chat = chatShown,
         highlightedMessageId = ParentMessages.highlightedId(parentMessageUi, nowMs),
@@ -992,6 +997,8 @@ fun MyDataScreen(
             // Échec d'ouverture du composeur : l'explication se lit sur la carte SOS.
             if (!openDialer(context, number)) { dialFailed = true; tab = ChildTab.HOME }
         }
+
+        override fun chooseApp(pkg: String) { TodayStatus.selected = pkg }
 
         override fun requestExtraTime() {
             if (extraSending) return

@@ -23,7 +23,12 @@ data class PauseScreenModel(
     val request: RequestAction?,
     val requestState: RequestState,
     val graceMinutes: Int?,
+    val pauseEndMinute: Int? = null,
+    val young: Boolean = false,
 ) {
+    val timeFinished: Boolean get() = reason == BlockReason.LIMIT_APP ||
+        reason == BlockReason.LIMIT_CATEGORY || reason == BlockReason.LIMIT_GLOBAL
+
     /** Le bouton de demande n'est cliquable que s'il n'y a pas déjà une demande parlante. */
     val canRequest: Boolean get() = request != null && requestState == RequestState.NONE
 
@@ -40,6 +45,7 @@ data class PauseScreenModel(
                 request = request,
                 requestState = request?.let { ledger.state(it, pkg, now) } ?: RequestState.NONE,
                 graceMinutes = decision.graceMinutes,
+                pauseEndMinute = decision.pauseEndMinute,
             )
         }
     }

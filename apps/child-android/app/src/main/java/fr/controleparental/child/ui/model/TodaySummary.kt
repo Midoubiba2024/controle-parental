@@ -25,6 +25,25 @@ object TodaySummary {
      */
     const val CLOCK_LAG_MS = 60_000L
 
+    // Une publication (15 s) ou une lecture de l’écran (20 s), avec une petite marge.
+    // Les deux horloges peuvent se devancer, mais un verdict ne dure pas les 5 min de l’anneau.
+    private const val PLAY_LAG_MS = 25_000L
+
+    private fun currentPlay(snapshot: TodayStatus.Snapshot, nowMs: Long, minute: Int): TodayStatus.Play? {
+        val play = snapshot.play ?: return null
+        val age = nowMs - snapshot.atWallMs
+        if (age !in -PLAY_LAG_MS..PLAY_LAG_MS) return null
+        // Une seule frontière de minute est possible. Seul un ancien verdict peut la franchir.
+        // On utilise exclusivement les échéances annoncées par le moteur.
+        val d = play.decision
+        if (d.pauseEndMs != null) return play.takeIf { nowMs < d.pauseEndMs }
+        if (age > 0 && snapshot.atWallMs / 60_000L != nowMs / 60_000L) {
+            val change = if (d.blocked) d.untilMinuteOfDay ?: d.pauseEndMinute else d.scheduleStartMinuteOfDay
+            if (change == minute) return null
+        }
+        return play
+    }
+
     fun of(rules: RuleSet?, snapshot: TodayStatus.Snapshot?, nowMs: Long, zone: ZoneId): TodayUi {
         val local = Instant.ofEpochMilli(nowMs).atZone(zone)
         val dow = local.dayOfWeek.value % 7
@@ -42,9 +61,13 @@ object TodaySummary {
         val effective = rules?.forVacation(local.toLocalDate().toString())
         return TodayUi(
             localTime = local.toLocalDateTime(),
+            needsChoice = fresh && snapshot!!.needsChoice,
+            apps = if (fresh) snapshot!!.apps else emptyList(),
+            play = if (fresh && rules != null) currentPlay(snapshot!!, nowMs, minute) else null,
             bedtime = nextPause(effective, dow, 12 * 60 - 1),
             limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
             otherDevicesMinutes = others.takeIf { it > 0 }, earlierMinutes = earlier.takeIf { it > 0 },
+            finishPraise = rules?.policy?.finishPraise ?: true,
         )
     }
 
@@ -55,6 +78,17 @@ object TodaySummary {
             .flatMap { it.windows }
             .filter { (it.dowMask and (1 shl dow)) != 0 && it.startMinute > minute }
             .minOfOrNull { it.startMinute }
+
+    /**
+     * Un geste volontaire quand il reste du temps, jamais une commande. Si le parent a éteint la
+     * félicitation, le bouton disparaît aussi : il ne ferait plus rien.
+     */
+    fun canFinish(today: TodayUi): Boolean {
+        if (!today.finishPraise) return false
+        val decision = today.play?.decision
+        if (decision == null) return (today.remainingMinutes ?: 0) > 0
+        return !decision.blocked && (decision.remainingMs ?: 0L) > 0L
+    }
 
     /** Part du temps restant (0..1) pour l'anneau. */
     fun ringFraction(today: TodayUi): Float? {

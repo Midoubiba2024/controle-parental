@@ -156,7 +156,7 @@
     <string name="block_reason_limit_global">Tu as utilisé tout ton temps d\'écran d\'aujourd\'hui.</string>
     <!-- Détail : fin du créneau (%1$s = heure) ou limite du jour (%1$s = durée) -->
     <string name="block_until">Ça reprend à %1$s.</string>
-    <string name="block_limit_today">Limite d\'aujourd\'hui : %1$s. Ça repart demain.</string>
+    <string name="block_limit_today">Limite d\'aujourd\'hui : %1$s. Le compteur repart demain.</string>
     <string name="block_duration_minutes">%1$d min</string>
     <string name="block_duration_hours">%1$d h</string>
     <string name="block_duration_hours_minutes">%1$d h %2$02d</string>
@@ -832,4 +832,34 @@
     <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version d’Amana. Touche ici puis « Mettre à jour ».</string>
     <!-- Valeur de la ligne « Version » de l'onglet Réglages : %1$s = version, %2$s = date. -->
     <string name="app_version_updated_value">%1$s · mise à jour le %2$s</string>
+    <string name="play_question">Est-ce que je peux jouer maintenant ?</string>
+    <string name="play_question_short">Jouer maintenant ?</string>
+    <string name="play_unknown">Je ne sais pas encore si tu peux jouer.</string>
+    <string name="play_yes">Oui, pour %1$s.</string>
+    <string name="play_no">Pas maintenant pour %1$s.</string>
+    <string name="play_budget">Temps disponible aujourd’hui pour cette appli : %1$s.</string>
+    <string name="play_pause_end">Fin de la pause à %1$s.</string>
+    <string name="play_unknown_end">Je ne connais pas encore l’heure de reprise.</string>
+    <string name="play_grace">Tu utilises ton petit délai en plus.</string>
+    <string name="play_pick_first">Choisis une application pour voir si tu peux l’utiliser.</string>
+    <string name="play_choose">Choisir une application</string>
+    <string name="play_close">Fermer la liste</string>
+    <string name="pause_breathe_young">On souffle un peu ? Pose ton écran et étire tes bras.</string>
+    <string name="pause_breathe">Tu peux poser ton écran et faire une pause.</string>
+    <string name="warning_gentle">Tu peux finir tranquillement.</string>
+    <string name="warning_save">Pense à sauvegarder ce que tu fais.</string>
+    <string name="rules_listen_today">Écouter mes règles du jour</string>
+    <string name="rules_unknown">Tes règles ne sont pas encore disponibles.</string>
+    <string name="rules_read_separator">". "</string>
+    <string name="rules_listen_line">Écouter : %1$s</string>
+    <string name="rules_parent_note">Un mot de tes parents : %1$s</string>
+    <string name="rules_read_window">%1$s de %2$s à %3$s</string>
+    <string name="rules_read_end">%1$s jusqu’à %2$s ce matin</string>
+    <string name="finish_early">J’ai fini</string>
+    <string name="finish_praise_young">Bravo ! Tu as choisi de faire une pause avant la fin.</string>
+    <string name="finish_praise">Bien joué, tu as choisi ton moment pour arrêter.</string>
+    <string name="arrival_when">On t’attend à %1$s</string>
+    <string name="arrival_zone">%1$s · heure de Paris</string>
+    <string name="arrival_hour">%1$d h</string>
+    <string name="arrival_time">%1$d h %2$02d</string>
 </resources>
