@@ -67,4 +67,52 @@ class ChatContractTest {
             android("data").map { it.split(" ") })
         assertEquals(groups.size, android("labels").size)
     }
+
+    @Test fun `en lecture moderne, la citation serveur fait foi même si l'ancien message reste en mémoire`() {
+        val replyWithoutQuote = last.copy(id = "m2", mine = true, replyTo = last.id, quote = null)
+        val replyWithQuote = replyWithoutQuote.copy(quote = Quote(last.body, false))
+        assertNull(Conversation.quoteBody(replyWithoutQuote, listOf(replyWithoutQuote, last), modern = true))
+        assertEquals(last.body, Conversation.quoteBody(replyWithQuote, listOf(replyWithQuote), modern = true))
+        assertEquals(last.body, Conversation.quoteBody(replyWithoutQuote, listOf(replyWithoutQuote, last), modern = false))
+    }
+
+    @Test fun `revalidation au-delà de 50 messages - au plus une fois par minute, jamais toutes les 5 s`() {
+        assertFalse(Conversation.shouldRevalidateOlder(olderCount = 0, lastRevalidatedAtMs = 0L, nowMs = 100_000L))
+        assertTrue(Conversation.shouldRevalidateOlder(olderCount = 12, lastRevalidatedAtMs = 0L, nowMs = 10_000L))
+        assertFalse(Conversation.shouldRevalidateOlder(olderCount = 12, lastRevalidatedAtMs = 10_000L, nowMs = 15_000L))
+        assertFalse(Conversation.shouldRevalidateOlder(olderCount = 12, lastRevalidatedAtMs = 10_000L, nowMs = 69_999L))
+        assertTrue(Conversation.shouldRevalidateOlder(olderCount = 12, lastRevalidatedAtMs = 10_000L, nowMs = 70_000L))
+    }
+
+    @Test fun `ancien serveur reconnu uniquement aux codes PostgREST explicites et réinitialisé au retour moderne`() {
+        assertFalse(Conversation.isMissingTableError("http_404"))
+        assertFalse(Conversation.isMissingTableError("auth_http_404:PGRST205"))
+        assertTrue(Conversation.isMissingTableError("http_404:PGRST205"))
+        assertTrue(Conversation.isMissingTableError("http_404:42P01"))
+
+        assertFalse(Conversation.isMissingRpcError("http_404"))
+        assertFalse(Conversation.isMissingRpcError("auth_http_404:PGRST202"))
+        assertTrue(Conversation.isMissingRpcError("http_404:PGRST202"))
+        assertTrue(Conversation.isMissingRpcError("http_404:42883"))
+
+        assertFalse(Conversation.isMissingColumnError("http_400"))
+        assertTrue(Conversation.isMissingColumnError("http_400:PGRST204"))
+        assertTrue(Conversation.isMissingColumnError("http_400:42703"))
+
+        assertFalse(Conversation.nextLegacy(currentLegacy = true, pageModern = true))
+        assertTrue(Conversation.nextLegacy(currentLegacy = true, pageModern = false))
+    }
+
+    @Test fun `messages disparus détectés sans confondre avec la tranche ancienne non relue à l'ouverture`() {
+        val m3 = last.copy(id = "m3", createdAt = "2027-01-02T23:33:00+00:00")
+        val m2 = last.copy(id = "m2", createdAt = "2027-01-02T23:32:00+00:00")
+        val m1 = last.copy(id = "m1", createdAt = "2027-01-02T23:31:00+00:00")
+        val m0 = last.copy(id = "m0", createdAt = "2027-01-02T23:30:00+00:00")
+        val page = ChatPage(items = listOf(m3, m1), more = true, modern = true)
+        val before = listOf(m3, m2, m1, m0)
+        // À l'ouverture, m0 est hors de la page 1 (non relu) mais m2 était dans la fenêtre et a disparu.
+        assertEquals(listOf("m2"), Conversation.disappeared(before, listOf(m3, m1), page, older = false, opening = true).map { it.id })
+        // Lors d'une revalidation qui ne renvoie plus m0, m0 est bien signalé disparu.
+        assertEquals(listOf("m2", "m0"), Conversation.disappeared(before, listOf(m3, m1), page, older = false, opening = false, revalidatedOlderIds = emptySet()).map { it.id })
+    }
 }

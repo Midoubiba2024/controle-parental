@@ -338,6 +338,30 @@ object MessageAttachments {
         runCatching { File(context.cacheDir, "msg-capture").deleteRecursively() }
     }
 
+    /** Supprime les anciens fichiers temporaires de capture quand aucune capture ne les utilise. */
+    fun cleanupStaleCaptures(context: Context, activePath: String? = null) {
+        runCatching {
+            val dir = File(context.cacheDir, "msg-capture")
+            if (!dir.isDirectory) return@runCatching
+            if (activePath == null) {
+                dir.deleteRecursively()
+                return@runCatching
+            }
+            val keep = runCatching { File(activePath).canonicalPath }.getOrDefault(activePath)
+            dir.listFiles()?.forEach { f ->
+                val path = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+                if (path != keep) f.delete()
+            }
+        }
+    }
+
+    /** Logique PURE : les pièces attendues sont-elles déjà rattachées à ce message côté serveur ? */
+    fun alreadyAttached(existingCount: Int, files: List<PendingFile>): Boolean {
+        if (files.isEmpty()) return true
+        if (existingCount <= 0) return false
+        return if (files.all { it.kind == Kind.IMAGE }) existingCount >= files.size else existingCount >= 1
+    }
+
     fun formatSize(context: Context, bytes: Long): String = when {
         bytes < 1024L * 1024L -> context.getString(R.string.messages_attach_size_kb, (bytes / 1024L).coerceAtLeast(1L))
         else -> context.getString(R.string.messages_attach_size_mb, bytes / (1024.0 * 1024.0))
@@ -352,6 +376,15 @@ object MessageAttachments {
         files: List<PendingFile>,
     ): Boolean {
         if (files.isEmpty()) return true
+        // Nouvel essai après coupure : si les pièces sont déjà rattachées à ce message,
+        // considérer l'envoi réussi sans retéléverser ni laisser de fichier orphelin.
+        val existing = client.get(
+            "message_attachments",
+            "child_id=eq.$childId&message_id=eq.$messageId&select=id",
+        )
+        if (existing !is SupabaseClient.GetResult.Ok) return false
+        val existingCount = runCatching { JSONArray(existing.body).length() }.getOrNull() ?: return false
+        if (alreadyAttached(existingCount, files)) return true
         val ids = JSONArray()
         for (f in files) {
             val payload = f.bytes ?: f.uri?.let { uri ->

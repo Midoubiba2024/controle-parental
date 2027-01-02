@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui.model
 
 import fr.controleparental.child.data.MessageAttachments
+import fr.controleparental.child.data.PostgrestErrors
 
 /**
  * Onglet « Messages » : la conversation entre l'enfant et ses parents (table `messages`), et les
@@ -100,6 +101,7 @@ data class ChatUi(
 object Conversation {
     const val MAX_SHOWN = 50
     const val MAX_TEXT = 500
+    const val REVALIDATE_OLDER_MS = 60_000L
 
     /** Fil et messages venus d'une commande, sans doublon, du plus récent au plus ancien. */
     fun merge(thread: List<ChatMessageUi>, commands: List<ChatMessageUi>): List<ChatMessageUi> =
@@ -111,6 +113,60 @@ object Conversation {
             compareByDescending<ChatMessageUi> { java.time.OffsetDateTime.parse(it.createdAt).toInstant() }
                 .thenByDescending { it.id },
         )
+
+    /** En lecture moderne, la citation résolue côté serveur ([ChatMessageUi.quote]) fait foi. */
+    fun quoteBody(message: ChatMessageUi, items: List<ChatMessageUi>, modern: Boolean): String? =
+        if (modern) message.quote?.body else items.find { it.id == message.replyTo }?.body ?: message.quote?.body
+
+    /** Tranche plus ancienne que la page relue, conservée en mémoire entre deux revalidations. */
+    fun olderSlice(items: List<ChatMessageUi>, page: ChatPage, opening: Boolean): List<ChatMessageUi> {
+        if (opening || !page.more || page.items.isEmpty()) return emptyList()
+        val end = page.items.last()
+        val endAt = java.time.OffsetDateTime.parse(end.createdAt).toInstant()
+        return items.dropWhile { old ->
+            val time = java.time.OffsetDateTime.parse(old.createdAt).toInstant().compareTo(endAt)
+            time > 0 || (time == 0 && old.id >= end.id)
+        }
+    }
+
+    /** Vrai si les messages au-delà des 50 plus récents doivent être revalidés (au plus une fois par minute). */
+    fun shouldRevalidateOlder(olderCount: Int, lastRevalidatedAtMs: Long, nowMs: Long): Boolean =
+        olderCount > 0 && (lastRevalidatedAtMs == 0L || nowMs - lastRevalidatedAtMs >= REVALIDATE_OLDER_MS)
+
+    /** Messages présents avant la lecture et disparus du serveur (hors tranche ancienne simplement non relue). */
+    fun disappeared(
+        before: List<ChatMessageUi>,
+        after: List<ChatMessageUi>,
+        page: ChatPage,
+        older: Boolean,
+        opening: Boolean,
+        revalidatedOlderIds: Set<String>? = null,
+    ): List<ChatMessageUi> {
+        if (older || before.isEmpty()) return emptyList()
+        val kept = after.map { it.id }.toSet()
+        if (!page.more || page.items.isEmpty()) return before.filter { it.id !in kept }
+        val end = page.items.last()
+        val endAt = java.time.OffsetDateTime.parse(end.createdAt).toInstant()
+        return before.filter { old ->
+            if (old.id in kept) return@filter false
+            val time = java.time.OffsetDateTime.parse(old.createdAt).toInstant().compareTo(endAt)
+            val inPageWindow = time > 0 || (time == 0 && old.id >= end.id)
+            inPageWindow || (!opening && revalidatedOlderIds != null && old.id !in revalidatedOlderIds)
+        }
+    }
+
+    /** Codes PostgREST explicites d'un serveur antérieur à 0121 (jamais un simple HTTP 404 de proxy). */
+    fun isMissingTableError(code: String?): Boolean =
+        code != null && PostgrestErrors.pgCode(code) in setOf("PGRST205", "42P01")
+
+    fun isMissingRpcError(code: String?): Boolean =
+        code != null && PostgrestErrors.pgCode(code) in setOf("PGRST202", "42883")
+
+    fun isMissingColumnError(code: String?): Boolean =
+        code != null && PostgrestErrors.pgCode(code) in setOf("PGRST204", "42703")
+
+    /** Une lecture moderne réussie lève définitivement l'état « ancien serveur ». */
+    fun nextLegacy(currentLegacy: Boolean, pageModern: Boolean): Boolean = if (pageModern) false else currentLegacy
 
     /** Texte prêt à partir (sans jamais couper un émoji en deux) ; null : rien à envoyer. */
     fun clean(text: String): String? = safeTake(text.trim(), MAX_TEXT).takeIf { it.isNotEmpty() }

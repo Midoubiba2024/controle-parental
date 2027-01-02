@@ -25,11 +25,12 @@ import org.json.JSONObject
  * résultat en un objet JSON stable (mis en cache chiffré pour l'hors-ligne) puis
  * en [RuleSet] pour le moteur.
  */
-class PolicyClient(private val store: SupervisionStore) {
-
+class PolicyClient(
+    private val store: SupervisionStore,
     // LOT 13a : délai court (15 s) — règles, commandes et demandes passent par la
     // boucle réseau, qui ne doit pas rester bloquée par un réseau lent.
-    private val client = SupabaseClient(store, Http.syncClient)
+    private val client: SupabaseClient = SupabaseClient(store, Http.syncClient),
+) {
 
     data class MessageRow(val id: String, val body: String, val createdAt: String)
 
@@ -288,9 +289,9 @@ class PolicyClient(private val store: SupervisionStore) {
                     "child_id=eq.${e.childId}&message_id=in.(${chunk.joinToString(",")})&select=message_id,emoji,author_kind")
                 val rows = rows(result)
                 if (rows == null) {
-                    // Table absente (ancien serveur) : ni réagir ni répondre. Toute autre panne : lecture
-                    // ratée, sinon les actions et la réponse en cours disparaîtraient le temps d'une coupure.
-                    if ((result as? SupabaseClient.GetResult.Error)?.code?.startsWith("http_404") != true) return null
+                    // Table absente (ancien serveur, code PostgREST explicite) : ni réagir ni répondre.
+                    // Toute autre panne (y compris un 404 de portail captif) : lecture ratée.
+                    if (!Conversation.isMissingTableError((result as? SupabaseClient.GetResult.Error)?.code)) return null
                     available = false
                     break
                 }
@@ -335,6 +336,25 @@ class PolicyClient(private val store: SupervisionStore) {
         return ChatPage(combined.take(Conversation.MAX_SHOWN), combined.size > Conversation.MAX_SHOWN, available)
     }
 
+    /**
+     * Revalide les messages déjà chargés au-delà des 50 plus récents, par lots de 40 :
+     * renvoie les identifiants encore lisibles (null en cas d'erreur réseau).
+     */
+    suspend fun existingMessageIds(ids: List<String>): Set<String>? {
+        if (ids.isEmpty()) return emptySet()
+        val e = store.load() ?: return null
+        val since = URLEncoder.encode(ParentMessages.iso(ParentMessages.floorMs(null, store.enrolledAt)), "UTF-8")
+        val alive = HashSet<String>(ids.size)
+        for (chunk in ids.distinct().chunked(40)) {
+            val arr = rows(client.get(
+                "messages",
+                "child_id=eq.${e.childId}&created_at=gt.$since&id=in.(${chunk.joinToString(",")})&select=id",
+            )) ?: return null
+            for (o in arr.objects()) o.optString("id").takeIf(String::isNotBlank)?.let(alive::add)
+        }
+        return alive
+    }
+
     /** Seule frontière de la conversation pour le texte, les citations et les fichiers. */
     suspend fun postMessage(
         context: Context, id: String, body: String, files: List<MessageAttachments.PendingFile>, replyTo: String?,
@@ -366,10 +386,10 @@ class PolicyClient(private val store: SupervisionStore) {
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
 
-    /** Repli colonne absente (migration 0116 pas encore appliquée) : jamais sur panne réseau (http_0 / 5xx). */
+    /** Repli colonne absente (code PostgREST explicite) : jamais sur panne réseau ni proxy. */
     private fun isMissingColumn(res: SupabaseClient.GetResult, col: String): Boolean {
         val code = (res as? SupabaseClient.GetResult.Error)?.code ?: return false
-        return "42703" in code || col in code || code.startsWith("http_400:PGRST204")
+        return Conversation.isMissingColumnError(code) || col in code
     }
 
     /** Accuse la LECTURE (read_at) des messages que l'enfant a ouverts dans l'onglet « Messages ». */
