@@ -526,10 +526,14 @@
     <string name="coran_order_small">Petites d\'abord</string>
     <string name="coran_mode_scroll">Défiler</string>
     <string name="coran_mode_book">Comme un livre</string>
+    <string name="coran_mode_switch_book">Lire comme un livre</string>
+    <string name="coran_mode_switch_scroll">Revenir au défilement</string>
     <string name="coran_page_number">Page %1$d</string>
     <string name="coran_page_position">Page %1$d · %2$d / %3$d</string>
     <string name="coran_page_previous">Page précédente</string>
     <string name="coran_page_next">Page suivante</string>
+    <string name="coran_prev_sura">Sourate précédente</string>
+    <string name="coran_next_sura">Sourate suivante</string>
     <plurals name="coran_sura_mecca">
         <item quantity="one">%d aya · La Mecque</item>
         <item quantity="other">%d ayas · La Mecque</item>

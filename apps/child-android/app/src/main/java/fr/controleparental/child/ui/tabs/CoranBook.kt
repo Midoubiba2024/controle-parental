@@ -8,12 +8,16 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,17 +37,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -55,11 +64,11 @@ import fr.controleparental.child.coran.AyaRef
 import fr.controleparental.child.coran.CoranLibrary
 import fr.controleparental.child.coran.Sura
 import fr.controleparental.child.coran.Tajwid
+import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** Effet léger de page qui tourne, entièrement coupé si le système réduit les animations. */
@@ -103,7 +112,7 @@ internal fun rememberAnimationsReduced(): Boolean {
 /**
  * Lecture « Comme un livre » : pages de Médine tournées de gauche à droite (comme un mushaf),
  * effet léger coupé si le système réduit les animations, défilement vertical dans la page en cas
- * de zoom.
+ * de zoom, proposition des sourates précédente / suivante aux extrémités.
  */
 @Composable
 internal fun BookReader(
@@ -112,6 +121,8 @@ internal fun BookReader(
     ranges: List<IntRange>,
     ui: CoranUi,
     lineWidth: Float,
+    initialPageIndex: Int,
+    onPageChanged: (Int) -> Unit,
     actions: CoranActions,
     onRules: (List<Tajwid>) -> Unit,
     modifier: Modifier = Modifier,
@@ -122,7 +133,7 @@ internal fun BookReader(
     val target = ui.listening.aya.takeIf { ui.listening.active } ?: ui.selection?.first
     val initialPage = remember(sura.number, ranges) {
         val found = target?.let { t -> ranges.indexOfFirst { t in it } } ?: -1
-        if (found >= 0) found else 0
+        if (found >= 0) found else initialPageIndex.coerceIn(0, ranges.lastIndex)
     }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { ranges.size })
     val density = LocalDensity.current.density
@@ -131,6 +142,10 @@ internal fun BookReader(
     val reverse = LocalLayoutDirection.current == LayoutDirection.Ltr
     // Largeur utile à l'intérieur du cadre de la page (12 dp de marge de chaque côté).
     val pageLineWidth = (lineWidth - with(LocalDensity.current) { 24.dp.toPx() }).coerceAtLeast(120f)
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it) }
+    }
 
     LaunchedEffect(target, ranges, reducedMotion) {
         if (target == null) return@LaunchedEffect
@@ -207,15 +222,23 @@ internal fun BookReader(
             val page = remember(library, sura, range) { CoranPage(library, sura.number, range) }
             val pageScroll = rememberScrollState()
             var layout by remember(page, pageLineWidth, ui.textSize) { mutableStateOf<TextLayoutResult?>(null) }
+            var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
+            var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
 
-            // En cas de zoom dans la page, amener l'aya choisie ou récitée dans la fenêtre visible.
+            // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
             LaunchedEffect(target, layout, pageIndex, pagerState.currentPage) {
                 if (pageIndex != pagerState.currentPage || target == null || target !in range) return@LaunchedEffect
                 val res = layout ?: return@LaunchedEffect
+                val viewport = pageScroll.viewportSize
+                if (viewport <= 0) return@LaunchedEffect
                 val aya = page.ayas.firstOrNull { it.number == target } ?: return@LaunchedEffect
-                val top = res.getLineTop(res.getLineForOffset(aya.start)).roundToInt()
-                if (top < pageScroll.value || top > pageScroll.value + 200) {
-                    pageScroll.scrollTo(top)
+                val ayaTop = paragraphOrigin.y + res.getLineTop(res.getLineForOffset(aya.start))
+                val ayaBottom = paragraphOrigin.y + res.getLineBottom(res.getLineForOffset(aya.end - 1))
+                val visibleTop = scrollOrigin.y
+                val visibleBottom = scrollOrigin.y + viewport
+                when {
+                    ayaTop < visibleTop -> pageScroll.scrollBy(ayaTop - visibleTop)
+                    ayaBottom > visibleBottom -> pageScroll.scrollBy(ayaBottom - visibleBottom)
                 }
             }
 
@@ -241,11 +264,21 @@ internal fun BookReader(
                 Column(
                     Modifier
                         .fillMaxSize()
+                        .onGloballyPositioned { scrollOrigin = it.positionInRoot() }
                         .verticalScroll(pageScroll)
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                         .testTag("coran-page-contenu-$pageIndex"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    if (pageIndex == 0 && sura.number > 1) {
+                        AdjacentSuraCard(
+                            label = stringResource(R.string.coran_prev_sura),
+                            sura = ui.index.sura(sura.number - 1),
+                            tag = "coran-sourate-precedente",
+                            onClick = { actions.open(sura.number - 1, null) },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     if (pageIndex == 0) {
                         SuraName(sura, title = true)
                         if (sura.showsBasmala) {
@@ -253,15 +286,48 @@ internal fun BookReader(
                             PageParagraph(basmala, ui, pageLineWidth, basmala = true) { _, touched -> onRules(touched) }
                         }
                     }
-                    PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
-                        onRules(touched)
-                        if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
+                    Box(Modifier.fillMaxWidth().onGloballyPositioned { paragraphOrigin = it.positionInRoot() }) {
+                        PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
+                            onRules(touched)
+                            if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
+                        }
                     }
                     if (ui.showMeanings) for (aya in range) {
                         if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
                     }
+                    if (pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
+                        Spacer(Modifier.height(12.dp))
+                        AdjacentSuraCard(
+                            label = stringResource(R.string.coran_next_sura),
+                            sura = ui.index.sura(sura.number + 1),
+                            tag = "coran-sourate-suivante",
+                            onClick = { actions.open(sura.number + 1, null) },
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AdjacentSuraCard(label: String, sura: Sura, tag: String, onClick: () -> Unit) {
+    val c = ChildThemeColors.current
+    ChildCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button, onClick = onClick),
+        color = c.tealSoft,
+        contentColor = c.tealInk,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = c.tealInk)
+                Text(sura.phonetic, style = MaterialTheme.typography.bodyMedium, color = c.tealInk)
+            }
+            Text(sura.arabic, style = arabic(24).copy(color = c.tealInk))
         }
     }
 }
