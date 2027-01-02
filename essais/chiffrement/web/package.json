@@ -1,0 +1,24 @@
+{
+  "name": "preuve-chiffrement-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Preuve technique messagerie chiffrée (WebCrypto + IndexedDB + HPKE A vs B)",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "verifier:rfc9180": "node scripts/verifier-rfc9180.mjs",
+    "verifier:croises": "node scripts/verifier-croises.mjs",
+    "verifier:relecture": "node scripts/verifier-relecture.mjs",
+    "mesurer:tailles": "node scripts/mesurer-tailles.mjs",
+    "generer:vecteurs": "node scripts/generer-vecteurs-croises.mjs",
+    "executer:navigateurs": "node scripts/executer-navigateurs.mjs"
+  },
+  "dependencies": {
+    "@hpke/core": "1.11.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "playwright": "1.56.1",
+    "typescript": "5.7.3"
+  }
+}

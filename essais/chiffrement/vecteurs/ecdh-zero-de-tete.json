@@ -1,0 +1,9 @@
+{
+  "description": "Secret ECDH P-256 commençant par un octet nul (1 échange sur 256) : il doit garder ses 32 octets. Clés fictives, valeurs calculées hors du code relu (Python cryptography).",
+  "sk_destinataire_hex": "c7207e610372d99872b9869bd2c19ffba45face7c9bbc15a5942b23d87d95997",
+  "pk_destinataire_hex": "0454d621b62c90044c6ea3940db757390c744a0b26fe844552e9f552fe90ee86a7fbb6425883cf534c11a95605c24c5f703e8b3bfb58ccfa23cbdbefbfa7da96b8",
+  "sk_ephemere_hex": "63ff0e7c4d6df5c15ad5c7761b45a5e81c4f5c9814bd4c4e3e73afd642a2bcce",
+  "enc_hex": "04ad21a17190bcfdfc224426840affd21a6aeac2507d958ce71d1009e951dfbdb6bc7d81a545df97ce4ebde46808444a33403f0505f032928b1647d5933caeec2f",
+  "ecdh_hex": "000348e607900d0a455e6a8cd0eddee442393e4f7b00f5997cd60f8646979a0f",
+  "shared_secret_hex": "a575b10aa5cc0b50edfdb7112ba583fad7e18a947d430219032340aec2231390"
+}

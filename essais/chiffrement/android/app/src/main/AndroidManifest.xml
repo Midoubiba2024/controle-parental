@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Aucune autorisation sensible ; sauvegardes/transferts Android désactivés pour les clés. -->
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:largeHeap="true"
+        android:label="Preuve Chiffrement" />
+</manifest>
