@@ -16,17 +16,31 @@ Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px)
 
 **Ma préférence : Direction A.** Un parent pressé pense d'abord à son enfant (« comment va le téléphone de Léa ? ») : le bandeau de santé en haut signale immédiatement l'unique appareil à vérifier, chaque enfant regroupe ses téléphones avec 3 tuiles scannables (batterie, version Amana, filtre/relevés), et les réglages rares (journal d'audit, code d'invitation) restent repliés sans masquer les adultes dans un autre onglet.
 
-## 2b. Couleur, image et photo par enfant (console parent + enfant 6 et 12 ans)
+## 2b. Couleur, image et photo par enfant (application parent + enfant 6 et 12 ans)
 
-Deux directions vraiment différentes (prévues pour 3 enfants : Léa 6 ans, Inès 9 ans, Hugo 12 ans) :
+**★ Version fusionnée recommandée** (regroupe le meilleur de A et de B, pour 3 enfants : Léa 6 ans, Inès 9 ans, Hugo 12 ans ; photo toujours choisie ou prise par l'enfant ou le parent avec les outils du téléphone, jamais automatiquement) :
 
-- **Direction A — Bandeau teinté et signature douce sur toutes les pages (★ ma préférence)** :
-  Parent ordinateur [`direction-A-parent-ordinateur.png`](2b-identite-photo-enfant/direction-A-parent-ordinateur.png) ([HTML](2b-identite-photo-enfant/direction-A-parent-ordinateur.html)) ·
-  Parent téléphone [`direction-A-parent-telephone.png`](2b-identite-photo-enfant/direction-A-parent-telephone.png) ([HTML](2b-identite-photo-enfant/direction-A-parent-telephone.html)) ·
-  Enfant 6 et 12 ans [`direction-A-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-A-enfant-6-et-12-ans.png) ([HTML](2b-identite-photo-enfant/direction-A-enfant-6-et-12-ans.html))
-- **Direction B — Console neutre Amana et médaillons cerclés + assistant photo guidé** :
-  Parent ordinateur [`direction-B-parent-ordinateur.png`](2b-identite-photo-enfant/direction-B-parent-ordinateur.png) ([HTML](2b-identite-photo-enfant/direction-B-parent-ordinateur.html)) ·
-  Parent téléphone [`direction-B-parent-telephone.png`](2b-identite-photo-enfant/direction-B-parent-telephone.png) ([HTML](2b-identite-photo-enfant/direction-B-parent-telephone.html)) ·
-  Enfant 6 et 12 ans [`direction-B-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-B-enfant-6-et-12-ans.png) ([HTML](2b-identite-photo-enfant/direction-B-enfant-6-et-12-ans.html))
+- Application parent — `Famille & appareils` (où vit la photo et son recadrage) :
+  [`recommandee-parent-famille-ordinateur.png`](2b-identite-photo-enfant/recommandee-parent-famille-ordinateur.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-famille-ordinateur.html)) ·
+  [`recommandee-parent-famille-telephone.png`](2b-identite-photo-enfant/recommandee-parent-famille-telephone.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-famille-telephone.html))
+- Application parent — `Accueil` (bouton « Tous », 3 enfants, Alertes et carte avec anneaux) et bandeau `Règles & pauses` :
+  [`recommandee-parent-vues-ordinateur.png`](2b-identite-photo-enfant/recommandee-parent-vues-ordinateur.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-vues-ordinateur.html)) ·
+  [`recommandee-parent-accueil-telephone.png`](2b-identite-photo-enfant/recommandee-parent-accueil-telephone.png) ([HTML](2b-identite-photo-enfant/recommandee-parent-accueil-telephone.html))
+- Application enfant (6 ans et 12 ans — `Mon style`, recadrage au doigt, aperçu « Chez Papa et Maman ») :
+  [`recommandee-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/recommandee-enfant-6-et-12-ans.png) ([HTML](2b-identite-photo-enfant/recommandee-enfant-6-et-12-ans.html))
 
-**Ma préférence : Direction A.** Le bandeau supérieur légèrement teinté à la couleur de l'enfant actif évite toute erreur d'enfant quand on change une règle ou qu'on répond à un message, sans jamais nuire au contraste ni encombrer un téléphone à 3 enfants. Côté enfant, le recadrage direct avec curseur et retour automatique au dessin en cas de retrait fonctionne avec le même geste à 6 ans (rond) qu'à 12 ans (carré arrondi), en laissant SOS et 112 rouges et intacts sur l'accueil.
+*(Note : les onglets de l'application enfant suivent l'ordre réel affiché par `ChildApp.kt` + `strings.xml` + `strings_messages.xml` : Accueil, Échanges, Coran, Mes données, Règles ; le menu parent suit exactement `Dashboard.tsx` et `fr.ts`.)*
+
+**Contraste WCAG AA vérifié (≥ 4,5:1) sur les 5 thèmes, en clair et en sombre** (le prénom reste toujours écrit à côté de la couleur) :
+
+| Thème | Clair (bouton / pastille / bandeau) | Sombre (bouton / pastille / bandeau) |
+|---|---|---|
+| **Amana** | 9,5:1 / 9,2:1 / 11,5:1 | 10,5:1 / 9,1:1 / 11,4:1 |
+| **Princesse** | 6,7:1 / 7,9:1 / 8,6:1 | 9,9:1 / 9,5:1 / 12,2:1 |
+| **Océan** | 6,4:1 / 7,9:1 / 8,6:1 | 10,5:1 / 9,3:1 / 12,4:1 |
+| **Forêt** | 7,0:1 / 8,0:1 / 8,6:1 | 10,6:1 / 9,6:1 / 13,1:1 |
+| **Nuit étoilée** | 11,4:1 / 10,9:1 / 12,1:1 | 10,0:1 / 9,5:1 / 13,0:1 |
+
+**Les deux pistes initiales conservées à côté pour comparaison** :
+- Direction A : [`direction-A-parent-ordinateur.png`](2b-identite-photo-enfant/direction-A-parent-ordinateur.png) · [`direction-A-parent-telephone.png`](2b-identite-photo-enfant/direction-A-parent-telephone.png) · [`direction-A-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-A-enfant-6-et-12-ans.png)
+- Direction B : [`direction-B-parent-ordinateur.png`](2b-identite-photo-enfant/direction-B-parent-ordinateur.png) · [`direction-B-parent-telephone.png`](2b-identite-photo-enfant/direction-B-parent-telephone.png) · [`direction-B-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-B-enfant-6-et-12-ans.png)
