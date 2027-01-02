@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.TextButton
+import fr.controleparental.child.ui.components.SectionDivider
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -26,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +75,6 @@ import fr.controleparental.child.coran.CoranLibrary
 import fr.controleparental.child.coran.Sura
 import fr.controleparental.child.coran.Tajwid
 import fr.controleparental.child.ui.components.ChildCard
-import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import kotlin.math.abs
@@ -123,7 +132,8 @@ internal fun BookReader(
     sura: Sura,
     ranges: List<IntRange>,
     ui: CoranUi,
-    lineWidth: Float,
+    spread: Boolean,
+    previous: () -> Unit,
     initialPageIndex: Int,
     full: Boolean,
     onPageChanged: (Int) -> Unit,
@@ -139,80 +149,38 @@ internal fun BookReader(
         val found = target?.let { t -> ranges.indexOfFirst { t in it } } ?: -1
         if (found >= 0) found else initialPageIndex.coerceIn(0, ranges.lastIndex)
     }
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { ranges.size })
+    val step = if (spread) 2 else 1
+    val pagerState = rememberPagerState(initialPage = initialPage / step, pageCount = { (ranges.size + step - 1) / step })
     val density = LocalDensity.current.density
     // En français (LTR), reverseLayout = true place la page suivante à gauche : glisser de gauche
     // à droite tourne vers la page suivante, comme un livre arabe. En RTL, c'est déjà le sens natif.
     val reverse = LocalLayoutDirection.current == LayoutDirection.Ltr
-    // Largeur utile à l'intérieur du cadre de la page (12 dp de marge de chaque côté).
-    val pageLineWidth = (lineWidth - with(LocalDensity.current) { 24.dp.toPx() }).coerceAtLeast(120f)
-
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it) }
+        snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it * step) }
     }
 
     LaunchedEffect(target, ranges, reducedMotion) {
         if (target == null) return@LaunchedEffect
-        val pageIndex = ranges.indexOfFirst { target in it }
-        if (pageIndex >= 0 && pageIndex != pagerState.currentPage) {
-            if (reducedMotion) pagerState.scrollToPage(pageIndex)
-            else pagerState.animateScrollToPage(pageIndex)
+        val index = ranges.indexOfFirst { target in it }
+        if (index < 0) return@LaunchedEffect
+        val sheet = index / step
+        if (sheet != pagerState.currentPage) {
+            if (reducedMotion) pagerState.scrollToPage(sheet) else pagerState.animateScrollToPage(sheet)
         }
     }
 
-    Column(modifier.fillMaxWidth()) {
-        val currentPage = pagerState.currentPage.coerceIn(0, ranges.lastIndex)
-        val currentRange = ranges[currentPage]
-        val mushafPage = library.marks(AyaRef(sura.number, currentRange.first)).page
-        val hasNext = currentPage < ranges.lastIndex
-        val hasPrev = currentPage > 0
-        if (!full) Row(
-            Modifier.readableWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // À gauche : page suivante (sens du mushaf, de gauche à droite).
-            IconButton(
-                onClick = {
-                    val next = (pagerState.currentPage + 1).coerceAtMost(ranges.lastIndex)
-                    scope.launch {
-                        if (reducedMotion) pagerState.scrollToPage(next)
-                        else pagerState.animateScrollToPage(next)
-                    }
-                },
-                enabled = hasNext,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("coran-page-suivante"),
-            ) {
-                Icon(ChildIcons.ChevronRight, stringResource(R.string.coran_page_next), Modifier.rotate(180f))
-            }
-            val indicator = if (ranges.size > 1) {
-                stringResource(R.string.coran_page_position, mushafPage, currentPage + 1, ranges.size)
-            } else {
-                stringResource(R.string.coran_page_number, mushafPage)
-            }
-            Text(
-                indicator,
-                style = MaterialTheme.typography.labelMedium,
-                color = c.inkSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).testTag("coran-numero-page").semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            // À droite : page précédente.
-            IconButton(
-                onClick = {
-                    val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
-                    scope.launch {
-                        if (reducedMotion) pagerState.scrollToPage(prev)
-                        else pagerState.animateScrollToPage(prev)
-                    }
-                },
-                enabled = hasPrev,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("coran-page-precedente"),
-            ) {
-                Icon(ChildIcons.ChevronRight, stringResource(R.string.coran_page_previous))
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val current = pagerState.currentPage * step
+        fun number(index: Int) = library.marks(AyaRef(sura.number, ranges[index].first)).page
+        val first = number(current)
+        val last = number(minOf(current + step - 1, ranges.lastIndex))
+        fun turn(delta: Int) {
+            val next = pagerState.currentPage + delta
+            if (next !in 0 until pagerState.pageCount) return
+            scope.launch {
+                if (reducedMotion) pagerState.scrollToPage(next) else pagerState.animateScrollToPage(next)
             }
         }
-
         HorizontalPager(
             state = pagerState,
             reverseLayout = reverse,
@@ -221,106 +189,192 @@ internal fun BookReader(
                 .fillMaxWidth()
                 .pinchToZoom(ui.textSize, actions::textSize)
                 .testTag("coran-livre"),
-        ) { pageIndex ->
-            val range = ranges[pageIndex]
-            val page = remember(library, sura, range) { CoranPage(library, sura.number, range) }
-            val pageScroll = rememberScrollState()
-            val geometry = remember(page) { SelectionGeometry() }
-            var layout by remember(page, pageLineWidth, ui.textSize) { mutableStateOf<TextLayoutResult?>(null) }
-            var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
-            var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
-            val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
-
-            // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
-            LaunchedEffect(target, layout, pageIndex, pagerState.currentPage) {
-                if (geometry.anchor != null || pageIndex != pagerState.currentPage || target == null || target !in range) return@LaunchedEffect
-                val res = layout ?: return@LaunchedEffect
-                val viewport = pageScroll.viewportSize
-                if (viewport <= 0) return@LaunchedEffect
-                val aya = page.ayas.firstOrNull { it.number == target } ?: return@LaunchedEffect
-                val ayaTop = paragraphOrigin.y + res.getLineTop(res.getLineForOffset(aya.start))
-                val ayaBottom = paragraphOrigin.y + res.getLineBottom(res.getLineForOffset(aya.end - 1))
-                val visibleTop = scrollOrigin.y
-                val visibleBottom = scrollOrigin.y + viewport
-                when {
-                    ayaTop < visibleTop -> pageScroll.scrollBy(ayaTop - visibleTop)
-                    // Une aya plus haute que la fenêtre se lit depuis son début.
-                    ayaBottom > visibleBottom + slack ->
-                        pageScroll.scrollBy(minOf(ayaBottom - visibleBottom, ayaTop - visibleTop))
-                }
-            }
-
-            val shape = RoundedCornerShape(16.dp)
-            SelectionSurface(
-                Modifier
-                    .fillMaxSize()
-                    .readableWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) { sheet ->
+            val start = sheet * step
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = if (full) 0.dp else 10.dp, vertical = if (full) 0.dp else 5.dp)
                     .graphicsLayer {
-                        val offset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+                        val offset = (pagerState.currentPage - sheet) + pagerState.currentPageOffsetFraction
                         val effect = pageTurnEffect(offset, reducedMotion)
                         alpha = effect.alpha
                         scaleX = effect.scale
                         scaleY = effect.scale
                         rotationY = effect.rotationY
                         cameraDistance = 14f * density
-                    }
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, c.border, shape),
-                geometry, pageScroll, ui.selection, {
-                    onRules(emptyList())
-                    actions.select(it)
-                },
+                    }.then(if (full) Modifier else Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface).border(1.dp, c.border, RoundedCornerShape(20.dp))),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .onGloballyPositioned { scrollOrigin = it.positionInRoot() }
-                        .verticalScroll(pageScroll)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                        .testTag("coran-page-contenu-$pageIndex"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (!full && pageIndex == 0 && sura.number > 1) {
-                        AdjacentSuraCard(
-                            label = stringResource(R.string.coran_prev_sura),
-                            sura = ui.index.sura(sura.number - 1),
-                            tag = "coran-sourate-precedente",
-                            onClick = { actions.open(sura.number - 1, null) },
-                        )
-                        Spacer(Modifier.height(8.dp))
+                // La page la plus petite se trouve à droite du pli.
+                val end = minOf(start + step - 1, ranges.lastIndex)
+                for (pageIndex in (if (reverse) end downTo start else start..end)) {
+                    if (pageIndex != (if (reverse) end else start)) {
+                        Box(Modifier.fillMaxSize().weight(0.005f).background(c.border))
                     }
-                    if (pageIndex == 0) {
-                        SuraName(sura, title = true)
-                        if (sura.showsBasmala) {
-                            val basmala = remember(library) { CoranPage(library, 1, 1..1, numbered = false) }
-                            PageParagraph(basmala, ui, pageLineWidth, basmala = true) { _, touched -> onRules(touched) }
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().onGloballyPositioned { paragraphOrigin = it.positionInRoot() }) {
-                        PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
-                            geometry.handles = false
-                            onRules(touched)
-                            if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
-                        }
-                    }
-                    if (ui.showMeanings) for (aya in range) {
-                        if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
-                    }
-                    if (!full && pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
-                        Spacer(Modifier.height(12.dp))
-                        AdjacentSuraCard(
-                            label = stringResource(R.string.coran_next_sura),
-                            sura = ui.index.sura(sura.number + 1),
-                            tag = "coran-sourate-suivante",
-                            onClick = { actions.open(sura.number + 1, null) },
-                        )
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxSize()) {
+                        val pageLineWidth = with(LocalDensity.current) { (maxWidth - 28.dp).toPx() }
+                        BookPage(library, sura, ranges, pageIndex, ui, pageLineWidth, full,
+                            sheet == pagerState.currentPage, target, actions, onRules)
                     }
                 }
             }
         }
+        SectionDivider()
+        val indicator = when {
+            full && last == first -> stringResource(R.string.coran_number_total, first)
+            last != first -> stringResource(R.string.coran_pages_pair, first, last)
+            ranges.size > 1 -> stringResource(R.string.coran_page_position, first, current + 1, ranges.size)
+            else -> stringResource(R.string.coran_page_number, first)
+        }
+        val hasPrev = current > 0
+        val hasNext = current + step < ranges.size
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val tight = maxWidth < 390.dp || LocalDensity.current.fontScale > 1.2f
+            val previousWidth = maxWidth * 0.35f
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                PageArrow(true, hasNext, if (hasNext && !tight) number(current + step) else null) { turn(1) }
+                Text(
+                    indicator, style = MaterialTheme.typography.labelMedium, color = c.inkSecondary,
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("coran-numero-page").semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                if (!hasPrev && sura.number > 1) {
+                    val before = ui.index.sura(sura.number - 1)
+                    val label = stringResource(R.string.coran_prev_sura)
+                    TextButton(onClick = previous, contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.widthIn(max = previousWidth).heightIn(min = 48.dp)
+                            .testTag("coran-sourate-precedente").semantics { contentDescription = label }) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(before.arabic, style = arabic(18), maxLines = 1)
+                            Text(before.phonetic, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                PageArrow(false, hasPrev, if (hasPrev && !tight) number(current - 1) else null) { turn(-1) }
+            }
+        }
     }
+}
+
+@Composable
+private fun PageArrow(next: Boolean, enabled: Boolean, number: Int?, action: () -> Unit) {
+    val c = ChildThemeColors.current
+    val tag = if (next) "coran-page-suivante" else "coran-page-precedente"
+    val label = stringResource(if (next) R.string.coran_page_next else R.string.coran_page_previous)
+    TextButton(onClick = action, enabled = enabled, contentPadding = PaddingValues(horizontal = 6.dp),
+        modifier = Modifier.heightIn(min = 48.dp).background(c.neutralBg, RoundedCornerShape(14.dp)).testTag(tag)) {
+        if (next) Icon(ChildIcons.ChevronRight, label, Modifier.rotate(180f).size(20.dp))
+        if (number != null) Text(stringResource(R.string.coran_page_number, number), style = MaterialTheme.typography.labelMedium)
+        if (!next) Icon(ChildIcons.ChevronRight, label, Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun BookPage(
+    library: CoranLibrary, sura: Sura, ranges: List<IntRange>, pageIndex: Int, ui: CoranUi,
+    pageLineWidth: Float, full: Boolean, visible: Boolean, target: Int?, actions: CoranActions,
+    onRules: (List<Tajwid>) -> Unit,
+) {
+    val c = ChildThemeColors.current
+    val range = ranges[pageIndex]
+    val page = remember(library, sura, range) { CoranPage(library, sura.number, range) }
+    val pageScroll = rememberScrollState()
+    val geometry = remember(page) { SelectionGeometry() }
+    var layout by remember(page, pageLineWidth, ui.textSize) { mutableStateOf<TextLayoutResult?>(null) }
+    var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
+    var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
+    val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
+
+    // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
+    LaunchedEffect(target, layout, pageIndex, visible) {
+        if (geometry.anchor != null || !visible || target == null || target !in range) return@LaunchedEffect
+        val res = layout ?: return@LaunchedEffect
+        val viewport = pageScroll.viewportSize
+        if (viewport <= 0) return@LaunchedEffect
+        val aya = page.ayas.firstOrNull { it.number == target } ?: return@LaunchedEffect
+        val ayaTop = paragraphOrigin.y + res.getLineTop(res.getLineForOffset(aya.start))
+        val ayaBottom = paragraphOrigin.y + res.getLineBottom(res.getLineForOffset(aya.end - 1))
+        val visibleTop = scrollOrigin.y
+        val visibleBottom = scrollOrigin.y + viewport
+        when {
+            ayaTop < visibleTop -> pageScroll.scrollBy(ayaTop - visibleTop)
+            // Une aya plus haute que la fenêtre se lit depuis son début.
+            ayaBottom > visibleBottom + slack ->
+                pageScroll.scrollBy(minOf(ayaBottom - visibleBottom, ayaTop - visibleTop))
+        }
+    }
+
+    SelectionSurface(
+        Modifier.fillMaxSize().drawWithContent {
+            drawContent()
+            if (pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE) {
+                val track = size.height - 24.dp.toPx()
+                val length = track * size.height / (size.height + pageScroll.maxValue)
+                val top = 12.dp.toPx() + (track - length) * pageScroll.value / pageScroll.maxValue
+                drawRoundRect(c.inkSecondary.copy(alpha = 0.5f), Offset(5.dp.toPx(), top),
+                    Size(3.dp.toPx(), length), CornerRadius(2.dp.toPx()))
+            }
+        },
+        geometry, pageScroll, ui.selection, {
+            onRules(emptyList())
+            actions.select(it)
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { scrollOrigin = it.positionInRoot() }
+                .verticalScroll(pageScroll)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .testTag("coran-page-contenu-$pageIndex"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (!full || LocalDensity.current.fontScale > 1.25f || pageLineWidth < with(LocalDensity.current) { 352.dp.toPx() }) {
+                val mushaf = library.marks(AyaRef(sura.number, range.first)).page
+                PageHeading(sura, range, mushaf)
+            }
+            if (pageIndex == 0 && sura.showsBasmala) {
+                val basmala = remember(library) { CoranPage(library, 1, 1..1, numbered = false) }
+                PageParagraph(basmala, ui, pageLineWidth, basmala = true) { _, touched -> onRules(touched) }
+            }
+            Box(Modifier.fillMaxWidth().onGloballyPositioned { paragraphOrigin = it.positionInRoot() }) {
+                PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
+                    geometry.handles = false
+                    onRules(touched)
+                    if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
+                }
+            }
+            if (ui.showMeanings) for (aya in range) {
+                if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
+            }
+            if (!full && pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
+                Spacer(Modifier.height(12.dp))
+                AdjacentSuraCard(
+                    label = stringResource(R.string.coran_next_sura),
+                    sura = ui.index.sura(sura.number + 1),
+                    tag = "coran-sourate-suivante",
+                    onClick = { actions.open(sura.number + 1, null) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageHeading(sura: Sura, range: IntRange, number: Int) {
+    val c = ChildThemeColors.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val label = if (range.first == 1) stringResource(R.string.coran_book_heading, sura.phonetic, sura.ayas)
+            else stringResource(R.string.coran_page_continued, sura.phonetic, range.first, range.last)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(sura.arabic, style = arabic(23), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+        Text(stringResource(R.string.coran_page_number, number), style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.background(c.neutralBg, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+    }
+    SectionDivider()
+    Spacer(Modifier.height(6.dp))
 }
 
 @Composable

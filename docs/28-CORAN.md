@@ -93,8 +93,11 @@ la dernière couleur est visible et le toucher donne les deux règles.
   de liste) ou « Comme un livre » (pages de Médine tournées de gauche à droite, effet léger coupé
   automatiquement si le système réduit les animations, défilement vertical dans la page en cas de
   zoom, conservation de la page lue au changement de mode, proposition de la sourate précédente /
-  suivante aux extrémités sans chargement automatique). Chaque page montre la partie de la
-  sourate ouverte. « Lire en grand » garde « Sortir » et le zoom à deux doigts.
+  suivante aux extrémités sans chargement automatique). Le lien vers la sourate précédente
+  est sous le texte et ouvre sa dernière page. Chaque page montre la partie de la sourate ouverte.
+  Dès 840 dp, le livre et la lecture en grand montrent deux pages de la sourate, la première à
+  droite, avec défilement vertical indépendant. « Sortir » et le 112 restent fixés en haut en
+  grand. Le 112 ouvre le composeur sans appel automatique et sans autorisation supplémentaire.
 - L’appui long puis le glissement étend la sélection dans la sourate, avec deux poignées et
   défilement au bord. Dans le livre, le glissement vertical reste dans la page. « Jusqu’à l’aya »
   permet aussi d’étendre le choix. Les indices des mots excluent les numéros et ornements.
@@ -119,8 +122,8 @@ Les 32 écarts de graphie sont répartis ainsi (les mots divergents sont exclus 
 - Espaces de بعد ما en 2:181, 8:6 et 13:37, de لوما en 15:7, de مالي en 27:20 et 36:22.
 - Hamza en 2:72, signe ۫ ou ۬ en 12:11, yā en 12:39 et 12:41, petit wāw et madda en 17:7.
 
-Le thème reprend les familles du [mushaf de Dar Al-Maarifah](https://www.salaf-as-salih.nl/koran/tajweed)
-avec des teintes adaptées au contraste. « Tous les détails » et le toucher distinguent les
+Après comparaison avec le [mushaf de Dar Al-Maarifah](https://www.salaf-as-salih.nl/koran/tajweed),
+le thème reprend les dix couleurs de la maquette 2c validée (jour et nuit). « Tous les détails » et le toucher distinguent les
 18 règles, même si deux partagent une teinte. Un seul pinceau par paragraphe aligné à droite.
 HarfBuzz désactive `calt` sur les 172 mots où un dessin franchirait une limite de couleur,
 y compris pour la couche calculée. Les mêmes mots conservent cette forme sans les couleurs.

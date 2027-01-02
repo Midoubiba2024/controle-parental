@@ -232,6 +232,7 @@ fun CoranHost(resumeReading: Boolean) {
         }
 
         override fun open(sura: Int, aya: Int?) {
+            player.stop()
             open = sura
             first = aya ?: 0
             last = aya ?: 0
@@ -397,7 +398,11 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
     val list = rememberLazyListState()
     var full by rememberSaveable { mutableStateOf(false) }
     var legend by rememberSaveable { mutableStateOf(false) }
-    var readingPageIndex by rememberSaveable(sura.number) { mutableIntStateOf(0) }
+    var endOf by rememberSaveable { mutableIntStateOf(0) }
+    var readingPageIndex by rememberSaveable(sura.number) {
+        mutableIntStateOf(if (endOf == sura.number) ranges.lastIndex.coerceAtLeast(0) else 0)
+    }
+    LaunchedEffect(sura.number) { endOf = 0 }
     var rules by remember(sura, ui.colors, ui.naturalMadd, ui.listening.active) { mutableStateOf(emptyList<Tajwid>()) }
     BackHandler { if (full) full = false else actions.close() }
     if (legend) {
@@ -408,18 +413,22 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
     val content: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val c = ChildThemeColors.current
-            val geometry = remember(sura, ui.bookMode) { SelectionGeometry() }
-            val panelHeight = maxHeight * 0.39f
+            val spread = maxWidth >= 840.dp && ranges.size > 1
+            val usePages = ui.bookMode || (full && spread)
+            val geometry = remember(sura, usePages) { SelectionGeometry() }
+            val panelHeight = maxHeight * if (usePages) 0.27f else 0.39f
             val tiny = LocalDensity.current.fontScale > 1.25f || maxWidth < 330.dp
             val compact = tiny || maxWidth < 424.dp
+            val wide = maxWidth >= 900.dp
+            val bookTools = ui.bookMode && maxWidth >= 360.dp && maxHeight >= 580.dp && !tiny
             val lineWidth = with(LocalDensity.current) { (minOf(maxWidth, ContentMaxWidth) - 32.dp).toPx() }
             val layouts = remember(library, sura, lineWidth, ui.textSize, LocalDensity.current) {
                 mutableStateMapOf<Int, Pair<CoranPage, TextLayoutResult>>()
             }
             // Conserver la page lue dans les deux sens (« Défiler » ↔ « Comme un livre »).
             val target = ui.listening.aya.takeIf { ui.listening.active } ?: ui.selection?.first
-            LaunchedEffect(list, ui.bookMode, sura.number, ranges.size) {
-                if (ui.bookMode || ranges.isEmpty()) return@LaunchedEffect
+            LaunchedEffect(list, usePages, sura.number, ranges.size) {
+                if (usePages || ranges.isEmpty()) return@LaunchedEffect
                 if (target == null && readingPageIndex > 0) {
                     list.scrollToItem(readingPageIndex + 1)
                 }
@@ -429,8 +438,8 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
             }
             // D'abord composer la bonne page, puis viser la ligne de l'aya, même au milieu de la page.
             val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
-            LaunchedEffect(layouts, target, panelHeight, ui.bookMode) {
-                if (geometry.anchor != null || target == null || library == null || ui.bookMode) return@LaunchedEffect
+            LaunchedEffect(layouts, target, panelHeight, usePages) {
+                if (geometry.anchor != null || target == null || library == null || usePages) return@LaunchedEffect
                 val index = ranges.indexOfFirst { target in it } + 1
                 if (index == 0) return@LaunchedEffect
                 if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
@@ -443,17 +452,13 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
                 if (top < 0 || bottom > height + slack) list.scrollBy(top)
             }
             Column(Modifier.fillMaxSize()) {
+                val current = ranges.getOrNull(readingPageIndex)?.let { library?.marks(AyaRef(sura.number, it.first))?.page }
                 if (full) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { full = false }, modifier = Modifier.testTag("coran-sortir")) {
-                            Text(stringResource(R.string.coran_exit))
-                        }
-                        if (ui.timer) ReadingTime()
-                        if (ui.listening.active) IconButton(onClick = actions::stop) {
-                            Icon(ChildIcons.Stop, stringResource(R.string.coran_stop))
-                        }
-                    }
+                    FullHeader(ui, sura, current, actions) { full = false }
                     rules.firstOrNull()?.let { RuleLabel(it) }
+                } else if (bookTools) {
+                    BookToolbar(ui, actions, wide = wide, expand = { full = true },
+                        legend = { actions.stop(); legend = true }) { ZoomButtons(ui, actions) }
                 } else Row(Modifier.readableWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (compact) {
                         IconButton(onClick = actions::close, modifier = Modifier.size(48.dp).testTag("coran-retour")) {
@@ -504,23 +509,22 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
                             )
                         }
                     }
-                    IconButton(onClick = { full = true }, modifier = Modifier.size(48.dp).testTag("coran-grand")) {
-                        Icon(ChildIcons.Eye, stringResource(R.string.coran_full))
-                    }
-                    val smaller = TEXT_SIZES.lastOrNull { it < ui.textSize }
-                    val bigger = TEXT_SIZES.firstOrNull { it > ui.textSize }
-                    SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
-                    SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
+                    ExpandButton(false) { full = true }
+                    ZoomButtons(ui, actions)
                 }
                 if (!full && ui.timer) ReadingTime(Modifier.align(Alignment.CenterHorizontally))
-                if (ui.bookMode && library != null && ranges.isNotEmpty()) {
-                    key(sura.number) {
+                if (usePages && library != null && ranges.isNotEmpty()) {
+                    key(sura.number, spread) {
                         BookReader(
                             library = library,
                             sura = sura,
                             ranges = ranges,
                             ui = ui,
-                            lineWidth = lineWidth,
+                            spread = spread,
+                            previous = {
+                                endOf = sura.number - 1
+                                actions.open(endOf, null)
+                            },
                             initialPageIndex = readingPageIndex,
                             full = full,
                             onPageChanged = { readingPageIndex = it },
@@ -543,7 +547,7 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
                                     Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    SuraName(sura, title = true)
+                                    if (!full || tiny) SuraName(sura, title = true)
                                     if (library != null && sura.showsBasmala) {
                                         val basmala = remember(library) { CoranPage(library, 1, 1..1, numbered = false) }
                                         PageParagraph(basmala, ui, lineWidth, basmala = true) { _, touched -> rules = touched }
@@ -567,13 +571,13 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
                         }
                     }
                 }
-                if (!full) ListeningPanel(ui, sura, actions, panelHeight, rules)
+                if (!full) ListeningPanel(ui, sura, actions, panelHeight, rules, wide && ui.bookMode && !tiny)
             }
         }
     }
     if (full) {
         Dialog(onDismissRequest = { full = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) { content() }
+            Surface(Modifier.fillMaxSize().testTag("coran-plein-ecran").semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) { content() }
         }
     } else content()
 }
@@ -625,6 +629,14 @@ internal fun fittingSize(text: String, size: Int, lineWidth: Float): Int {
 }
 
 @Composable
+private fun ZoomButtons(ui: CoranUi, actions: CoranActions) {
+    val smaller = TEXT_SIZES.lastOrNull { it < ui.textSize }
+    val bigger = TEXT_SIZES.firstOrNull { it > ui.textSize }
+    SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
+    SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
+}
+
+@Composable
 private fun SizeButton(label: Int, description: Int, enabled: Boolean, onClick: () -> Unit) {
     val spoken = stringResource(description)
     TextButton(
@@ -655,7 +667,7 @@ internal fun Meanings(library: CoranLibrary, ref: AyaRef) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit: Dp, rules: List<Tajwid>) {
+private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit: Dp, rules: List<Tajwid>, wide: Boolean) {
     val c = ChildThemeColors.current
     val chosen = ui.selection
     val now = ui.listening
@@ -665,7 +677,9 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
         SectionDivider()
         Column(
             // Texte très agrandi, petit écran : le panneau défile au lieu de cacher le Coran.
-            Modifier.heightIn(max = minOf(limit, 260.dp)).verticalScroll(panelScroll).readableWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.heightIn(max = minOf(limit, 260.dp)).verticalScroll(panelScroll)
+                .then(if (wide) Modifier.fillMaxWidth() else Modifier.readableWidth())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val status = when (now.step) {
@@ -691,6 +705,7 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
                         modifier = Modifier.testTag("coran-etat").semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     for (rule in rules) RuleLabel(rule)
+                    if (wide && ui.colors && rules.isEmpty()) BookColorKey()
                 }
                 if (!now.active) {
                     val label = stringResource(if (chosen == null) R.string.coran_listen_sura else R.string.coran_listen)
