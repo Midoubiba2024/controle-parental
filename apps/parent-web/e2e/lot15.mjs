@@ -779,10 +779,10 @@ try {
     await metas.first().waitFor({ timeout: 15_000 });
     expect(await metas.count() === 2, "les deux téléphones sont listés");
     // Lot 2 (2a + Audit #5) : l'appareil à vérifier (muet) passe en premier, le téléphone actif en second.
-    expect(/muet/.test(await page.getByTestId("device-presence").first().innerText()), "l'ancien, muet, passe en premier (à vérifier)");
-    expect((await page.getByTestId("device-presence").nth(1).innerText()).trim() === "actif", "le téléphone actif en second");
-    expect(await page.getByText(/^SM-E2E01 · appairé le /).count() >= 2, "même modèle : suffixe « appairé le … » sur les deux");
-    expect(/Appairé le .*Dernières nouvelles : /.test(await metas.first().textContent()), "date d'appairage et dernières nouvelles affichées");
+    expect(/Sans nouvelles/.test(await page.getByTestId("device-presence").first().innerText()), "l'ancien, muet, passe en premier (à vérifier)");
+    expect(/En ligne/.test(await page.getByTestId("device-presence").nth(1).innerText()), "le téléphone en ligne en second");
+    expect(await page.getByText(/^SM-E2E01 · relié le /).count() >= 2, "même modèle : suffixe « relié le … » sur les deux");
+    expect(/Relié le .*Dernières nouvelles : /.test(await metas.first().textContent()), "date de liaison et dernières nouvelles affichées");
     expect(await page.getByTestId("device-silent-suggest").isVisible(), "retrait proposé pour le téléphone muet depuis 2 jours");
     await shot(page, "famille-deux-memes-modeles");
 

@@ -297,7 +297,6 @@ cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android
   const reel = page.getByTestId("current-mode");
   egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
   egal(await page.locator('select[id^="mode-"], option[value="reinforced"]').count(), 0, "aucun choix de mode");
-  verifier(await page.getByText(/toujours en mode Standard/).isVisible(), "mode du prochain appairage");
   egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "aucune invitation à effacer le téléphone");
   await page.getByTestId("device-details-toggle").first().click();
   await page.getByRole("button", { name: "Passer en mode Renforcé" }).click();
@@ -323,6 +322,7 @@ cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android
   egal(propre(await reel.innerText()), "Mode du téléphone : Renforcé", "confirmation Android");
   await page.getByTestId("pair-device").click();
   await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
+  verifier(await page.getByText(/toujours en mode Standard/).isVisible(), "mode du prochain appairage affiché avec le code");
   egal(s.recues("RPC pairing_start")[0].corps.p_mode, "standard", "mode envoyé avec le code");
 });
 
@@ -1591,6 +1591,9 @@ cas("SOS : une relecture partie avant « Aide en route » et arrivée après ne 
 cas("Fréquence des relevés : affichée tout de suite, focus gardé, retour à l'ancienne valeur en cas d'échec", "family", null, async ({ s, page }) => {
   const tabChildren = page.getByTestId("family-tab-children");
   if (await tabChildren.isVisible().catch(() => false)) await tabChildren.click();
+  const drawer = page.getByTestId("child-settings-drawer").first();
+  await drawer.waitFor();
+  if (!(await drawer.evaluate((d) => d.open))) await drawer.locator("summary").first().click();
   const frequence = page.getByLabel(/Fréquence|relevé/i).and(page.locator("select")).first();
   await frequence.waitFor();
   const envoi = s.retenir("RPC set_report_interval", { moment: "avant", fois: 1 });

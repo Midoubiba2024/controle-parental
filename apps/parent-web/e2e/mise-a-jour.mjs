@@ -879,7 +879,7 @@ cas("mon-nom", "Réglage enregistré : il ne bloque pas la version suivante", as
   await p.page.locator("form", { has: nom }).getByRole("button", { name: "Enregistrer" }).click();
   await p.page.getByText("Nom enregistré.").waitFor();
   p.verifie(await p.page.locator(`#mode-${LEA.id}, option[value="reinforced"]`).count() === 0, "aucun mode à choisir");
-  p.verifie(await p.page.getByText(/toujours en mode Standard/).isVisible(), "le prochain appairage reste Standard");
+  p.verifie(await p.page.getByText(/toujours en mode Standard/).count() === 0, "phrase d'appairage masquée avant un appui sur Relier");
   await p.page.getByTestId("device-details-toggle").first().click();
   await p.page.getByRole("button", { name: "Passer en mode Renforcé" }).first().click();
   await p.page.getByRole("button", { name: "Fermer le guide" }).click();
@@ -976,11 +976,37 @@ cas("enfants-echec", "Lecture des enfants en échec : le dire, et proposer de r�
   await p.page.locator("#fam-children").waitFor();
   await pause(1 * SEC);
   p.verifie(!await aVu(p.page, "Aucun enfant pour l’instant|0 enfant"), "page Famille : pas de « Aucun enfant » non plus");
+  p.verifie(!await aVu(p.page, "Aucun appareil|\\(0\\)"), "page Famille (1280 px, enfants en panne) : ni « Aucun appareil » ni « (0) »");
+  // Même contrôle à 390 px (mobile : onglets sans « (0) », jamais « Aucun appareil »).
+  await p.page.setViewportSize({ width: 390, height: 844 });
+  await pause(500);
+  p.verifie(!await aVu(p.page, "Aucun appareil|\\(0\\)"), "page Famille (390 px, enfants en panne) : ni « Aucun appareil » ni « (0) »");
+  await p.page.setViewportSize({ width: 1280, height: 900 });
   await p.page.getByRole("button", { name: "Accueil", exact: true }).click();
   p.base.enPanne.clear();
   await principal.getByRole("button", { name: "Réessayer" }).click();
   p.verifie(await p.page.getByTestId("child-bar").waitFor().then(() => true, () => false), "« Réessayer » : la page de Léa s'affiche");
   p.verifie(await echec.count() === 0, "le message d'échec a disparu");
+
+  // Appareils seuls en panne (1280 px puis 390 px) : message d'erreur + Réessayer, jamais « Aucun appareil » ni « (0) ».
+  for (const width of [1280, 390]) {
+    const pDev = await ouvrir(c, {
+      vue: "family",
+      taille: { width, height: 844 },
+      script: RETENIR_TEXTES,
+      preparer: (base) => { base.enPanne.add("devices"); },
+    });
+    const retry = pDev.page.getByRole("button", { name: "Réessayer" }).first();
+    pDev.verifie(await retry.waitFor({ timeout: 8 * SEC }).then(() => true, () => false),
+      `appareils en panne (${width} px) : bouton « Réessayer » affiché`);
+    await pause(500);
+    pDev.verifie(!await aVu(pDev.page, "Aucun appareil|\\(0\\)"),
+      `appareils en panne (${width} px) : ni « Aucun appareil » ni « (0) »`);
+    pDev.base.enPanne.clear();
+    await retry.click();
+    pDev.verifie(await pDev.page.getByTestId("device-card").first().waitFor({ timeout: 8 * SEC }).then(() => true, () => false),
+      `appareils en panne (${width} px) : après « Réessayer », les appareils s'affichent`);
+  }
 });
 
 cas("changement-famille", "Changer de famille : jamais les enfants d'une autre famille, jamais de faux message", async (c) => {

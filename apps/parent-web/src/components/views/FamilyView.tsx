@@ -5,9 +5,11 @@ import { supabase } from "../../lib/supabase";
 import { pairingDisplay, pairingGroups, type PairingStartResult } from "../../lib/pairing";
 import { deviceModeState } from "../../lib/commands";
 import { appVersionSummary, deviceUpdateView, type AppUpdateStatus } from "../../lib/deviceUpdate";
+import { deviceFilterState, type DeviceFilterState } from "../../lib/filterJournal";
 import {
-  deviceNeedsAttention, deviceRows, deviceWakeState, revokeWarning, sortDevicesAttentionFirst,
-  type DeviceRow, type DeviceWakeInfo, type WakeState,
+  deviceFilterNeedsAttention, deviceNeedsAttention, deviceRows, deviceSignalState,
+  deviceWakeState, revokeWarning, sortDevicesAttentionFirst,
+  type DeviceRow, type DeviceSignalState, type DeviceWakeInfo, type WakeState,
 } from "../../lib/deviceList";
 import { sendCommand } from "../../lib/rules";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
@@ -50,22 +52,35 @@ function ageYears(birth: string | null): number | null {
 }
 
 const NO_CHILDREN: Child[] = [];
+const NO_DEVICES: Device[] = [];
+const NO_MEMBERS: FamilyMember[] = [];
 const DESKTOP_QUERY = "(min-width: 768px)";
 
 interface DeviceStatusBrief {
   is_device_owner: boolean | null;
   battery_level: number | null;
   is_charging: boolean | null;
+  perm_notifications: boolean | null;
+  created_at: string | null;
+}
+
+interface FilterStatusBrief {
+  device_id: string;
+  vpn_active: boolean;
+  bypass_reason: string | null;
+  updated_at: string;
 }
 
 interface EnrichedDevice {
   child: Child;
+  childOrder: number;
   identity: ChildIdentity;
   row: DeviceRow;
   siblingRows: DeviceRow[];
   status: DeviceStatusBrief | null;
   update: AppUpdateStatus | null;
-  filterActive: boolean | null;
+  signalState: DeviceSignalState;
+  filterState: DeviceFilterState | null;
   wakeToken: DeviceWakeInfo | null;
   wakeState: WakeState;
   attention: boolean;
@@ -126,37 +141,44 @@ export function FamilyView({
     setPairingCodes((cur) => ({ ...cur, [child.id]: data as PairingStartResult }));
   }, []);
 
-  // null : pas encore lus. La page est propre à une famille (sa clé, dans Dashboard).
+  // null : pas encore lus (jamais de « 0 » ou « Aucun appareil » pendant la lecture ou en échec).
   const [known, setKnown] = useState<Child[] | null>(null);
   const children = known ?? NO_CHILDREN;
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [devicesKnown, setDevicesKnown] = useState<Device[] | null>(null);
+  const [devicesErr, setDevicesErr] = useState<string | null>(null);
+  const devices = devicesKnown ?? NO_DEVICES;
   const [notices, setNotices] = useState<ChildNotice[]>([]);
   // null : inconnu (lecture en échec) → on ne demande pas l'attestation à tort.
   const [attested, setAttested] = useState<AttestationStatus | null>(null);
-  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const [membersKnown, setMembersKnown] = useState<FamilyMember[] | null>(null);
+  const members = membersKnown ?? NO_MEMBERS;
   // Dernier relevé device_status par appareil (mode Renforcé + batterie).
   const [statuses, setStatuses] = useState<ReadonlyMap<string, DeviceStatusBrief>>(new Map());
   // LOT 18 — état des mises à jour automatiques, une ligne par appareil.
   const [updates, setUpdates] = useState<ReadonlyMap<string, AppUpdateStatus>>(new Map());
-  // État du filtre Internet par appareil.
-  const [filters, setFilters] = useState<ReadonlyMap<string, boolean>>(new Map());
-  // Lot B1 — jetons de réveil instantané (device_push_tokens, 0116).
+  // État du filtre Internet par appareil et politique par enfant (même règle que Internet & sites).
+  const [filterStatuses, setFilterStatuses] = useState<ReadonlyMap<string, FilterStatusBrief>>(new Map());
+  const [filterEnabled, setFilterEnabled] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // Lot B1 — jetons de réveil instantané (device_push_tokens, 0116), sans jamais lire endpoint ni token.
   const [wakeTokens, setWakeTokens] = useState<ReadonlyMap<string, DeviceWakeInfo>>(new Map());
-  // LOT 17 — fréquence des relevés par enfant (pour le sous-titre des fiches).
+  // LOT 17 — fréquence des relevés par enfant (pour le sous-titre des fiches et le seuil de silence).
   const [cadences, setCadences] = useState<ReadonlyMap<string, number>>(new Map());
   const [version, setVersion] = useState(0);
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [c, d, n, a, u, r, fs, wt] = await Promise.all([
+    const [c, d, n, a, u, r, fs, fp, wt] = await Promise.all([
       supabase.from("children").select("*").eq("family_id", familyId).order("created_at"),
       supabase.from("devices").select("*").eq("family_id", familyId).order("created_at"),
       listNotices(familyId),
       attestedChildIds(familyId),
       supabase.from("app_update_status").select("*").eq("family_id", familyId),
       supabase.from("report_settings").select("child_id,interval_min").eq("family_id", familyId),
-      supabase.from("filter_status").select("device_id,vpn_active,updated_at"),
-      supabase.from("device_push_tokens").select("device_id,provider,endpoint,token,updated_at,last_wake_at"),
+      supabase.from("filter_status").select("device_id,vpn_active,bypass_reason,updated_at"),
+      supabase.from("filter_policy").select("child_id,enabled").eq("family_id", familyId),
+      supabase.from("device_push_tokens")
+        .select("device_id,provider,updated_at,last_wake_at")
+        .or("and(provider.eq.webpush,endpoint.not.is.null),and(provider.neq.webpush,token.not.is.null)"),
     ]);
     if (!u.error && u.data) setUpdates(new Map((u.data as AppUpdateStatus[]).map((row) => [row.device_id, row])));
     if (!r.error && r.data) {
@@ -164,44 +186,63 @@ export function FamilyView({
     }
     const devList = (!d.error && d.data ? d.data : []) as Device[];
     const devIds = new Set(devList.map((x) => x.id));
-    if (!fs.error && fs.data) {
-      const fm = new Map<string, boolean>();
-      for (const row of fs.data as { device_id: string; vpn_active: boolean | null }[]) {
-        if (devIds.has(row.device_id) && typeof row.vpn_active === "boolean") fm.set(row.device_id, row.vpn_active);
+    if (!d.error) {
+      if (!fs.error && fs.data) {
+        const fm = new Map<string, FilterStatusBrief>();
+        for (const row of fs.data as FilterStatusBrief[]) {
+          if (devIds.has(row.device_id) && typeof row.vpn_active === "boolean") fm.set(row.device_id, row);
+        }
+        setFilterStatuses(fm);
       }
-      setFilters(fm);
+      if (!wt.error && wt.data) {
+        const wm = new Map<string, DeviceWakeInfo>();
+        for (const row of wt.data as DeviceWakeInfo[]) {
+          if (!devIds.has(row.device_id)) continue;
+          const prev = wm.get(row.device_id);
+          if (!prev || row.provider === "webpush") wm.set(row.device_id, row);
+        }
+        setWakeTokens(wm);
+      }
     }
-    if (!wt.error && wt.data) {
-      const wm = new Map<string, DeviceWakeInfo>();
-      for (const row of wt.data as DeviceWakeInfo[]) {
-        if (!devIds.has(row.device_id)) continue;
-        const prev = wm.get(row.device_id);
-        if (!prev || row.provider === "webpush") wm.set(row.device_id, row);
+    if (!fp.error && fp.data) {
+      const pm = new Map<string, boolean>();
+      for (const row of fp.data as { child_id: string; enabled: boolean }[]) {
+        if (typeof row.enabled === "boolean") pm.set(row.child_id, row.enabled);
       }
-      setWakeTokens(wm);
+      setFilterEnabled(pm);
     }
     if (c.error) setErr(errorMessage(c.error)); else { setKnown(c.data as Child[]); setErr(null); onChildrenChanged?.(); }
-    if (!d.error) setDevices(devList);
+    if (d.error) {
+      // Échec des appareils : le dire avec « Réessayer », garder la dernière liste lue, jamais « Aucun appareil ».
+      setDevicesErr(errorMessage(d.error));
+    } else {
+      setDevicesKnown(devList);
+      setDevicesErr(null);
+    }
     setNotices(n);
     onNoticesChanged?.();
     setAttested(a);
 
-    // Une limite par appareil, même si les autres ont envoyé des centaines de relevés.
-    const nextStatuses = new Map<string, DeviceStatusBrief>();
-    await Promise.all(devList.map(async (device) => {
-      const { data } = await supabase.from("device_status")
-        .select("device_id,is_device_owner,battery_level,is_charging")
-        .eq("device_id", device.id).order("created_at", { ascending: false }).limit(1);
-      const row = data?.[0];
-      if (row?.device_id === device.id) {
-        nextStatuses.set(device.id, {
-          is_device_owner: typeof row.is_device_owner === "boolean" ? row.is_device_owner : null,
-          battery_level: typeof row.battery_level === "number" ? row.battery_level : null,
-          is_charging: typeof row.is_charging === "boolean" ? row.is_charging : null,
-        });
-      }
-    }));
-    setStatuses(nextStatuses);
+    if (!d.error) {
+      // Une limite par appareil, même si les autres ont envoyé des centaines de relevés.
+      const nextStatuses = new Map<string, DeviceStatusBrief>();
+      await Promise.all(devList.map(async (device) => {
+        const { data } = await supabase.from("device_status")
+          .select("device_id,is_device_owner,battery_level,is_charging,perm_notifications,created_at")
+          .eq("device_id", device.id).order("created_at", { ascending: false }).limit(1);
+        const row = data?.[0];
+        if (row?.device_id === device.id) {
+          nextStatuses.set(device.id, {
+            is_device_owner: typeof row.is_device_owner === "boolean" ? row.is_device_owner : null,
+            battery_level: typeof row.battery_level === "number" ? row.battery_level : null,
+            is_charging: typeof row.is_charging === "boolean" ? row.is_charging : null,
+            perm_notifications: typeof row.perm_notifications === "boolean" ? row.perm_notifications : null,
+            created_at: typeof row.created_at === "string" ? row.created_at : null,
+          });
+        }
+      }));
+      setStatuses(nextStatuses);
+    }
     setVersion((v) => v + 1);
   }, [familyId, onChildrenChanged, onNoticesChanged]);
 
@@ -220,24 +261,32 @@ export function FamilyView({
 
   const enrichedByChild = useMemo(() => {
     const map = new Map<string, EnrichedDevice[]>();
-    for (const ch of children) {
+    children.forEach((ch, childOrder) => {
       const childDevs = devices.filter((d) => d.child_id === ch.id);
       const rows = deviceRows(childDevs, reportedMap, now, deviceName);
       const idn = identities.get(ch.id) ?? defaultIdentityFor(ch, 0);
+      const cadenceMin = cadences.get(ch.id) ?? null;
+      const policyEnabled = filterEnabled.get(ch.id) ?? true;
       const items: EnrichedDevice[] = rows.map((row) => {
         const status = statuses.get(row.device.id) ?? null;
         const update = updates.get(row.device.id) ?? null;
-        const filterActive = filters.get(row.device.id) ?? null;
+        const fsRow = filterStatuses.get(row.device.id) ?? null;
+        const supervisionLost = !!fsRow && status?.perm_notifications === false
+          && !!status.created_at && Date.parse(status.created_at) > Date.parse(fsRow.updated_at);
+        const filterState: DeviceFilterState | null = fsRow
+          ? (supervisionLost && policyEnabled ? "stale" : deviceFilterState(fsRow, now, policyEnabled))
+          : (policyEnabled ? null : "paused");
+        const signalState = deviceSignalState(row, now, cadenceMin);
         const wakeToken = wakeTokens.get(row.device.id) ?? null;
         const wakeState = deviceWakeState(row.presence, wakeToken);
         const uv = update ? deviceUpdateView(update, now) : null;
-        const attention = deviceNeedsAttention(row, uv, filterActive);
-        return { child: ch, identity: idn, row, siblingRows: rows, status, update, filterActive, wakeToken, wakeState, attention };
+        const attention = deviceNeedsAttention(row, uv, filterState, now, cadenceMin);
+        return { child: ch, childOrder, identity: idn, row, siblingRows: rows, status, update, signalState, filterState, wakeToken, wakeState, attention };
       });
       map.set(ch.id, sortDevicesAttentionFirst(items));
-    }
+    });
     return map;
-  }, [children, devices, reportedMap, now, identities, statuses, updates, filters, wakeTokens]);
+  }, [children, devices, reportedMap, now, identities, cadences, filterEnabled, statuses, updates, filterStatuses, wakeTokens]);
 
   const allEnriched = useMemo(() => {
     const flat: EnrichedDevice[] = [];
@@ -278,7 +327,12 @@ export function FamilyView({
     if (deviceId) setOpenDetailsId(deviceId);
   }, []);
 
+  const childrenFailed = known === null && err !== null;
+  const devicesReady = devicesKnown !== null;
+  const dataReady = known !== null && devicesReady;
+
   const heroTitle = (() => {
+    if (!dataReady) return t("app.loading");
     if (activeItems.length === 0) return t("views.family.hero.emptyTitle");
     if (attentionItems.length === 0) return t("views.family.hero.allHealthy", { count: healthyItems.length });
     if (healthyItems.length === 0) return t("views.family.hero.onlyAttention", { count: attentionItems.length });
@@ -289,6 +343,7 @@ export function FamilyView({
   })();
 
   const heroSub = (() => {
+    if (!dataReady) return "";
     if (activeItems.length === 0) return t("views.family.hero.emptySub");
     if (attentionItems.length === 0) return t("views.family.hero.allHealthySub");
     const names = attentionItems.slice(0, 3).map((x) => deviceName(x.row.device)).join(", ");
@@ -301,7 +356,7 @@ export function FamilyView({
 
   const adultsAndDrawers = (
     <div className="stack" style={{ gap: 16 }} hidden={!showAdultsCol} data-testid={!isDesktop && showAdultsCol ? "family-mobile-adults" : undefined}>
-      <MembersCard familyId={familyId} onMembers={setMembers} onLeft={onFamiliesChanged} />
+      <MembersCard familyId={familyId} onMembers={setMembersKnown} onLeft={onFamiliesChanged} />
       <details className="card family-drawer" open={hasPendingInvite} data-testid="join-drawer">
         <summary className="family-drawer-summary">
           <div style={{ minWidth: 0 }}>
@@ -342,6 +397,7 @@ export function FamilyView({
           ))}
           <div className="family-mobile-tabs" role="tablist" aria-label={t("views.family.tabs.label")} data-testid="family-mobile-tabs">
             {(["devices", "children", "adults"] as const).map((tab) => {
+              const tabReady = tab === "devices" ? dataReady : tab === "children" ? known !== null : membersKnown !== null;
               const count = tab === "devices" ? activeItems.length : tab === "children" ? children.length : members.length;
               const active = mobileTab === tab;
               return (
@@ -354,7 +410,7 @@ export function FamilyView({
                   className={`family-tab-btn${active ? " on" : ""}`}
                   onClick={() => setMobileTab(tab)}
                 >
-                  {t(`views.family.tabs.${tab}`, { count })}
+                  {tabReady ? t(`views.family.tabs.${tab}`, { count }) : t(`views.family.tabs.${tab}NoCount`)}
                 </button>
               );
             })}
@@ -362,110 +418,139 @@ export function FamilyView({
         </>
       )}
 
-      {/* Assistant « Ajouter un enfant » monté UNE seule fois : ne perd jamais sa saisie si l'écran passe 768 px. */}
-      <div className={isDesktop ? "family-wizard-bar" : "card"} hidden={!showChildrenCol}>
+      {/* Assistant « Ajouter un enfant » monté UNE seule fois : ne perd jamais sa saisie si l'écran passe 768 px.
+          Masqué tant que la lecture des enfants est en échec. */}
+      <div className={isDesktop ? "family-wizard-bar" : "card"} hidden={!showChildrenCol || childrenFailed}>
         <ChildWizard familyId={familyId} onCreated={refresh} />
       </div>
 
-      {/* Synthèse d'état des appareils (maquette 2a ordinateur) */}
-      {isDesktop && (
-        <section className="family-hero" aria-labelledby="family-hero-title" data-testid="family-hero">
-          <div className="family-hero-top">
-            <div style={{ minWidth: 0 }}>
-              <p className="family-hero-kicker">
-                {familyName ? t("views.family.hero.kickerNamed", { name: familyName }) : t("views.family.hero.kicker")}
-              </p>
-              <h2 id="family-hero-title" className="family-hero-title">{heroTitle}</h2>
-              <p className="family-hero-sub">{heroSub}</p>
+      {/* Synthèse d'état des appareils (maquette 2a ordinateur) — jamais affichée en échec des enfants,
+          jamais de chiffre ni « Aucun appareil » pendant la lecture ou en échec des appareils. */}
+      {isDesktop && !childrenFailed && (
+        !dataReady && devicesErr ? (
+          <ChildrenLoad failure={devicesErr} onRetry={() => { setDevicesErr(null); void refresh(); }} />
+        ) : (
+          <section className="family-hero" aria-labelledby="family-hero-title" data-testid="family-hero">
+            <div className="family-hero-top">
+              <div style={{ minWidth: 0 }}>
+                <p className="family-hero-kicker">
+                  {familyName ? t("views.family.hero.kickerNamed", { name: familyName }) : t("views.family.hero.kicker")}
+                </p>
+                <h2 id="family-hero-title" className="family-hero-title">{heroTitle}</h2>
+                {heroSub && <p className="family-hero-sub">{heroSub}</p>}
+              </div>
             </div>
-          </div>
-          {activeItems.length > 0 && (
-            <div className="family-hero-pills">
-              <span className="family-hero-pill is-online">
-                <span className="family-dot ok" aria-hidden="true" />
-                {t("views.family.hero.pillOnline", { online: onlineCount, total: activeItems.length })}
-              </span>
-              {reinforcedCount > 0 && (
-                <span className="family-hero-pill">
-                  {t("views.family.hero.pillReinforced", { count: reinforcedCount })}
+            {dataReady && activeItems.length > 0 && (
+              <div className="family-hero-pills">
+                <span className="family-hero-pill is-online">
+                  <span className="family-dot ok" aria-hidden="true" />
+                  {t("views.family.hero.pillOnline", { online: onlineCount, total: activeItems.length })}
                 </span>
-              )}
-              {attentionItems.length > 0 && (
-                <span className="family-hero-pill is-warn">
-                  <span className="family-dot warn" aria-hidden="true" />
-                  {t("views.family.hero.pillAttention", { count: attentionItems.length })}
-                </span>
-              )}
-            </div>
-          )}
-        </section>
+                {reinforcedCount > 0 && (
+                  <span className="family-hero-pill">
+                    {t("views.family.hero.pillReinforced", { count: reinforcedCount })}
+                  </span>
+                )}
+                {attentionItems.length > 0 && (
+                  <span className="family-hero-pill is-warn">
+                    <span className="family-dot warn" aria-hidden="true" />
+                    {t("views.family.hero.pillAttention", { count: attentionItems.length })}
+                  </span>
+                )}
+              </div>
+            )}
+            {dataReady && devicesErr && (
+              <div className="row between" style={{ gap: 10, marginTop: 10 }} role="alert">
+                <span className="msg error" style={{ margin: 0 }}>{devicesErr}</span>
+                <button type="button" className="ghost" onClick={() => { setDevicesErr(null); void refresh(); }}>
+                  {t("common.retry")}
+                </button>
+              </div>
+            )}
+          </section>
+        )
       )}
 
       {/* Téléphone (< 768 px), onglet « Appareils » : petites cartes par appareil, à vérifier en premier */}
       {showMobileDevices && (
         <div className="stack" style={{ gap: 12 }} data-testid="family-mobile-devices">
-          {!known && <ChildrenLoad failure={err} onRetry={() => { setErr(null); void refresh(); }} />}
-          {known && err && <p className="msg error">{err}</p>}
-          {allEnriched.length > 0 && (
-            <div className="family-filter-row" role="group" aria-label={t("views.family.filters.label")} data-testid="family-device-filters">
-              <button type="button" className={`family-filter-pill${activeFilter === "all" ? " on" : ""}`}
-                aria-pressed={activeFilter === "all"} onClick={() => setDeviceFilter("all")}>
-                {t("views.family.filters.all", { count: activeItems.length })}
-              </button>
-              {attentionItems.length > 0 && (
-                <button type="button" className={`family-filter-pill is-warn${activeFilter === "attention" ? " on" : ""}`}
-                  aria-pressed={activeFilter === "attention"} data-testid="filter-attention"
-                  onClick={() => setDeviceFilter("attention")}>
-                  {t("views.family.filters.attention", { count: attentionItems.length })}
-                </button>
-              )}
-              {children.map((ch) => {
-                const idn = identities.get(ch.id) ?? defaultIdentityFor(ch, 0);
-                const on = activeFilter === ch.id;
-                return (
-                  <button key={ch.id} type="button"
-                    className={`family-filter-pill is-child${on ? " on" : ""}`}
-                    style={childColorVars(idn.color)}
-                    aria-pressed={on}
-                    onClick={() => setDeviceFilter(ch.id)}>
-                    {ch.display_name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {visibleMobileDevices.length === 0 ? (
-            <div className="card stack" style={{ gap: 12 }}>
-              <EmptyState icon={Smartphone} title={t("views.family.noDeviceTitle")}
-                hint={t("views.family.deviceCard.noDeviceMobileHint")} />
-              <div>
-                <button type="button" className="primary" onClick={() => setMobileTab("children")}>
-                  {t("views.family.deviceCard.goChildrenTab")}
-                </button>
-              </div>
-            </div>
+          {!known ? (
+            <ChildrenLoad failure={err} onRetry={() => { setErr(null); void refresh(); }} />
+          ) : !devicesReady ? (
+            <ChildrenLoad failure={devicesErr} onRetry={() => { setDevicesErr(null); void refresh(); }} />
           ) : (
-            visibleMobileDevices.map((item) => (
-              <MobileDeviceCard
-                key={item.row.device.id}
-                item={item}
-                now={now}
-                detailsOpen={openDetailsId === item.row.device.id}
-                onToggleDetails={() => setOpenDetailsId((cur) => (cur === item.row.device.id ? null : item.row.device.id))}
-                confirming={confirmId === item.row.device.id}
-                onConfirm={openRevokeFor}
-                onRevoked={refresh}
-              />
-            ))
+            <>
+              {err && <p className="msg error">{err}</p>}
+              {devicesErr && (
+                <div className="card row between" style={{ gap: 10 }} role="alert">
+                  <span className="msg error" style={{ margin: 0 }}>{devicesErr}</span>
+                  <button type="button" className="ghost" onClick={() => { setDevicesErr(null); void refresh(); }}>
+                    {t("common.retry")}
+                  </button>
+                </div>
+              )}
+              {allEnriched.length > 0 && (
+                <div className="family-filter-row" role="group" aria-label={t("views.family.filters.label")} data-testid="family-device-filters">
+                  <button type="button" className={`family-filter-pill${activeFilter === "all" ? " on" : ""}`}
+                    aria-pressed={activeFilter === "all"} onClick={() => setDeviceFilter("all")}>
+                    {t("views.family.filters.all", { count: activeItems.length })}
+                  </button>
+                  {attentionItems.length > 0 && (
+                    <button type="button" className={`family-filter-pill is-warn${activeFilter === "attention" ? " on" : ""}`}
+                      aria-pressed={activeFilter === "attention"} data-testid="filter-attention"
+                      onClick={() => setDeviceFilter("attention")}>
+                      {t("views.family.filters.attention", { count: attentionItems.length })}
+                    </button>
+                  )}
+                  {children.map((ch) => {
+                    const idn = identities.get(ch.id) ?? defaultIdentityFor(ch, 0);
+                    const on = activeFilter === ch.id;
+                    return (
+                      <button key={ch.id} type="button"
+                        className={`family-filter-pill is-child${on ? " on" : ""}`}
+                        style={childColorVars(idn.color)}
+                        aria-pressed={on}
+                        onClick={() => setDeviceFilter(ch.id)}>
+                        {ch.display_name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {visibleMobileDevices.length === 0 && !devicesErr ? (
+                <div className="card stack" style={{ gap: 12 }}>
+                  <EmptyState icon={Smartphone} title={t("views.family.noDeviceTitle")}
+                    hint={t("views.family.deviceCard.noDeviceMobileHint")} />
+                  <div>
+                    <button type="button" className="primary" onClick={() => setMobileTab("children")}>
+                      {t("views.family.deviceCard.goChildrenTab")}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                visibleMobileDevices.map((item) => (
+                  <MobileDeviceCard
+                    key={item.row.device.id}
+                    item={item}
+                    now={now}
+                    detailsOpen={openDetailsId === item.row.device.id}
+                    onToggleDetails={() => setOpenDetailsId((cur) => (cur === item.row.device.id ? null : item.row.device.id))}
+                    confirming={confirmId === item.row.device.id}
+                    onConfirm={openRevokeFor}
+                    onRevoked={refresh}
+                  />
+                ))
+              )}
+            </>
           )}
         </div>
       )}
 
-      {/* Grille principale : Enfants (gauche) + Adultes & tiroirs (droite) — toujours montés pour ne jamais perdre une saisie. */}
+      {/* Grille principale : Enfants (gauche, ancre #fam-children) + Adultes & tiroirs (droite) — toujours montés pour ne jamais perdre une saisie. */}
       <div className={isDesktop ? "grid dash-wide top" : "stack"} style={isDesktop ? undefined : { gap: 16 }}
         hidden={!showChildrenCol && !showAdultsCol}>
-        <section className="stack" style={{ gap: 18 }} aria-label={t("views.family.childrenTitle")}
+        <section id="fam-children" className="stack" style={{ gap: 18 }} aria-label={t("views.family.childrenTitle")}
           data-testid={isDesktop ? "family-children" : "family-mobile-children"} hidden={!showChildrenCol}>
           {!known ? <ChildrenLoad failure={err} onRetry={() => { setErr(null); void refresh(); }} />
             : err && <p className="msg error">{err}</p>}
@@ -480,6 +565,8 @@ export function FamilyView({
               child={ch}
               identity={identities.get(ch.id) ?? defaultIdentityFor(ch, 0)}
               items={enrichedByChild.get(ch.id) ?? []}
+              devicesReady={devicesReady}
+              devicesErr={devicesErr}
               cadenceMin={cadences.get(ch.id) ?? null}
               needsAttestation={attested !== null && !attested.valid.has(ch.id)}
               textsUpdated={attested !== null && attested.valid.has(ch.id) && !attested.current.has(ch.id)}
@@ -507,6 +594,8 @@ function ChildCard({
   child,
   identity,
   items,
+  devicesReady,
+  devicesErr,
   cadenceMin,
   needsAttestation,
   textsUpdated,
@@ -525,6 +614,8 @@ function ChildCard({
   child: Child;
   identity: ChildIdentity;
   items: EnrichedDevice[];
+  devicesReady: boolean;
+  devicesErr: string | null;
   cadenceMin: number | null;
   needsAttestation: boolean;
   textsUpdated: boolean;
@@ -548,9 +639,10 @@ function ChildCard({
   const currentModes = [...new Set(activeItems.map((x) => deviceModeLabel(x.row.device.mode, x.status?.is_device_owner ?? null)))];
   const canPair = !ended && !!child.birth_date && !needsAttestation;
   const intervalLabel = intervalShort(reportIntervalOf(cadenceMin != null ? { interval_min: cadenceMin } : null));
-  const devicesCountLabel = activeItems.length > 0
-    ? t("views.family.childMeta.deviceCount", { count: activeItems.length })
-    : t("views.family.childMeta.noDevice");
+  const devicesCountLabel = !devicesReady ? null
+    : activeItems.length > 0
+      ? t("views.family.childMeta.deviceCount", { count: activeItems.length })
+      : t("views.family.childMeta.noDevice");
 
   return (
     <article className="card child-card child-card-tinted" style={childColorVars(identity.color)} aria-labelledby={headId}>
@@ -565,11 +657,13 @@ function ChildCard({
               </span>
               {ended && <span className="badge sand">{t("views.family.edit.endedBadge")}</span>}
             </div>
-            <p className="small muted" style={{ margin: "4px 0 0" }}>
-              {activeItems.length > 0
-                ? t("views.family.childMeta.devicesAndCadence", { devices: devicesCountLabel, interval: intervalLabel })
-                : t("views.family.childMeta.devicesOnly", { devices: devicesCountLabel })}
-            </p>
+            {devicesCountLabel && (
+              <p className="small muted" style={{ margin: "4px 0 0" }}>
+                {activeItems.length > 0
+                  ? t("views.family.childMeta.devicesAndCadence", { devices: devicesCountLabel, interval: intervalLabel })
+                  : t("views.family.childMeta.devicesOnly", { devices: devicesCountLabel })}
+              </p>
+            )}
             {!ended && currentModes.length === 1 && (
               <p className="small" style={{ margin: "2px 0 0" }} data-testid="current-mode">
                 <Trans k="views.family.pairing.currentMode" params={{ mode: currentModes[0] }} tags={{ b: (c) => <b>{c}</b> }} />
@@ -579,15 +673,13 @@ function ChildCard({
         </div>
         <div className="child-card-actions">
           {canPair && (
-            <button type="button" className="primary" disabled={busy} onClick={genCode} data-testid="pair-device">
+            <button type="button" className={devicesReady && activeItems.length === 0 ? "primary" : "ghost"} disabled={busy} onClick={genCode} data-testid="pair-device">
               <KeyRound {...ic} size={17} />{busy ? t("common.busy") : t("views.family.pairAction")}
             </button>
           )}
           {!ended && <ChildEdit child={child} onSaved={onChanged} />}
         </div>
       </div>
-
-      <ChildAgeNote child={child} />
 
       {!ended && !child.birth_date && (
         <p className="note" style={{ margin: 0 }} data-testid="birth-needed">{t("views.family.birthNeeded", { name: child.display_name })}</p>
@@ -601,19 +693,20 @@ function ChildCard({
           <PairingTicket code={pairingDisplay(code)} expiresAt={code.expires_at} />
         </div>
       )}
-      {!code && canPair && (
-        <p className="small muted" style={{ margin: 0 }}>{t("views.family.pairing.hint")}</p>
-      )}
       {err && <p className="msg error">{err}</p>}
 
-      {ended && items.length === 0 ? null : items.length === 0 ? (
-        <div className="note">
-          <Smartphone {...ic} />
-          <div>
-            <p style={{ margin: 0, fontWeight: 700, color: "var(--c-ink)" }}>{t("views.family.noDeviceTitle")}</p>
-            <p style={{ margin: "4px 0 0" }}>{t("views.family.noDeviceHint", { name: child.display_name })}</p>
+      {ended && items.length === 0 ? null : !devicesReady ? (
+        !devicesErr ? <p className="small muted" style={{ margin: 0 }}>{t("app.loading")}</p> : null
+      ) : items.length === 0 ? (
+        !devicesErr ? (
+          <div className="note">
+            <Smartphone {...ic} />
+            <div>
+              <p style={{ margin: 0, fontWeight: 700, color: "var(--c-ink)" }}>{t("views.family.noDeviceTitle")}</p>
+              <p style={{ margin: "4px 0 0" }}>{t("views.family.noDeviceHint", { name: child.display_name })}</p>
+            </div>
           </div>
-        </div>
+        ) : null
       ) : (
         <div className="stack" style={{ gap: 10 }}>
           {items.map((item) => (
@@ -633,11 +726,22 @@ function ChildCard({
       )}
 
       {!ended && (
-        <>
-          <hr className="divider" />
-          <ReportCadenceCard childId={child.id} childName={child.display_name}
-            deviceIds={activeItems.map((x) => x.row.device.id)} />
-        </>
+        <details className="family-child-settings" data-testid="child-settings-drawer">
+          <summary>
+            <span>
+              {t("views.family.childMeta.settingsTitle")}
+              <span className="muted" style={{ fontWeight: 400 }}>
+                {" · "}{t("views.family.childMeta.settingsSummary", { interval: intervalLabel })}
+              </span>
+            </span>
+            <ChevronDown {...icSm} className="family-drawer-chev" />
+          </summary>
+          <div className="family-child-settings-body">
+            <ChildAgeNote child={child} />
+            <ReportCadenceCard childId={child.id} childName={child.display_name}
+              deviceIds={activeItems.map((x) => x.row.device.id)} />
+          </div>
+        </details>
       )}
     </article>
   );
@@ -678,7 +782,7 @@ function DesktopDeviceCard({
   onRevoked: () => void;
 }) {
   const { t, fmt } = useI18n();
-  const { row, status, update, filterActive, wakeState, attention } = item;
+  const { row, status, update, signalState, filterState, wakeState, attention } = item;
   const d = row.device;
   const enrolled = formatEnrolled(d.enrolled_at, t, fmt);
   const name = row.sameName ? t("views.family.device.nameWithDate", { name: deviceName(d), date: enrolled }) : deviceName(d);
@@ -686,6 +790,7 @@ function DesktopDeviceCard({
   const modeState = deviceModeState(d.mode, status?.is_device_owner ?? null);
   const modeLabel = deviceModeLabel(d.mode, status?.is_device_owner ?? null);
   const summary = update ? appVersionSummary(update) : null;
+  const filterIssue = deviceFilterNeedsAttention(filterState);
 
   const batteryText = status?.battery_level != null
     ? status.is_charging
@@ -698,9 +803,22 @@ function DesktopDeviceCard({
     : summary.status === "behind" ? t("views.family.deviceCard.appBehindShort", { code: summary.installed })
     : t("views.family.deviceCard.appOnlyCode", { code: summary.installed });
 
-  const protectionText = filterActive === true ? t("views.family.deviceCard.filterActive")
-    : filterActive === false ? t("views.family.deviceCard.filterOff")
-    : t("views.family.deviceCard.lastReportFallback", { ago: seen });
+  const protectionText = filterState === "active" || filterState === "quiet"
+    ? t("views.family.deviceCard.filterActive")
+    : filterState === "paused"
+      ? t("views.family.deviceCard.filterPaused")
+      : filterState === "stale"
+        ? t("views.family.deviceCard.filterStale")
+        : filterIssue
+          ? t("views.family.deviceCard.filterOff")
+          : t("views.family.deviceCard.lastReportFallback", { ago: seen });
+
+  const signalDot = signalState === "online" ? "ok" : signalState === "silent" ? "warn" : "idle";
+  const signalText = signalState === "online"
+    ? t("views.family.deviceCard.onlineAgo", { ago: seen })
+    : signalState === "idle"
+      ? t("views.family.deviceCard.idleAgo", { ago: seen })
+      : t("views.family.deviceCard.silentAgo", { ago: seen });
 
   const wakeLabel = t(`views.family.deviceCard.wake.${wakeState}`);
 
@@ -714,18 +832,13 @@ function DesktopDeviceCard({
               <span>{t("views.family.deviceCard.revoked")}</span>
             ) : (
               <>
-                <span className={`family-dot ${row.presence === "active" ? "ok" : "warn"}`} aria-hidden="true" />
-                <span>
-                  {row.presence === "active"
-                    ? t("views.family.deviceCard.onlineAgo", { ago: seen })
-                    : t("views.family.deviceCard.silentAgo", { ago: seen })}
+                <span className={`family-dot ${signalDot}`} aria-hidden="true" />
+                <span data-testid="device-presence" className={signalState === "silent" ? "tone-warn" : undefined}>
+                  {signalText}
                 </span>
                 <span className="visually-hidden">
                   {" · "}{t("views.family.device.enrolledOn", { date: enrolled })}
                   {" · "}{t("views.family.device.lastSign", { ago: seen })}
-                </span>
-                <span className={`badge ${row.presence === "active" ? "sage" : "sand"}`} data-testid="device-presence">
-                  {row.presence === "active" ? t("views.family.device.badgeActive") : t("views.family.device.badgeSilent", { ago: seen })}
                 </span>
               </>
             )}
@@ -750,7 +863,7 @@ function DesktopDeviceCard({
           </div>
           <div className="device-metric">
             <span className="device-metric-k">{t("views.family.deviceCard.metricProtection")}</span>
-            <span className={`device-metric-v${filterActive === false ? " tone-warn" : ""}`}>{protectionText}</span>
+            <span className={`device-metric-v${filterIssue ? " tone-warn" : ""}`}>{protectionText}</span>
           </div>
           <div className="device-metric" data-testid="device-wake">
             <span className="device-metric-k">{t("views.family.deviceCard.metricWake")}</span>
@@ -801,7 +914,7 @@ function MobileDeviceCard({
   onRevoked: () => void;
 }) {
   const { t, fmt } = useI18n();
-  const { child, identity, row, status, update, filterActive, wakeState, attention } = item;
+  const { child, identity, row, status, update, signalState, filterState, wakeState, attention } = item;
   const d = row.device;
   const enrolled = formatEnrolled(d.enrolled_at, t, fmt);
   const name = row.sameName ? t("views.family.device.nameWithDate", { name: deviceName(d), date: enrolled }) : deviceName(d);
@@ -810,6 +923,13 @@ function MobileDeviceCard({
   const modeLabel = deviceModeLabel(d.mode, status?.is_device_owner ?? null);
   const summary = update ? appVersionSummary(update) : null;
   const wakeLabel = t(`views.family.deviceCard.wake.${wakeState}`);
+  const filterIssue = deviceFilterNeedsAttention(filterState);
+  const signalDot = signalState === "online" ? "ok" : signalState === "silent" ? "warn" : "idle";
+  const signalText = signalState === "online"
+    ? t("views.family.deviceCard.onlineAgo", { ago: seen })
+    : signalState === "idle"
+      ? t("views.family.deviceCard.idleAgo", { ago: seen })
+      : t("views.family.deviceCard.silentAgo", { ago: seen });
 
   const versionChip = !summary ? null
     : summary.status === "behind" && summary.available
@@ -817,6 +937,16 @@ function MobileDeviceCard({
       : summary.status === "up_to_date"
         ? t("views.family.deviceCard.appUpToDateShort", { code: summary.installed })
         : t("views.family.deviceCard.appOnlyCode", { code: summary.installed });
+
+  const mobileFilterLabel = filterState === "active" || filterState === "quiet"
+    ? t("views.family.deviceCard.filterActiveShort")
+    : filterState === "paused"
+      ? t("views.family.deviceCard.filterPaused")
+      : filterState === "stale"
+        ? t("views.family.deviceCard.filterStale")
+        : filterIssue
+          ? t("views.family.deviceCard.filterOff")
+          : null;
 
   return (
     <article
@@ -833,18 +963,13 @@ function MobileDeviceCard({
               <span>{t("views.family.deviceCard.revoked")}</span>
             ) : (
               <>
-                <span className={`family-dot ${row.presence === "active" ? "ok" : "warn"}`} aria-hidden="true" />
-                <span className={row.presence === "silent" ? "tone-warn" : undefined}>
-                  {row.presence === "active"
-                    ? t("views.family.deviceCard.onlineAgo", { ago: seen })
-                    : t("views.family.deviceCard.silentAgo", { ago: seen })}
+                <span className={`family-dot ${signalDot}`} aria-hidden="true" />
+                <span data-testid="device-presence" className={signalState === "silent" ? "tone-warn" : undefined}>
+                  {signalText}
                 </span>
                 <span className="visually-hidden">
                   {" · "}{t("views.family.device.enrolledOn", { date: enrolled })}
                   {" · "}{t("views.family.device.lastSign", { ago: seen })}
-                </span>
-                <span className="visually-hidden" data-testid="device-presence">
-                  {row.presence === "active" ? t("views.family.device.badgeActive") : t("views.family.device.badgeSilent", { ago: seen })}
                 </span>
               </>
             )}
@@ -872,9 +997,9 @@ function MobileDeviceCard({
               {versionChip}
             </span>
           )}
-          {filterActive !== null && (
-            <span className={`badge ${filterActive ? "neutral" : "sand"}`}>
-              {filterActive ? t("views.family.deviceCard.filterActiveShort") : t("views.family.deviceCard.filterOff")}
+          {mobileFilterLabel && (
+            <span className={`badge ${filterIssue ? "sand" : "neutral"}`}>
+              {mobileFilterLabel}
             </span>
           )}
           <span className={`badge ${wakeBadgeClass(wakeState)}`} data-testid="device-wake">

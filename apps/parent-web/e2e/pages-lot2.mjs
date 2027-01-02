@@ -74,9 +74,9 @@ function familleLot2(t, { avecTabletteMuette = true, avecSos = false } = {}) {
   ];
 
   t.filter_status = [
-    { id: "fs-lea", child_id: LEA.id, device_id: t.devices[0].id, vpn_active: true, last_active_at: ago(3 * MIN), updated_at: ago(3 * MIN) },
-    { id: "fs-ines", child_id: INES_ID, device_id: INES_DEV, vpn_active: true, last_active_at: ago(2 * MIN), updated_at: ago(2 * MIN) },
-    { id: "fs-hugo", child_id: HUGO_ID, device_id: HUGO_DEV, vpn_active: true, last_active_at: ago(1 * MIN), updated_at: ago(1 * MIN) },
+    { id: "fs-lea", child_id: LEA.id, device_id: t.devices[0].id, vpn_active: true, last_active_at: ago(3 * MIN), updated_at: ago(3 * MIN), devices: { id: t.devices[0].id, label: "Téléphone de Léa", model: "Téléphone de Léa", revoked_at: null } },
+    { id: "fs-ines", child_id: INES_ID, device_id: INES_DEV, vpn_active: true, last_active_at: ago(2 * MIN), updated_at: ago(2 * MIN), devices: { id: INES_DEV, label: "Téléphone d’Inès", model: "Téléphone d’Inès", revoked_at: null } },
+    { id: "fs-hugo", child_id: HUGO_ID, device_id: HUGO_DEV, vpn_active: true, last_active_at: ago(1 * MIN), updated_at: ago(1 * MIN), devices: { id: HUGO_DEV, label: "Téléphone d’Hugo", model: "Téléphone d’Hugo", revoked_at: null } },
   ];
 
   // Réveil instantané : Léa et Inès « Actif », Hugo en ligne sans jeton → « En cours », Tablette muette → « En attente ».
@@ -129,12 +129,46 @@ try {
 
     // 1. Ordinateur (≥ 768 px) : grandes fiches par enfant, Tablette de Léa (« À vérifier ») en premier.
     assert.equal(await page.getByTestId("family-mobile-tabs").count(), 0, "pas d'onglets mobile sur ordinateur");
+    // Relecture #8 : barre « Tous / Léa / Inès / Hugo » masquée sur ordinateur sur Famille.
+    assert.equal(await page.getByTestId("child-bar").count(), 0, "barre d'enfants masquée sur Famille (ordinateur)");
+    // Relecture #1 : la requête device_push_tokens ne demande NI endpoint NI token dans select.
+    const wakeReqs = s.recues("GET device_push_tokens");
+    assert.ok(wakeReqs.length >= 1, "device_push_tokens lu");
+    for (const req of wakeReqs) {
+      const sel = req.params.get("select") ?? "";
+      assert.ok(!/\bendpoint\b|\btoken\b/.test(sel), `secret demandé dans select : « ${sel} »`);
+    }
     const heroText = propre(await page.getByTestId("family-hero").innerText());
     assert.match(heroText, /3 appareils en forme, 1 à vérifier/, `synthèse attendue : « ${heroText} »`);
     const cards = page.getByTestId("device-card");
     assert.equal(await cards.count(), 4, "4 appareils affichés");
     assert.match(propre(await cards.first().innerText()), /Tablette de Léa/, "Tablette de Léa à vérifier en premier");
     assert.match(propre(await cards.nth(1).innerText()), /Téléphone de Léa/, "Téléphone de Léa sain en second");
+    // Relecture #9 : « Relié le » (jamais « Appairé le ») ; « Relier un appareil » neutre si l'enfant a déjà un appareil.
+    assert.match(propre(await cards.first().innerText()), /Relié le /);
+    assert.ok(!/Appairé le /.test(await page.locator("main").innerText()), "« Appairé le » ne doit plus apparaître");
+    const pairBtnClass = await page.getByTestId("pair-device").first().getAttribute("class");
+    assert.ok(pairBtnClass?.includes("ghost") && !pairBtnClass?.includes("primary"), `Relier un appareil neutre avec appareils : « ${pairBtnClass} »`);
+    // Relecture #7 : pas de pastille « actif » en doublon à côté de « En ligne · relevé … ».
+    assert.equal(await page.locator(".device-card-meta .badge").count(), 0, "pas de pastille actif redondante");
+    // Relecture #6 : « Réglages de cet enfant » replié par défaut, phrase d'appairage masquée avant appui.
+    const settingsDrawers = page.getByTestId("child-settings-drawer");
+    assert.equal(await settingsDrawers.count(), 3, "3 replis Réglages de cet enfant");
+    for (let i = 0; i < 3; i++) assert.equal(await settingsDrawers.nth(i).getAttribute("open"), null, `repli enfant #${i} fermé par défaut`);
+    assert.equal(await page.getByText(/L’appairage se fait toujours en mode Standard/).count(), 0, "phrase d'appairage masquée tant qu'on n'a pas cliqué Relier");
+    // Relecture #5 : « v624 · Mise à jour prête » en orange (--c-warning), jamais rouge (--c-danger).
+    const warnColors = await page.locator(".device-metric-v.tone-warn").first().evaluate((el) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--c-warning)";
+      document.body.appendChild(probe);
+      const warnColor = getComputedStyle(probe).color;
+      probe.style.color = "var(--c-danger)";
+      const dangerColor = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(el).color, warnColor, dangerColor };
+    });
+    assert.equal(warnColors.actual, warnColors.warnColor, `couleur attendue orange (${warnColors.warnColor}), obtenue ${warnColors.actual}`);
+    assert.notEqual(warnColors.actual, warnColors.dangerColor, "jamais rouge pour une mise à jour prête");
 
     // 2. Réveil instantané : « En attente », « Actif » et « En cours » tous lisibles + contraste AA clair & sombre.
     const wakes = await page.getByTestId("device-wake").allInnerTexts();
@@ -240,13 +274,50 @@ try {
     await fermer();
   }
 
+  // Page 1 (relecture #2, #3, #9) : veille Android 1 h 10 neutre, filtre éteint par choix pas signalé, enfant sans appareil = bouton bleu nuit.
+  {
+    const s = creerServeur((t) => {
+      familleLot2(t, { avecTabletteMuette: false });
+      // Téléphone de Léa en veille Android normale (1 h 10) : neutre, pas un problème.
+      t.devices[0].last_seen_at = ago(70 * MIN);
+      t.app_update_status[0].reported_at = ago(70 * MIN);
+      // Filtre Internet désactivé par choix pour Inès (enabled = false, vpn_active = false) : pas à vérifier.
+      t.filter_policy = [
+        ...t.filter_policy,
+        { ...t.filter_policy[0], id: "fp-ines", child_id: INES_ID, enabled: false },
+      ];
+      t.filter_status.find((x) => x.device_id === INES_DEV).vpn_active = false;
+      // Hugo n'a aucun appareil : « Relier un appareil » passe en bleu nuit (primary).
+      t.devices = t.devices.filter((d) => d.child_id !== HUGO_ID);
+    });
+    const { page, erreurs, fermer } = await app.ouvrir(s, "family", { taille: { width: 1440, height: 900 } });
+    await page.getByTestId("family-hero").waitFor();
+    const heroText = propre(await page.getByTestId("family-hero").innerText());
+    assert.match(heroText, /2 appareils en forme/, `veille 1 h 10 et filtre en pause ne comptent pas comme problèmes : « ${heroText} »`);
+    assert.ok(!/à vérifier/i.test(heroText), `aucun appareil à vérifier attendu : « ${heroText} »`);
+    assert.match(propre(await page.getByTestId("device-card").first().innerText()), /Dernier relevé il y a 1\s*h/, "veille normale libellée en neutre");
+    assert.match(propre(await page.getByTestId("device-card").nth(1).innerText()), /Filtre en pause/, "filtre coupé par choix = en pause");
+    // Hugo sans appareil → bouton « Relier un appareil » en bleu nuit (primary).
+    const hugoCard = page.locator("article.child-card", { hasText: "Hugo" });
+    const hugoBtnClass = await hugoCard.getByTestId("pair-device").getAttribute("class");
+    assert.ok(hugoBtnClass?.includes("primary"), `Hugo sans appareil : bouton bleu nuit attendu, lu « ${hugoBtnClass} »`);
+    assert.deepEqual(erreurs, []);
+    console.log("✓ Page 1 Famille & appareils (relecture) : veille 1 h 10 neutre, filtre en pause non signalé, bouton bleu nuit si 0 appareil");
+    await fermer();
+  }
+
   // === PAGE 2 : Internet & sites (Audit #4, r04) — tiroirs repliés, hauteur mobile compacte, captures ===
   {
     const s = creerServeur((t) => familleLot2(t));
     const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: 1440, height: 900 } });
     await page.getByTestId("filter-drawer-categories").waitFor();
 
-    // Les 4 tiroirs de contenu sont repliés par défaut (sauf Demandes si en attente).
+    // Relecture #1 Page 2 : étiquette d'état « Filtrage actif » en haut à droite (vert, icône + libellé).
+    const pill = page.getByTestId("filter-status-pill");
+    assert.equal(propre(await pill.innerText()), "Filtrage actif", "étiquette Filtrage actif en haut à droite");
+    assert.match(await pill.getAttribute("class") ?? "", /\bsage\b/, "étiquette active en vert (sage)");
+
+    // Les 5 tiroirs de contenu sont repliés par défaut (aucune demande en attente ici).
     for (const id of ["filter-drawer-categories", "filter-drawer-lists", "filter-drawer-safesearch", "filter-drawer-journal", "filter-drawer-requests"]) {
       assert.equal(await page.getByTestId(id).getAttribute("open"), null, `tiroir ${id} replié par défaut`);
     }
@@ -254,6 +325,41 @@ try {
     assert.match(propre(await page.getByTestId("filter-drawer-categories").innerText()), /6 catégories bloquées/);
     assert.match(propre(await page.getByTestId("filter-drawer-lists").innerText()), /2 sites autorisés.*2 sites interdits.*1 conflit à vérifier/);
     assert.match(propre(await page.getByTestId("filter-drawer-safesearch").innerText()), /Recherche sécurisée activée.*YouTube/);
+
+    assert.equal(propre(await page.getByTestId("filter-journal-badge").innerText()), "10 aujourd’hui", "étiquette du jour avant le chevron");
+
+    // Stabilité verticale à 390 px : cocher/décocher une catégorie ou ajouter/retirer un site ne fait jamais bouger le tiroir.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(80);
+    const docY = (loc) => loc.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    await page.locator("#filter-categories > summary").click();
+    const catCheck = page.locator("#filter-categories input[type=checkbox]").first();
+    const catHBefore = (await page.locator("#filter-categories > summary").boundingBox()).height;
+    const catYBefore = await docY(catCheck);
+    await catCheck.click();
+    await page.waitForTimeout(120);
+    assert.ok(Math.abs((await page.locator("#filter-categories > summary").boundingBox()).height - catHBefore) <= 0.5, "Catégories 390 px : hauteur du résumé stable");
+    assert.ok(Math.abs((await docY(catCheck)) - catYBefore) <= 1, "Catégories 390 px : la case n'a pas bougé");
+    await catCheck.click();
+    await page.locator("#filter-categories > summary").click();
+
+    await page.locator("#filter-lists > summary").click();
+    const listInput = page.locator("#filter-lists input[type=text]").first();
+    const listHBefore = (await page.locator("#filter-lists > summary").boundingBox()).height;
+    const listYBefore = await docY(listInput);
+    await listInput.fill("exemple-stable.fr");
+    await page.locator("#filter-lists button[type=submit]").first().click();
+    await page.locator("#filter-lists").getByText("exemple-stable.fr").waitFor();
+    assert.ok(Math.abs((await page.locator("#filter-lists > summary").boundingBox()).height - listHBefore) <= 0.5, "Listes 390 px (ajout) : hauteur du résumé stable");
+    assert.ok(Math.abs((await docY(listInput)) - listYBefore) <= 1, "Listes 390 px (ajout) : le champ n'a pas bougé");
+    // Retrait du site ajouté : la hauteur reste identique.
+    await page.locator("#filter-lists").getByRole("button", { name: /exemple-stable\.fr/ }).click();
+    await page.locator("#filter-lists").getByText("exemple-stable.fr").waitFor({ state: "detached" });
+    assert.ok(Math.abs((await page.locator("#filter-lists > summary").boundingBox()).height - listHBefore) <= 0.5, "Listes 390 px (retrait) : hauteur du résumé stable");
+    assert.ok(Math.abs((await docY(listInput)) - listYBefore) <= 1, "Listes 390 px (retrait) : le champ n'a pas bougé");
+    await page.locator("#filter-lists > summary").click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(80);
 
     // Captures 1440 px clair & sombre.
     if (capturesLot2) {
@@ -314,6 +420,69 @@ try {
 
     assert.deepEqual(erreurs, []);
     console.log(`✓ Page 2 Internet & sites : tiroirs repliés (${hauteurMobile} px à 390 px), AA clair/sombre, 320→1440 px & 200 %`);
+    await fermer();
+  }
+
+  // Page 2 (relecture #1, #2, #3, #4) : demande en attente (tiroir ouvert en tête + capture),
+  // troncature « plus de N sites aujourd'hui », échec de lecture (« Pas lu » + Réessayer), et états d'étiquette.
+  {
+    const s = creerServeur((t) => {
+      familleLot2(t);
+      // 1 demande d'accès en attente : le tiroir s'ouvre tout seul et passe en tête.
+      t.requests = [
+        {
+          id: "req-browse-lot2", family_id: t.families[0].id, child_id: LEA.id, device_id: t.devices[0].id,
+          kind: "browse", payload: { domain: "scratch.mit.edu" }, status: "pending",
+          child_note: "Pour le club de code à l’école", parent_note: null, decided_by: null, decided_at: null,
+          created_at: ago(8 * MIN),
+        },
+      ];
+      // 505 événements aujourd'hui (> JOURNAL_PAGE_SIZE = 500) → le titre annonce « plus de N sites aujourd'hui ».
+      t.domain_events = Array.from({ length: 505 }, (_, i) => ({
+        id: `de-lot2-${i}`, family_id: t.families[0].id, child_id: LEA.id, device_id: t.devices[0].id,
+        domain: `site${i % 40}.exemple.fr`, category: null, action: "allowed",
+        occurred_at: ago((i + 1) * 1000),
+      }));
+    });
+    const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: 1440, height: 900 } });
+    const reqDrawer = page.getByTestId("filter-drawer-requests");
+    await reqDrawer.waitFor();
+    assert.equal(await reqDrawer.evaluate((d) => d.open), true, "demande en attente : tiroir ouvert automatiquement");
+    const [yReq, yCat] = await Promise.all([
+      reqDrawer.boundingBox().then((b) => b.y),
+      page.getByTestId("filter-drawer-categories").boundingBox().then((b) => b.y),
+    ]);
+    assert.ok(yReq < yCat, `tiroir Demandes attendu au-dessus de Catégories (${yReq} < ${yCat})`);
+    assert.match(propre(await page.getByTestId("filter-journal-badge").innerText()), /^plus de \d+ aujourd’hui$/,
+      "journal tronqué : étiquette « plus de N aujourd’hui » avant le chevron");
+
+    if (capturesLot2) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(120);
+      await capturerPage(page, join(capturesLot2, "reel-internet-demande-390-clair.png"));
+    }
+    assert.deepEqual(erreurs, []);
+    await fermer();
+  }
+
+  // Page 2 (relecture #2) : échec de lecture → « Pas lu » + « Réessayer », jamais de zéros supposés.
+  {
+    const s = creerServeur((t) => familleLot2(t));
+    s.refuser("GET filter_policy", { statut: 503, message: "service indisponible" });
+    s.refuser("GET filter_rules", { statut: 503, message: "service indisponible" });
+    s.refuser("GET requests", { statut: 503, message: "service indisponible" });
+    s.refuser("GET domain_events", { statut: 503, message: "service indisponible" });
+    const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: 1280, height: 900 } });
+    await page.getByTestId("filter-read-error").waitFor();
+    assert.equal(await page.getByTestId("filter-read-error").getByRole("button", { name: "Réessayer" }).count(), 1, "bouton Réessayer présent");
+    for (const id of ["filter-drawer-categories", "filter-drawer-lists", "filter-drawer-safesearch", "filter-drawer-journal", "filter-drawer-requests"]) {
+      const txt = propre(await page.getByTestId(id).innerText());
+      assert.match(txt, /Pas lu/, `tiroir ${id} doit dire « Pas lu » en échec : « ${txt} »`);
+      assert.ok(!/Aucun site|Aucune demande|Aucune catégorie/i.test(txt), `tiroir ${id} ne doit jamais supposer zéro : « ${txt} »`);
+    }
+    assert.equal(propre(await page.getByTestId("filter-status-pill").innerText()), "Pas lu", "étiquette en haut dit Pas lu en échec");
+    assert.deepEqual(erreurs, []);
+    console.log("✓ Page 2 Internet & sites (relecture) : étiquette d'état, demande ouverte en tête, « plus de N », échec « Pas lu »");
     await fermer();
   }
 } finally {

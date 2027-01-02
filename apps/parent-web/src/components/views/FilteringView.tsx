@@ -109,44 +109,64 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
   const policy = effectivePolicy(f.policy);
   const blockedCats = policy.blocked_categories;
   const blockedLabels = FILTER_CATEGORIES.filter((c) => blockedCats.includes(c.key)).map((c) => c.label);
-  const categoriesSummary = blockedCats.length === 0
-    ? t("views.filtering.drawers.categoriesNone")
-    : t("views.filtering.drawers.categoriesCount", {
-      count: blockedCats.length,
-      list: blockedLabels.slice(0, 6).join(", "),
-    });
+  const notRead = t("views.filtering.drawers.notRead");
+  const categoriesSummary = !f.policyRead
+    ? notRead
+    : blockedCats.length === 0
+      ? t("views.filtering.drawers.categoriesNone")
+      : t("views.filtering.drawers.categoriesCount", {
+        count: blockedCats.length,
+        list: blockedLabels.slice(0, 6).join(", "),
+      });
 
   const allowRules = f.rules.filter((r) => r.action === "allow");
   const blockRules = f.rules.filter((r) => r.action === "block");
   const conflictCount = allowRules.filter((r) => rulesBlockingAllow(r.domain, blockRules).length > 0).length;
-  const listsSummary = f.rules.length === 0
-    ? t("views.filtering.drawers.listsEmpty")
+  const listsSummary = !f.rulesRead
+    ? notRead
+    : f.rules.length === 0
+      ? t("views.filtering.drawers.listsEmpty")
+      : [
+        `${t("views.filtering.drawers.listsAllow", { count: allowRules.length })}${allowRules.length > 0 ? ` (${allowRules.slice(0, 2).map((r) => r.domain).join(", ")})` : ""}`,
+        t("views.filtering.drawers.listsBlock", { count: blockRules.length }),
+        ...(conflictCount > 0 ? [t("views.filtering.drawers.listsConflict", { count: conflictCount })] : []),
+      ].join(" · ");
+
+  const safeSearchSummary = !f.policyRead
+    ? notRead
     : [
-      `${t("views.filtering.drawers.listsAllow", { count: allowRules.length })}${allowRules.length > 0 ? ` (${allowRules.slice(0, 2).map((r) => r.domain).join(", ")})` : ""}`,
-      t("views.filtering.drawers.listsBlock", { count: blockRules.length }),
-      ...(conflictCount > 0 ? [t("views.filtering.drawers.listsConflict", { count: conflictCount })] : []),
+      t(policy.safe_search ? "views.filtering.drawers.safeOn" : "views.filtering.drawers.safeOff"),
+      t("views.filtering.drawers.youtubeMode", { mode: YOUTUBE_MODE_LABEL[policy.youtube_restriction] }),
+      t(policy.ask_to_browse ? "views.filtering.drawers.askOn" : "views.filtering.drawers.askOff"),
     ].join(" · ");
 
-  const safeSearchSummary = [
-    t(policy.safe_search ? "views.filtering.drawers.safeOn" : "views.filtering.drawers.safeOff"),
-    t("views.filtering.drawers.youtubeMode", { mode: YOUTUBE_MODE_LABEL[policy.youtube_restriction] }),
-    t(policy.ask_to_browse ? "views.filtering.drawers.askOn" : "views.filtering.drawers.askOff"),
-  ].join(" · ");
-
   const today = dayKey(0);
+  const unfilteredJournal = !f.journalSearch.query && f.journalSearch.filter === "all";
   const todaySitesSet = new Set<string>();
   for (const e of f.events) {
     if (localDayKey(e.occurred_at) === today) todaySitesSet.add(ruleDomain(e.domain));
   }
   const todaySitesCount = todaySitesSet.size;
+  const oldestLoadedEvent = f.events.length > 0 ? f.events[f.events.length - 1] : null;
+  const todayTruncated = unfilteredJournal && f.hasMoreEvents
+    && oldestLoadedEvent !== null && localDayKey(oldestLoadedEvent.occurred_at) === today;
 
-  const journalTitle = todaySitesCount > 0
-    ? t("views.filtering.drawers.journalTitleCount", { count: todaySitesCount })
-    : t("views.filtering.drawers.journalTitle");
-  const journalSummary = t("views.filtering.drawers.journalSummary", { days: policy.retention_days });
-  const requestsSummary = hasRequests
-    ? t("views.filtering.drawers.requestsPending", { count: f.browseRequests.length })
-    : t("views.filtering.drawers.requestsEmpty");
+  const journalTitle = t("views.filtering.drawers.journalTitle");
+  const journalBadge = f.eventsError || !unfilteredJournal || (f.eventsLoading && f.events.length === 0) || todaySitesCount === 0
+    ? null
+    : todayTruncated
+      ? t("views.filtering.drawers.journalTodayMoreBadge", { count: todaySitesCount })
+      : t("views.filtering.drawers.journalTodayBadge", { count: todaySitesCount });
+  const journalSummary = f.eventsError || !f.policyRead
+    ? notRead
+    : f.eventsLoading && f.events.length === 0
+      ? t("app.loading")
+      : t("views.filtering.drawers.journalSummary", { days: policy.retention_days });
+  const requestsSummary = !f.requestsRead
+    ? notRead
+    : hasRequests
+      ? t("views.filtering.drawers.requestsPending", { count: f.browseRequests.length })
+      : t("views.filtering.drawers.requestsEmpty");
 
   return (
     <div className="stack filter-page" style={{ gap: 14 }} {...page}>
@@ -158,7 +178,12 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
         <StrictConfirm name={child.display_name} count={0} removing question={t("views.filtering.strict.last")}
           onCancel={() => setLastRemoval(null)} onApply={() => { setLastRemoval(null); lastRemoval(); }} />
       )}
-      {f.error && <p className="msg error">{f.error}</p>}
+      {f.error && (
+        <div className="msg error row between" style={{ gap: 10 }} role="alert" data-testid="filter-read-error">
+          <span>{f.error}</span>
+          <button type="button" className="ghost" onClick={() => void f.reload()}>{t("common.retry")}</button>
+        </div>
+      )}
 
       {/* Bloc principal toujours ouvert : état de protection et niveaux rapides (Audit #4, r04). */}
       <div id="filter-status" className="scroll-anchor">
@@ -215,6 +240,7 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
             <strong>{journalTitle}</strong>
             <span className="small muted">{journalSummary}</span>
           </span>
+          {journalBadge && <span className="badge neutral filter-drawer-badge" data-testid="filter-journal-badge">{journalBadge}</span>}
           <ChevronDown {...ic} className="filter-drawer-chev" />
         </summary>
         <div className="filter-drawer-body">
@@ -315,15 +341,41 @@ function StatusCard({ f, child }: Base & { child: Child }) {
     });
   }
 
+  const now = Date.now();
+  const deviceStates = f.status.map((d) => (d.supervisionLost ? "stale" : deviceFilterState(d.status, now, enabled)));
+  const heroPill: { tone: string; label: string; Icon: typeof ShieldCheck } = (() => {
+    if (!f.policyRead || !f.statusRead) {
+      return { tone: "neutral", label: t("views.filtering.drawers.notRead"), Icon: Info };
+    }
+    if (!enabled) {
+      return { tone: "neutral", label: t("views.filtering.drawers.statusDisabledByParent"), Icon: CirclePause };
+    }
+    if (f.status.length === 0) {
+      return { tone: "neutral", label: t("views.filtering.drawers.statusUnknown"), Icon: Info };
+    }
+    if (deviceStates.some((s) => s !== "active" && s !== "quiet" && s !== "paused")) {
+      return { tone: "sand", label: t("views.filtering.drawers.statusCutOnDevice"), Icon: TriangleAlert };
+    }
+    if (deviceStates.every((s) => s === "paused")) {
+      return { tone: "neutral", label: t("views.filtering.drawers.statusPaused"), Icon: CirclePause };
+    }
+    return { tone: "sage", label: t("views.filtering.drawers.statusActive"), Icon: ShieldCheck };
+  })();
+  const HeroPillIcon = heroPill.Icon;
+
   return (
     <div className="card filter-hero-card">
       <div className="row between" style={{ gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
           <h2 style={{ margin: 0 }}>{t("views.filtering.drawers.headerTitle", { name: child.display_name })}</h2>
-          {f.status.length === 0 && (
+          {f.statusRead && f.status.length === 0 && (
             <p className="muted small" style={{ margin: "4px 0 0" }}>{t("views.filtering.status.noDevice")}</p>
           )}
         </div>
+        <span className={`badge ${heroPill.tone}`} data-testid="filter-status-pill" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <HeroPillIcon {...icSm} size={15} />
+          <span>{heroPill.label}</span>
+        </span>
       </div>
 
       {f.status.length > 0 && (

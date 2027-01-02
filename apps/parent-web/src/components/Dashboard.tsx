@@ -565,8 +565,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const inAllOverview = view === "overview" && hasMultipleChildren && allOverview;
   // Vues sans enfant sélectionné : Famille, Demandes (toute la famille), Réglages, Alertes.
   const familyWide = view === "family" || view === "requests" || view === "settings" || view === "alerts";
-  // Sur ordinateur, la barre d'enfants reste présente sur toutes les pages ; sur mobile, sur les vues enfant et l'accueil.
-  const showChildPicker = children.length > 0 && (wide || !familyWide);
+  // Sur Famille, la page concerne toute la famille : la barre d'enfants est masquée sur ordinateur comme sur téléphone.
+  const showChildPicker = children.length > 0 && view !== "family" && (wide || !familyWide);
   const showChildBanner = !!currentChild && !!currentIdentity && !familyWide && !inAllOverview;
   const unreadFailure = !childrenRead && childrenFailure?.family === familyId ? childrenFailure.message : null;
 
