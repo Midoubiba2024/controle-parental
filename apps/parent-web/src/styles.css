@@ -3363,6 +3363,27 @@ button.kid-card[aria-current="true"] { border-color: var(--c-accent); box-shadow
 .kid-todo { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--c-divider); font-size: 14px; font-weight: 650; color: var(--c-muted); }
 .kid-todo.warn { color: var(--c-ink); }
 .kid-todo.warn::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-inline-end: 8px; border-radius: 50%; background: var(--c-warning); }
+
+/* --- n° 29 : « Qui est où » ------------------------------------------------- */
+.who-seg { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
+.who-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+.who-nomap { display: flex; gap: 10px; align-items: center; margin: 0; }
+.who-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.who-list li { padding: 12px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.who-list li:first-child { padding-top: 0; }
+.who-list li + li { border-top: 1px solid var(--c-divider); }
+.who-list h3 { display: flex; align-items: center; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.who-dot { width: 14px; height: 14px; flex: none; border-radius: 50%; }
+.who-list dl { margin: 0; display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.who-list dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.who-list dt { color: var(--c-muted); font-size: 14px; }
+.who-list dd { margin: 0; font-weight: 650; font-size: 14px; }
+.who-why { margin: 0; font-size: 14px; line-height: 1.45; }
+.who-old { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--c-warning-soft); color: var(--c-ink); font-size: 14px; font-weight: 600; }
+.who-old svg { flex: none; margin-top: 2px; color: var(--c-warning); }
+.leaflet-tooltip.map-name { background: var(--c-surface); color: var(--c-ink); border: 1px solid var(--c-control); font-weight: 700; font-size: 13px; }
+.leaflet-tooltip.map-name::before { display: none; }
+@media (max-width: 1100px) { .who-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
   button.kid-card { gap: 8px; }
   .kid-row { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; }

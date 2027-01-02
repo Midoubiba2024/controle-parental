@@ -181,6 +181,76 @@ await essai("Trois enfants : trois cartes ; batterie faible et téléphone absen
   await page.locator("h1", { hasText: "SOS" }).waitFor();
 });
 
+/* ---------------------------------- Qui est où --------------------------------- */
+
+/** Les deux noms sont DANS le cadre de la carte (un point hors champ serait dans la page sans se voir). */
+async function dansLaCarte(page) {
+  const cadre = await page.getByTestId("who-is-where").locator(".map-frame").boundingBox();
+  for (const p of await points(page).all()) {
+    const b = await p.boundingBox();
+    vrai(b && b.x >= cadre.x && b.y >= cadre.y && b.x + b.width <= cadre.x + cadre.width && b.y + b.height <= cadre.y + cadre.height,
+      `nom hors de la carte : ${await p.innerText()}`);
+  }
+}
+const ouvrirQui = async (page) => {
+  await page.getByRole("button", { name: "Qui est où" }).click();
+  await page.getByTestId("who-is-where").waitFor();
+};
+const enfantQui = (page, n) => page.getByTestId("who-child").nth(n);
+const points = (page) => page.getByTestId("who-is-where").locator(".leaflet-tooltip.map-name");
+const vueLieu = { vue: "location" };
+
+await essai("Un seul enfant : pas de choix « Qui est où »", null, async ({ page }) => {
+  await page.getByTestId("location-locate-card").waitFor();
+  egal(await page.getByRole("button", { name: "Qui est où" }).count(), 0, "bouton « Qui est où »");
+}, vueLieu);
+
+await essai("Qui est où : un point par enfant, heure, précision, batterie ; aucune demande de position", deux, async ({ s, page }) => {
+  await ouvrirQui(page);
+  await jusquA(async () => (await points(page).count()) === 2, "deux points nommés");
+  await dansLaCarte(page);
+  const tom = propre(await enfantQui(page, 1).innerText());
+  for (const motif of [/Tom/, /il y a 10 min/, /24 m/, /58 %/]) vrai(motif.test(tom), `Tom : ${tom}`);
+  vrai(!/ancienne/.test(tom), "position récente dite ancienne");
+  await enfantQui(page, 1).getByRole("button", { name: "Voir Tom sur la carte" }).click();
+  await jusquA(() => s.recues("RPC audit_view").filter((r) => r.corps.p_what === "location_map").length >= 2, "consultation inscrite pour les deux");
+  egal(s.ecritures("commands").length, 0, "demandes envoyées au téléphone");
+}, vueLieu);
+
+await essai("Qui est où : position ancienne dite clairement", (t) => {
+  calme(t); ajouter(t, "Tom", 1, { position: 5 * H });
+}, async ({ page }) => {
+  await ouvrirQui(page);
+  vrai(/Position ancienne : Tom a pu bouger depuis/.test(propre(await enfantQui(page, 1).innerText())), "Tom : position ancienne");
+  await jusquA(async () => (await points(page).allInnerTexts()).some((x) => x.includes("Tom (ancienne)")), "point marqué ancien");
+  await dansLaCarte(page);
+}, vueLieu);
+
+for (const [quoi, changer, raison] of [
+  ["partage coupé", (t) => { t.location_settings[1] = { ...t.location_settings[1], enabled: false, mode: "off" }; }, "Partage de position coupé"],
+  ["autorisation retirée", (t) => { t.device_status[1].perm_location = false; }, "n’autorise plus la localisation"],
+  ["supervision arrêtée", (t) => { t.device_status[1].supervision_state = "stopped"; }, "Partage en pause"],
+  ["aucun téléphone relié", (t) => { t.devices[1] = { ...t.devices[1], revoked_at: ago(H) }; }, "Aucun téléphone relié"],
+]) {
+  await essai(`Qui est où, ${quoi} : pas de point, et la raison`, (t) => { deux(t); changer(t); }, async ({ page }) => {
+    await ouvrirQui(page);
+    const tom = propre(await enfantQui(page, 1).innerText());
+    vrai(tom.includes(raison), `Tom : ${tom}`);
+    vrai(!/Dernière position|Précision/.test(tom), `une position reste écrite : ${tom}`);
+    await jusquA(async () => (await points(page).count()) === 1, "un seul point");
+  }, vueLieu);
+}
+
+let refusPositions;
+await essai("Qui est où, lecture en échec : dit, sans aucun point ; puis « Réessayer »", deux, async ({ page }) => {
+  await page.getByRole("button", { name: "Qui est où" }).click();
+  await page.getByTestId("who-failed").waitFor();
+  egal(await page.getByTestId("who-is-where").count(), 0, "carte affichée");
+  refusPositions.retirer();
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await page.getByTestId("who-is-where").waitFor();
+}, { ...vueLieu, avant: (s) => { refusPositions = s.refuser((r) => r.nom === "GET location_fixes" && r.params.has("device_id"), { statut: 500 }); } });
+
 /* ------------------------------- Captures ------------------------------------- */
 
 const famille = (t) => {
@@ -189,7 +259,7 @@ const famille = (t) => {
 };
 for (const [nom, taille] of [["ordinateur", ORDINATEUR], ["telephone", { width: 390, height: 844 }]]) {
   for (const theme of ["light", "dark"]) {
-    await essai(`Captures ${nom} ${theme} : accueil, sans rien qui dépasse`, famille, async ({ page }) => {
+    await essai(`Captures ${nom} ${theme} : accueil et « Qui est où », sans rien qui dépasse`, famille, async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
       await attendreTitre(page, "3 choses à regarder");
       const large = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -197,6 +267,13 @@ for (const [nom, taille] of [["ordinateur", ORDINATEUR], ["telephone", { width: 
       vrai((await etat(page).boundingBox()).y < (await page.locator(".overview .tile").first().boundingBox()).y, "l'état n'est pas en haut");
       for (const b of await etat(page).getByRole("button").all()) vrai((await b.boundingBox()).height >= 44, "cible de moins de 44 px");
       await capturerPage(page, join(app.captures, `accueil-${nom}-${theme}.png`));
+      if (nom === "telephone") await page.getByRole("button", { name: "Ouvrir le menu" }).or(page.locator(".menu-btn")).first().click();
+      await page.locator('[data-help="nav_location"]').click();
+      await ouvrirQui(page);
+      await jusquA(async () => (await points(page).count()) === 2, "deux points");
+      await dansLaCarte(page);
+      egal(await large(), 0, "débordement de « Qui est où »");
+      await capturerPage(page, join(app.captures, `qui-est-ou-${nom}-${theme}.png`));
     }, { taille });
   }
 }

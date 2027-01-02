@@ -1856,6 +1856,27 @@ const fr = {
       },
     },
     location: {
+      who: {
+        choice: "Un enfant ou tous",
+        title: "Qui est où",
+        subtitle: "La dernière position déjà reçue de chaque enfant. Rien de nouveau n’est demandé aux téléphones.",
+        and: " et ",
+        point: "{name} · position du {date}",
+        oldName: "{name} (ancienne)",
+        old: "Position ancienne : {name} a pu bouger depuis.",
+        time: "Dernière position",
+        show: "Voir {name} sur la carte",
+        openChild: "Voir la page de {name}",
+        noPoint: "Aucun point à montrer. La raison est écrite pour chaque enfant.",
+        failed: "Les positions n’ont pas pu être lues. Vérifiez votre connexion.",
+        why: {
+          noDevice: "Aucun téléphone relié.",
+          sharingOff: "Partage de position coupé : aucun point n’est montré.",
+          noPermission: "Le téléphone n’autorise plus la localisation : aucun point n’est montré.",
+          paused: "Partage en pause : la supervision ne fonctionne pas sur le téléphone.",
+          noFix: "Aucune position reçue pour le moment.",
+        },
+      },
       loading: "Chargement de la localisation…",
       // Demande envoyée, pas encore relevée par le téléphone : ce qui va se passer, sans promettre
       // l'instant. {time} = heure limite de la demande (« 14:42 »).

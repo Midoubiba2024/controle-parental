@@ -829,7 +829,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "filter" ? (
             <FilteringView familyId={familyId!} child={currentChild} />
           ) : view === "location" ? (
-            <LocationView familyId={familyId!} child={currentChild} />
+            <LocationView familyId={familyId!} child={currentChild} children={children} viewerId={session.user.id}
+              onOpenChild={(id) => steps.enter("location", id)} />
           ) : view === "security" ? (
             <SecurityView familyId={familyId!} child={currentChild} focusSos={focusSos} />
           ) : view === "wellbeing" ? (
