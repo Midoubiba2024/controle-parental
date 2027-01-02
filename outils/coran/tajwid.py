@@ -1,5 +1,6 @@
 """Couche Hafs, sans texte. Voir docs/28-CORAN.md pour les crédits et limites."""
 import ligatures
+import madd_naturel
 import csv
 import hashlib
 import io
@@ -9,7 +10,7 @@ import re
 import subprocess
 import unicodedata
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "apps/child-android/app/src/main/assets/coran"
@@ -125,6 +126,8 @@ def produire():
         raise ValueError("Édition Hafs différente")
     lignes = csv.DictReader(io.StringIO(hafs.decode("utf-8-sig")))
     rapport = defaultdict(list)
+    bilan_madd = Counter()
+    ecarts_madd = Counter()
     verifier = ligatures.detecteur(ASSETS.parent.parent / "res/font/coran_hafs.ttf")
     sortie, page = [], 0
     for ligne, r, v in zip(lignes, regles, verification, strict=True):
@@ -148,6 +151,11 @@ def produire():
         annotations = r["annotations"]
         plages = aligner(texte, ligne["uthmani"], annotations, debut)
         seconde = re.findall(r"<tajweed class=([^>]+)>", v["text_uthmani_tajweed"])
+        naturels, bilan_aya = madd_naturel.calculer(ligne["uthmani"])
+        bilan_madd += bilan_aya
+        if plages is not None:
+            naturels, ecarts_aya = madd_naturel.recouper(naturels, plages)
+            ecarts_madd += ecarts_aya
         if plages is None:
             rapport["Alignement refusé"].append(ref)
         elif [REGLES[x["rule"]][1] for x in annotations] != seconde:
@@ -156,7 +164,8 @@ def produire():
         elif not plages:
             rapport["Aucune annotation dans les deux sources"].append(ref)
         plages = plages or []
-        sortie.append(" ".join([str(page), *plages, *verifier(ligne["uthmani"], plages)]))
+        toutes = [*plages, *naturels]
+        sortie.append(" ".join([str(page), *toutes, *verifier(ligne["uthmani"], toutes)]))
     if (len(noms), len(sortie), page) != (114, 6236, 604):
         raise ValueError("Découpage incomplet")
     for nom, donnees in [("sourates.txt", noms), ("hafs-reperes.txt", sortie)]:
@@ -165,6 +174,8 @@ def produire():
     for raison, refs in rapport.items():
         print(raison, len(refs))
         bilan.extend([f"## {raison} ({len(refs)})", ", ".join(refs)])
+    print("Madd naturel (calculé):", dict(bilan_madd))
+    print("Écarts recoupement madd naturel:", dict(ecarts_madd))
     (ROOT / "docs/28-AYAS-SANS-COULEUR.md").write_text("\n\n".join(bilan) + "\n", "utf-8")
 
 

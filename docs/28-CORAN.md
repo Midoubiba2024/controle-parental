@@ -61,7 +61,23 @@ la dernière couleur est visible et le toucher donne les deux règles.
   chaque position et l’indépendance des deux jeux d’annotations est inconnue.
 - **5 953 ayas colorées**. [Les 283 sans couleur](28-AYAS-SANS-COULEUR.md) comprennent 32
   alignements refusés, 188 désaccords supplémentaires et 63 ayas sans annotation. Le jeu
-  cpfair, désormais non maintenu, ne marque pas tous les allongements naturels.
+  cpfair, désormais non maintenu, ne marque pas les allongements naturels portés par `ا و ي`.
+- **Allongements naturels (`ا و ي`) — couche séparée, calculée** ([`madd_naturel.py`](../outils/coran/madd_naturel.py)) :
+  calculée directement sur le texte Hafs officiel (jamais modifié) par la règle classique
+  (lettre `ا`, `و` ou `ي` sans signe autre qu’une pause facultative, précédée respectivement de
+  fatha, damma ou kasra sans tanwin), et stockée à part (`N<début>:<fin>`) dans `hafs-reperes.txt`.
+  Exceptions exclues et testées ([`test_madd_naturel.py`](../outils/coran/test_madd_naturel.py)) :
+  lettre portant un signe (`35 109` : voyelle, chadda, soukoun `ۡ`, madda `ٓ`, `اْ` muet après `و`
+  du pluriel, zéro droit `۠` de `أَنَا۠` et des sept alifs, alif suscrit `ٰ`, sakta `ۜ`…), fin d’aya
+  en madd 2/4/6 (`4 477`, dont `4 454 / 4 454` concordances exactes avec `madd_246` de cpfair sur
+  les ayas alignées), `ا` du tanwin et d’iqlab `َۢا` (`3 059`), chute devant `ٱ` hamzat al-wasl
+  (`2 101`, y compris `واْ ٱ`), voyelle précédente différente (`25`), début de mot (`14`), arrêt
+  obligatoire `ۘ` (`2` : 6:36 et 29:26), ainsi que hamza ou soukoun/chadda suivants.
+  **Recoupement avec cpfair** : `27 016` allongements naturels retenus (dont `1 555` madd badal
+  à 2 temps en Hafs et `412` devant une pause facultative `ۖ ۗ ۚ ۛ`), **0 chevauchement** avec la
+  couche cpfair sur les 6 204 ayas alignées ; en cas de doute ou de chevauchement, aucune couleur
+  n’est posée. L’interrupteur « Allongements naturels » dans la légende (allumé par défaut, local
+  au téléphone) active ou coupe cette couche indépendamment.
 - Une portion de page par élément de liste dans la sourate ouverte. La navigation entre
   pages, le plein écran et le compteur restent pour la suite.
 
