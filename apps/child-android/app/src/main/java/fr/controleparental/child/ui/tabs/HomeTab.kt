@@ -1,6 +1,9 @@
 package fr.controleparental.child.ui.tabs
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import fr.controleparental.child.ui.LocalIdentity
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import java.time.LocalDateTime
@@ -188,9 +191,13 @@ private fun Greeting(state: ChildUiState, sky: HomeSky, avatar: Avatar, onStyle:
     val large = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val label = stringResource(R.string.style_avatar_button, stringResource(avatar.title))
-            AvatarPicture(avatar, Modifier.testTag("accueil-style").clickable(role = Role.Button, onClick = onStyle)
-                .semantics { contentDescription = label })
+            val photo = LocalIdentity.current?.photo
+            val label = stringResource(R.string.style_avatar_button,
+                stringResource(if (photo == null) avatar.title else R.string.profile_photo))
+            val button = Modifier.testTag("accueil-style").clickable(role = Role.Button, onClick = onStyle)
+                .semantics { contentDescription = label }
+            if (photo == null) AvatarPicture(avatar, button)
+            else Image(photo.asImageBitmap(), null, button.size(54.dp).clip(if (young) CircleShape else MaterialTheme.shapes.medium))
             Column(Modifier.weight(1f)) {
                 if (!large) {
                     Text(greeting, color = ink, style = MaterialTheme.typography.headlineSmall)

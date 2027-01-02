@@ -31,6 +31,20 @@ import org.robolectric.annotation.GraphicsMode
 class ChildStyleTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun carreDuProfilReduitSansMetadonnees() {
+        val source = android.graphics.Bitmap.createBitmap(720, 480, android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.RED)
+        android.graphics.Canvas(source).drawRect(200f, 20f, 640f, 460f, android.graphics.Paint().apply {
+            color = android.graphics.Color.BLUE
+        })
+        val bytes = fr.controleparental.child.ui.tabs.SquareCrop(200, 20, 440).encode(source)!!
+        org.junit.Assert.assertFalse(fr.controleparental.child.location.JpegMetadata.hasMetadata(bytes))
+        val image = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        assertEquals(320, image.width)
+        assertEquals(320, image.height)
+        org.junit.Assert.assertTrue(android.graphics.Color.blue(image.getPixel(5, 5)) > 240)
+    }
+
     @Test fun leTexteNeRetrecitJamais() {
         val style = ChildStyle(large = true)
         assertEquals(1.25f, style.scale(1f), 0f)

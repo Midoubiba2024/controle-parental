@@ -3,7 +3,7 @@
 
 # Politique de confidentialité
 
-Version du 2026-12-29. Texte affiché dans la console parent, page Confidentialité.
+Version du 2027-01-02. Texte affiché dans la console parent, page Confidentialité.
 
 ## 1. Qui est responsable de vos données
 
@@ -40,6 +40,8 @@ Surtout des informations générales et des totaux. Exceptions : les messages é
 - Les appels aux secours et aux numéros d’aide (112, 15, 17, 18, 114, 115, 119, 116 000, 116 006, 116 111, 3018, 3020, 3114, 3919…) : ils passent normalement, et l’application n’en transmet rien, pas même qu’ils ont eu lieu.
 - Les mots de passe et ce qui est tapé au clavier.
 - Les images de l’écran ou de la caméra et le son du micro, sauf dans les cas décrits ci-dessous.
+
+La couleur, le dessin et la photo de profil facultative sont réservés à l’enfant et à ses parents. Ils peuvent choisir une photo dans leur galerie ou la retirer. L’enfant peut aussi la prendre lui-même avec l’appareil photo du téléphone. Après confirmation, seul le carré réduit sans métadonnées ni lieu est envoyé. Le remplacement, le retrait ou la suppression du profil efface l’ancienne photo.
 
 L’enfant peut joindre à son SOS des photos qu’il choisit ou prend lui-même. Dans la messagerie, il peut choisir d’envoyer des images, une courte vidéo, un vocal ou un document. Pour enregistrer sa voix, il utilise le dictaphone du téléphone. L’application de l’enfant ne demande jamais l’accès à la caméra ni au micro. Elle ne demande pas non plus l’accès à tous les fichiers.
 

@@ -55,6 +55,7 @@ internal fun StylePage(style: ChildStyle, onChange: (ChildStyle) -> Unit, onClos
                 Text(stringResource(R.string.style_done))
             }
         }
+        ProfilePhoto(style.image(c.young))
         ChildCard {
             Text(stringResource(R.string.style_image), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {

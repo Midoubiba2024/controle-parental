@@ -369,7 +369,16 @@ test("Lot B0 — parité exacte des versions de textes entre serveur, applicatio
   assert.equal(legalVersion(), latestLegal, "LEGAL_VERSION ≠ app.legal_version()");
   assert.equal(childNoticeVersion(), legalVersion(), "CHILD_NOTICE_VERSION ≠ LEGAL_VERSION");
   assert.equal(androidVersion, childNoticeVersion(), "notices_enfant.xml notice_version ≠ CHILD_NOTICE_VERSION");
-  assert.equal(latestCalls, latestLegal, "app.legal_calls_version() ≠ app.legal_version()");
+  // En 0117 les deux versions devaient coïncider. La photo ne doit pas relever le seuil des appels.
+  const lotB = migrations.find(m => m.sql.includes("Lot B (B0) — Textes légaux")).sql;
+  const initial = fn => lotB.split("function app." + fn + "()")[1].match(/select '([^']+)'::text/)[1];
+  assert.equal(initial("legal_calls_version"), initial("legal_version"));
+  assert.equal(latestCalls, initial("legal_calls_version"));
+  assert.equal(latestCalls, "2026-12-29");
+  assert.ok(latestLegal >= "2027-01-02");
+  for (const section of [fr.legal.child6, fr.legal.child11, fr.legal.policy]) {
+    assert.match(JSON.stringify(section), /photo.*(?:profil|lieu)/i);
+  }
 });
 
 test("LOT 21 — bandeau « heure changée » : un décalage depuis l'appairage, jamais « l'heure réelle »", () => {

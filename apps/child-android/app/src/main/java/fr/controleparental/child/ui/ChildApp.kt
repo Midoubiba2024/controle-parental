@@ -21,6 +21,9 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import fr.controleparental.child.data.SupervisionStore
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
@@ -119,13 +122,37 @@ fun ChildApp(
     val context = LocalContext.current
     val prefs = remember(context) { StylePreferences(context) }
     var style by remember(prefs, look) { mutableStateOf(look?.let { ChildStyle(look = it) } ?: prefs.read()) }
+    val ids by SupervisionStore.current.collectAsState()
+    val scope = rememberCoroutineScope()
+    val identity = remember(ids, look, prefs) {
+        ids?.takeIf { look == null }?.let {
+            FamilyIdentity(context.applicationContext, it) { color, avatar ->
+                style = style.copy(look = color, avatar = avatar)
+                prefs.save(style)
+            }
+        }
+    }
+    LaunchedEffect(identity, state.supervisionVisible, tab) {
+        if (identity != null && state.supervisionVisible) {
+            while (true) {
+                identity.sync()
+                delay(60_000)
+            }
+        }
+    }
     val density = LocalDensity.current
     val scaled = remember(density, style.large) { Density(density.density, style.scale(density.fontScale)) }
-    CompositionLocalProvider(LocalDensity provides scaled) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalIdentity provides identity) {
         ChildTheme(darkTheme = ChildThemeColors.current.dark, look = style.look, young = state.profile.simpleHome) {
             ChildTabs(state, actions, tab, onTab, onSosCardVisible, onHelpVisible, topBanner, coran, style) {
-                style = it
-                prefs.save(it)
+                val color = it.look.takeIf { value -> value != style.look }
+                val avatar = it.avatar?.takeIf { value -> value != style.avatar }
+                if (identity != null && (color != null || avatar != null)) {
+                    scope.launch { identity.sync(color, avatar) }
+                } else {
+                    style = it
+                    prefs.save(style)
+                }
             }
         }
     }

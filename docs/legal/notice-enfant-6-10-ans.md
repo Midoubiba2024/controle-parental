@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (6-10 ans)
 
-Version du 2026-12-29. Texte affiché dans la console parent, page Confidentialité.
+Version du 2027-01-02. Texte affiché dans la console parent, page Confidentialité.
 
 ## Pourquoi cette application est là
 
@@ -19,6 +19,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Tes appels, seulement si tu dis oui : appel reçu, passé, manqué ou refusé, quel jour, à quelle heure, combien de temps et le numéro entier, chiffré sur le serveur. Tu peux dire non, ou arrêter quand tu veux, dans « Appareil » : dès que tu arrêtes, les numéros enregistrés sont effacés tout de suite, et personne ne peut dire oui à ta place.
 - Où tu es, seulement s’ils l’ont choisi (la page « Mes données » te le montre), et quand ta batterie est presque vide. Quand ils demandent où tu es, ton appareil te le dit. S’ils touchent un bouton pour connaître l’adresse exacte, seul l’endroit choisi est envoyé au service public des adresses (IGN).
 - Si tu appuies sur SOS, ils voient où tu es.
+- Dans « Mon style », toi et tes parents pouvez choisir ta couleur, ton dessin et une photo ou la retirer. Tu peux aussi la prendre toi-même avec ton téléphone. Vous seuls voyez la photo. Le lieu est effacé avant l’envoi. Quand tu la changes ou la retires, l’ancienne est effacée.
 - Avec ton SOS, si tu le choisis, tu peux écrire un message et joindre des photos que tu choisis ou que tu prends toi-même. Ton message part aussi par SMS ou WhatsApp sur le téléphone de tes parents, s’ils l’ont choisi. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram ; ces services ne reçoivent que ton prénom et l’heure. Tes photos, seulement dans leur application parent, et elles sont effacées après 30 jours.
 - Le bouton « Appeler » de ton SOS ouvre le téléphone avec le numéro de papa ou maman : c’est toi qui appuies pour appeler.
 - Quand tu arrives dans un endroit qu’ils ont choisi (la maison, l’école), s’ils l’ont activé.
@@ -31,7 +32,7 @@ Tes parents ont installé cette application sur ton appareil pour t’aider à b
 - Ce que tu écris à tes amis et ce qu’ils t’écrivent.
 - Ce que tu dis au téléphone, et le nom des personnes dans ton carnet d’adresses.
 - Si tu appelles les secours (le 112, le 15, le 17, le 18) ou un numéro d’aide (le 119, le 3018).
-- Tes photos, vidéos, enregistrements et fichiers (sauf ceux que tu choisis ou prends toi-même pour ton SOS ou dans l’onglet « Échanges »).
+- Tes photos, vidéos, enregistrements et fichiers (sauf ceux que tu choisis ou prends toi-même pour ton profil, ton SOS ou dans l’onglet « Échanges »).
 - Ton écran, ta caméra, ton micro.
 
 ## Ce que tes parents peuvent faire

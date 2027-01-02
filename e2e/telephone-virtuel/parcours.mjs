@@ -10,6 +10,7 @@ import s34 from "./scenarios/s34-ecran-partage.mjs";
 import s35 from "./scenarios/s35-messages.mjs";
 import s36 from "./scenarios/s36-limite-commune.mjs";
 import s37 from "./scenarios/s37-coran.mjs";
+import s39 from "./scenarios/s39-profil-soir.mjs";
 import s38 from "./scenarios/s38-messagerie.mjs";
 import s05 from "./scenarios/s05-horaires.mjs";
 import s06 from "./scenarios/s06-commandes.mjs";
@@ -70,6 +71,7 @@ export const PARCOURS = [
   s37,                                 // onglet « Coran » : texte officiel, écoute, accessible pendant un blocage (Léa)
   s36,                                 // limite commune au téléphone et à une tablette jouée par l'API (avant S35)
   s35,                                 // onglet « Messages » : ouvrir, lire et répondre (avant le SOS, comme S30)
+  s39,
   s38,                                 // messagerie de l'enfant : répondre, réagir, chercher, effacer (après S35)
   s10, s24,                            // SOS, SOS enrichi (LOT 20)
   s27,                                 // LOT 24 : appuis répétés sur SOS et sur un message rapide

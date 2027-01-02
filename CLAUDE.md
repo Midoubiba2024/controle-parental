@@ -36,6 +36,11 @@ Suite de contrôle parental **100 % transparente et légale** pour une famille (
    la conversation (60 s maximum), puis écouter et décider de l'envoi. Dans les deux applications,
    aucun enregistrement automatique, en arrière-plan ou à distance, aucun envoi automatique de
    vocal (détail et garde-fous dans `docs/02-CONFORMITE.md` §2 bis).
+   **Troisième exception, approuvée le 2 janvier 2027** : dans « Mon style », sur appui
+   explicite, l'enfant peut choisir une photo de profil dans le sélecteur système ou la
+   prendre lui-même avec l'appareil photo du système. Un parent peut la choisir dans sa
+   galerie. Validation du recadrage avant partage familial, retrait par l'un ou l'autre.
+   Jamais de permission CAMERA, de capture par l'application, automatique ou à distance.
 2. **Invariants à vérifier par des tests** :
    - (a) aucune restriction active sans signal visible pour l'enfant ;
    - (b) aucune collecte ni analyse sans notification de supervision VISIBLE — seul le SOS

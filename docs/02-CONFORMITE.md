@@ -51,7 +51,7 @@ Garde-fous exigés (à vérifier par des tests) :
 - **Aucune autorisation** caméra ni lecture de la galerie : sélecteur de photos du système
   (`PickMultipleVisualMedia`) et appareil photo du système par intention (`TakePicture` vers un
   `FileProvider` de l'application) ; le manifeste livré ne déclare pas `CAMERA` (garde-fou APK).
-- **Geste de l'enfant obligatoire** pour chaque photo ; jamais de photo hors d'un SOS qu'il a
+- **Geste de l'enfant obligatoire** pour chaque photo ; jamais de photo de SOS hors d'un SOS qu'il a
   lui-même déclenché.
 - **Le SOS part immédiatement**, sans attendre les photos ; elles suivent ensuite (file d'attente,
   reprise sans réseau) ; l'échec d'une photo ne bloque jamais l'alerte.
@@ -91,6 +91,18 @@ les essais Robolectric `VocalTest` et le parcours Playwright `vocaux` vérifient
   `message-attachments` à accès limité à la famille par liens signés courts ; le texte du
   message reste conservé 90 jours ; les fichiers expirés sont effacés automatiquement sous RLS
   (sans `service_role`).
+
+### Troisième exception encadrée, approuvée le 2 janvier 2027
+
+Pour sa photo de profil facultative, dans « Mon style », l'enfant touche Galerie ou Photo.
+Seul le sélecteur du système ou l'appareil photo du système s'ouvre, sur cet appui.
+Un parent peut choisir une image dans sa galerie. Aucune permission CAMERA ni lecture
+générale, aucune capture par l'application, en arrière-plan, automatique ou à distance.
+Après ajustement et confirmation, seul le carré JPEG de 320 pixels sans métadonnées ni
+lieu est envoyé. Les parents de la famille et les appareils appairés à cet enfant y ont
+accès. Chacun peut la retirer. La base ne conserve qu'une image, remplacée ou effacée
+avec le profil. Le dessin reste disponible sans photo. Les seuils des appels et des SOS
+restent inchangés. Vérifications dans SosPhotosTest et 60_identite_test.sql.
 
 ## 2 ter. SMS du SOS par l'opérateur du parent (LOT 26, Free Mobile)
 

@@ -117,14 +117,20 @@ class SosPhotosTest {
         for ((f, src) in all) {
             assertFalse("${f.name} utilise une API caméra", Regex("""android\.hardware\.camera|androidx\.camera|CameraManager|MediaRecorder|MediaProjection""").containsMatchIn(src))
         }
-        // Sélecteur et appareil photo du système : uniquement dans le SOS et la messagerie interne.
+        // Sélecteur et appareil photo du système : uniquement dans le SOS, les échanges et le profil.
         val users = all.filter { (_, src) -> Regex("""PickVisualMedia|PickMultipleVisualMedia|TakePicture|IMAGE_CAPTURE""").containsMatchIn(src) }.keys.map { it.name }.sorted()
-        assertEquals(listOf("MessageAttachments.kt", "MessagesTab.kt", "SosExtrasCard.kt"), users)
+        assertEquals(listOf("MessageAttachments.kt", "MessagesTab.kt", "ProfilePhoto.kt", "SosExtrasCard.kt"), users)
         // Chaque lancement est dans un onClick (geste de l'enfant), jamais automatique.
-        for (name in listOf("SosExtrasCard.kt", "MessagesTab.kt")) {
+        for (name in listOf("SosExtrasCard.kt", "MessagesTab.kt", "ProfilePhoto.kt")) {
             val card = all.entries.first { it.key.name == name }.value
             val launches = Regex("""(pickMany|pickOne|pickMedia|takePicture)\.launch\(""").findAll(card).toList()
             assertEquals(if (name == "SosExtrasCard.kt") 3 else 2, launches.size)
+            if (name == "ProfilePhoto.kt") {
+                assertEquals(1, launches.count { it.value.startsWith("pickOne.") })
+                assertEquals(1, launches.count { it.value.startsWith("takePicture.") })
+                assertTrue(card.contains("PickVisualMedia.ImageOnly"))
+                assertFalse(card.contains("PickMultipleVisualMedia"))
+            }
             for (m in launches) {
                 val before = card.substring(maxOf(0, m.range.first - 600), m.range.first)
                 assertTrue("$name : lancement hors d'un appui : ${m.value}", before.lastIndexOf("onClick") > before.lastIndexOf("LaunchedEffect"))

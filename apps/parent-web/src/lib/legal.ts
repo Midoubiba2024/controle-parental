@@ -25,7 +25,8 @@ import { t } from "../i18n";
  * sociaux / vidéo (sans blocage, hors messageries), messages 90 j et nettoyage automatique par semaine
  * au-delà de 80 % d'occupation.
  */
-export const LEGAL_VERSION = "2026-12-29";
+// AP-3 — Photo de profil facultative, sans changement des seuils spécialisés.
+export const LEGAL_VERSION = "2027-01-02";
 
 /**
  * LOT 26 — Version de BASE (= app.legal_base_version()) : une attestation sur cette
@@ -69,7 +70,7 @@ export function legalVersionOk(v: string | null | undefined): boolean {
  * pièces jointes choisies par l'enfant dans la messagerie interne (30 j), alerte 60 min réseaux
  * sociaux / vidéo sans blocage, réveil silencieux sans donnée, conservation des messages à 90 j.
  */
-export const CHILD_NOTICE_VERSION = "2026-12-29";
+export const CHILD_NOTICE_VERSION = "2027-01-02";
 
 /** Version d'un document légal (les notices enfant ont la leur). */
 export function legalVersionOf(doc: LegalDocId): string {

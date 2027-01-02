@@ -3,7 +3,7 @@
 
 # Ce que fait cette application — pour toi (11 ans et plus)
 
-Version du 2026-12-29. Texte affiché dans la console parent, page Confidentialité.
+Version du 2027-01-02. Texte affiché dans la console parent, page Confidentialité.
 
 ## L’idée
 
@@ -21,6 +21,7 @@ Tes parents utilisent cette application pour t’accompagner, pas pour t’espio
 - Les messages et les pièces jointes que tu choisis ou prends toi-même dans l’onglet « Échanges » (images, courte vidéo ≤ 30 s, vocal ≤ 60 s ou document ≤ 10 Mo, via les outils du téléphone, jamais en secret ; messages gardés 90 jours, pièces jointes gardées 30 jours).
 - Pour recevoir rapidement les messages et règles même téléphone en veille, ton téléphone peut recevoir un signal de réveil push sans aucune donnée personnelle.
 - Des alertes sur le téléphone de tes parents : quand tu déclenches un SOS (et quand il se termine), quand tu arrives dans une zone ou en pars (selon leurs réglages), quand tu leur fais une demande ou leur envoies un message (jamais le texte), quand ton temps de réseaux sociaux et de vidéo dépasse le seuil choisi (par défaut 60 min/jour, sans blocage, hors messageries, sans nommer d’application), quand ta batterie est presque vide, quand une autorisation de l’application ou l’analyse de bien-être est coupée, quand le filtrage est coupé ou contourné, quand une nouvelle application est installée, si l’espace serveur est nettoyé automatiquement, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d’alerte ; le détail se lit dans leur application parent. Ces alertes sont effacées après 90 jours (un an pour un SOS).
+- Ta couleur, ton dessin et ta photo de profil facultative. Toi et tes parents pouvez la choisir dans la galerie ou la retirer. Dans « Mon style », tu peux aussi la prendre toi-même avec l’appareil photo du téléphone. Après ton accord, seul le carré réduit sans lieu ni informations cachées part. Vous seuls le voyez. L’ancienne photo est effacée au changement, au retrait ou à la suppression du profil.
 - Avec un SOS que tu déclenches, si tu le choisis : un message (tout prêt ou écrit par toi) et jusqu’à 3 photos que tu choisis ou que tu prends toi-même (l’application n’a pas accès à ta caméra). Les photos sont réduites et perdent leurs informations cachées (position, date) avant de partir ; tes parents les voient dans leur application parent, et elles sont effacées après 30 jours. Si tes parents l’ont choisi, ton SOS et ton message leur arrivent aussi par SMS ou WhatsApp (via le prestataire Twilio, et Meta pour WhatsApp) : ton prénom, l’heure, ton message et un lien, jamais ta position ni tes photos. Selon le choix de tes parents, l’alerte peut aussi passer par l’opérateur de leur téléphone (SMS), par un service WhatsApp non officiel ou par Telegram (une messagerie installée hors de l’Union européenne) ; ces services ne reçoivent que ton prénom, l’heure et un lien, jamais ton message, ta position ni tes photos. L’écran de ton SOS te dit par quels moyens tes parents sont prévenus.
 - Le numéro de ton téléphone, si un parent l’enregistre pour pouvoir t’appeler en un geste.
 
@@ -30,7 +31,7 @@ Si tes parents l’activent et si tu accordes l’accès aux notifications, le t
 
 ## Ce qui n’est jamais partagé
 
-Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, ton carnet d’adresses et le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro. Tes photos, vidéos, vocaux et fichiers non plus, sauf ceux que tu choisis ou prends toi-même pour ton SOS ou dans l’onglet « Échanges ».
+Le contenu de tes SMS, de tes appels et de tes messages sur les autres applications, ton carnet d’adresses et le nom de tes contacts, les pages que tu consultes, tes mots de passe, ton écran, ta caméra, ton micro. Tes photos, vidéos, vocaux et fichiers non plus, sauf ceux que tu choisis ou prends toi-même pour ton profil, ton SOS ou dans l’onglet « Échanges ».
 
 Quand tu appelles les secours ou un numéro d’aide (112, 15, 17, 18, 114, 115, 119, 3018, 3020, 3114, 3919…), l’appel passe normalement et l’application n’en dit rien à tes parents, pas même que tu as appelé.
 

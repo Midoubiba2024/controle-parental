@@ -367,7 +367,7 @@
     <string name="shared_history_retention">Combien de temps c\'est gardé. Ce qui a déjà été partagé reste visible par tes parents un moment, puis est effacé automatiquement : 30 jours pour l\'état du téléphone, les pièces jointes et les photos d\'un SOS ; 90 jours pour les messages, tes appels et les alertes (tes positions : 90 jours par défaut, jusqu\'à 1 an selon le choix de tes parents) ; 180 jours pour le temps d\'écran et les demandes traitées ; 1 an pour un SOS ; 2 ans pour le journal des actions. Une appli désinstallée est effacée 90 jours après, une demande sur tes données 1 an après la réponse. Si l\'espace du serveur dépasse 80 %, les semaines les plus anciennes (hors 7 derniers jours et SOS) sont nettoyées automatiquement et cela t\'est signalé. À tes 18 ans, plus rien n\'est recueilli et ton profil est effacé 90 jours plus tard.</string>
     <!-- LOT 16 : ligne jumelle de views.overview.transparency.see.alerts (console, LOT 14 / 15). -->
     <string name="shared_alerts">Les alertes envoyées à tes parents. Tes parents reçoivent une alerte quand tu déclenches un SOS, arrives dans une zone ou en pars, fais une demande ou leur écris, quand ta batterie est presque vide, quand une protection est coupée, quand une nouvelle application est installée, si ton arrivée dans une zone n\'est pas signalée à l\'heure prévue, si ton temps de réseaux sociaux et de vidéo dépasse le seuil choisi (sans blocage), si l\'espace du serveur est presque plein ou nettoyé automatiquement, ou si ton téléphone ne donne plus de nouvelles depuis une journée. La notification montre seulement ton prénom et le type d\'alerte.</string>
-    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels sur d\'autres applications, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Deux seules exceptions : jusqu\'à 3 photos que tu choisis ou prends toi-même pour ton SOS, et les pièces jointes (images, courte vidéo, vocal ou document) que tu choisis ou prends toi-même dans l\'onglet « Échanges » avec les outils du téléphone. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
+    <string name="never_shared">Jamais partagé : le contenu de tes messages et de tes appels sur d\'autres applications, le nom de tes contacts, le texte de tes notifications, les pages web que tu consultes, tes mots de passe, ni l\'image de ton écran, de ta caméra ou de ton micro : l\'application ne s\'en sert jamais. Trois exceptions : ta photo de profil facultative dans « Mon style », après confirmation, sans lieu ni informations cachées, jusqu\'à 3 photos que tu choisis ou prends toi-même pour ton SOS, et les pièces jointes (images, courte vidéo, vocal ou document) que tu choisis ou prends toi-même dans l\'onglet « Échanges » avec les outils du téléphone. Le filtrage regarde seulement le nom du site, jamais ce qu\'il y a dedans ; l\'analyse de bien-être reste sur l\'appareil et n\'en fait sortir qu\'une alerte, jamais le texte.</string>
     <string name="rules_title">Mes règles en ce moment</string>
     <string name="rules_card_label">Règles d\'accès définies par mes parents</string>
     <string name="rules_none">Aucune règle particulière pour l\'instant.</string>
@@ -714,8 +714,8 @@
     <string name="shared_item_retention_summary">puis effacé automatiquement</string>
     <string name="shared_never_title">Jamais</string>
     <string name="shared_never_messages">Messages</string>
-    <!-- LOT 20 : seule exception, les photos que l'enfant joint lui-même à son SOS (règle n° 1, §2 bis). -->
-    <string name="shared_never_photos">Photos (sauf celles jointes à ton SOS)</string>
+    <!-- LOT 20 : première exception, les photos que l'enfant joint lui-même à son SOS (règle n° 1, §2 bis). -->
+    <string name="shared_never_photos">Photos (sauf ton profil, tes échanges et ton SOS)</string>
     <string name="shared_never_camera">Caméra</string>
     <string name="shared_never_micro">Micro</string>
     <string name="shared_never_screen">Écran</string>
@@ -862,4 +862,15 @@
     <string name="arrival_zone">%1$s · heure de Paris</string>
     <string name="arrival_hour">%1$d h</string>
     <string name="arrival_time">%1$d h %2$02d</string>
+    <string name="profile_photo">Ma photo</string>
+    <string name="profile_private">Toi et tes parents pouvez choisir ou retirer ta photo. Vous seuls la voyez. Le lieu est effacé avant l’envoi. Sans photo, tu gardes ton dessin.</string>
+    <string name="profile_gallery">Galerie</string>
+    <string name="profile_camera">Photo</string>
+    <string name="profile_crop">Recadrer</string>
+    <string name="profile_remove">Retirer ma photo</string>
+    <string name="profile_confirm">C’est parfait !</string>
+    <string name="profile_cancel">Annuler</string>
+    <string name="profile_drag">Glisse pour centrer ton visage. Change la taille avec le curseur.</string>
+    <string name="profile_failure">Je n’ai pas pu enregistrer ton choix. Vérifie la connexion et la notification de supervision, puis réessaie.</string>
+    <string name="profile_unavailable">Impossible d’ouvrir cette photo. Essaie une autre image.</string>
 </resources>
