@@ -188,7 +188,6 @@ try {
     s.rpc.history_erase = ({ p_ids, p_dry_run }, tables) => {
       if (!p_dry_run) {
         tables.messages = tables.messages.filter((m) => !p_ids.includes(m.id));
-        for (const m of tables.messages) if (p_ids.includes(m.reply_to)) m.reply_to = null;
       }
       return { kind: "messages", count: p_ids.length, kept: 0, linked: {}, dry_run: !!p_dry_run, deleted: p_dry_run ? 0 : p_ids.length };
     };

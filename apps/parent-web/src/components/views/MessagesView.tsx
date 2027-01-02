@@ -262,7 +262,7 @@ export function MessagesView({ familyId, child, viewerId, obs }: {
   const screenPayload = messagePayload(cutText(body.trim(), MESSAGE_MAX), level, sound);
   const sameWaits = target != null && samePendingMessage(r.commands, target, screenPayload, now, readAt) != null;
 
-  const { cited, citedIdOf, forget: forgetCited } = useCitedMessages(childId, messages);
+  const { cited, forget: forgetCited } = useCitedMessages(childId, messages);
   const canReply = useMemo(() => messages.some((m) => m.reply_to !== undefined), [messages]);
   const reactionsByMsg = useMemo(() => {
     const map = new Map<string, typeof reactionRows>();
@@ -690,7 +690,7 @@ export function MessagesView({ familyId, child, viewerId, obs }: {
                 {group.items.map(({ msg: m, groupedWithPrev, groupedWithNext, emojiOnly }, idx) => {
                   const mine = m.sender === "parent";
                   const atts = attachmentsByMsg.get(m.id) ?? [];
-                  const citedId = citedIdOf(m);
+                  const citedId = m.reply_to ?? null;
                   const quoted = citedId ? cited(citedId) : undefined;
                   const bigEmoji = emojiOnly && atts.length === 0 && !citedId;
                   const reactions = reactionsByMsg.get(m.id) ?? [];

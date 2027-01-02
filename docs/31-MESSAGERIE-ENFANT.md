@@ -23,7 +23,8 @@ et émojis, réponse à un message précis, réaction, effacement d'un message, 
 
 ## Serveur (migration 0121)
 
-- `messages.reply_to uuid null` : message cité, du même enfant (vérifié), `on delete set null`. Fourni à l'insertion.
+- `messages.reply_to uuid null` : message cité, du même enfant (vérifié à l'insertion). Sans clé étrangère : si le message
+  cité n'est plus lisible (effacé, ou masqué par l'enfant), l'application écrit « Message effacé ».
 - `messages.child_hidden_at timestamptz null` : jamais modifiable directement. La lecture par l'enfant (RLS) exclut les
   messages masqués, et leurs pièces jointes (table et stockage).
 - `public.message_reactions(message_id, family_id, child_id, author_kind 'parent'|'child', user_id, emoji, created_at)`,

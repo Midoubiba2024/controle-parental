@@ -12,16 +12,15 @@
 -- ADDITIF, IDEMPOTENT. Les applications actuelles ignorent ces champs.
 -- =============================================================================
 
+-- Sans clé étrangère, exprès : si le message cité est effacé, la réponse garde son identifiant, et les deux
+-- applications peuvent écrire « Message effacé » au lieu de faire disparaître la citation.
 alter table public.messages
-  add column if not exists reply_to uuid references public.messages (id) on delete set null;
+  add column if not exists reply_to uuid;
 alter table public.messages
   add column if not exists child_hidden_at timestamptz;
 
-create index if not exists idx_messages_reply_to
-  on public.messages (reply_to) where reply_to is not null;
-
 comment on column public.messages.reply_to is
-  'Message cité par cette réponse (même enfant, vérifié à l''insertion) ; null si effacé depuis.';
+  'Message cité par cette réponse (même enfant, vérifié à l''insertion). Il peut avoir été effacé depuis.';
 comment on column public.messages.child_hidden_at is
   'Message masqué par l''enfant sur ses téléphones (public.messages_hide_for_child) ; les parents le gardent. Irréversible.';
 
@@ -74,8 +73,7 @@ begin
      or new.created_at is distinct from old.created_at then
     raise exception 'messages : seul read_at est modifiable (contenu immuable)';
   end if;
-  -- reply_to ne peut que se vider (message cité effacé, ON DELETE SET NULL).
-  if new.reply_to is distinct from old.reply_to and new.reply_to is not null then
+  if new.reply_to is distinct from old.reply_to then
     raise exception 'messages : reply_to n''est pas modifiable';
   end if;
   if old.child_hidden_at is not null and new.child_hidden_at is distinct from old.child_hidden_at then

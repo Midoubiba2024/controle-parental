@@ -201,7 +201,8 @@ reset role;
 -- H — Le parent efface : citation vidée, réactions et pièce jointe suivent.
 select t.act(:'P', false); set role authenticated;
 select public.history_erase('messages', :'lea', p_ids => array[:'m3']::uuid[]) \g /dev/null
-select t.ok((select reply_to is null from public.messages where id = :'m4'), '59 H message cité effacé : reply_to vidé');
+select t.ok((select r.reply_to is not null and not exists (select 1 from public.messages c where c.id = r.reply_to)
+  from public.messages r where r.id = :'m4'), '59 H message cité effacé : la réponse s''en souvient (« Message effacé »)');
 select public.history_erase('messages', :'lea', p_ids => array[:'m4']::uuid[]) \g /dev/null
 select t.ok(not exists (select 1 from public.message_reactions where message_id in (:'m3', :'m4')), '59 H réactions effacées avec le message');
 select t.ok(exists (select 1 from storage.objects where name = :'chemin'), '59 H le parent peut encore purger le fichier');
