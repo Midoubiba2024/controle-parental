@@ -328,15 +328,15 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
     var preparing by remember { mutableStateOf(false) }
     var attachErr by remember { mutableStateOf<Int?>(null) }
     var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    val captureAtStart = remember { capturePath }
 
     LaunchedEffect(Unit) {
         if (hadPending && pending.isEmpty()) {
             hadPending = false
             attachErr = R.string.messages_attach_rechoose
         }
-        val activeCapture = capturePath
         if (pending.isEmpty()) {
-            withContext(Dispatchers.IO) { MessageAttachments.cleanupStaleCaptures(context, activeCapture) }
+            withContext(Dispatchers.IO) { MessageAttachments.cleanupStaleCaptures(context, captureAtStart) }
         }
     }
 
@@ -377,7 +377,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
             }
             pending = cur
             hadPending = cur.isNotEmpty()
-            attachErr = errId
+            attachErr = errId ?: attachErr
             preparing = false
         }
     }
@@ -597,7 +597,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.neutralInk),
                         maxLines = 3, enabled = !chat.sending,
                         modifier = Modifier.weight(1f).testTag("messages-champ")
-                            .semantics { contentDescription = fieldLabel }
+                            .semantics { if (text.isEmpty()) contentDescription = fieldLabel }
                             .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
                         decorationBox = { inner ->
                             if (text.isEmpty()) Text(fieldLabel, Modifier.clearAndSetSemantics {},

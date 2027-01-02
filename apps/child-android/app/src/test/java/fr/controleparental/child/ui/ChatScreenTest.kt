@@ -13,9 +13,12 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -46,6 +49,7 @@ import java.io.FileOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -321,9 +325,14 @@ class ChatScreenTest {
         val citation = compose.onNodeWithText("En réponse à : On part dans dix minutes !").fetchSemanticsNode()
         assertEquals("Aller au message cité", citation.config[SemanticsActions.OnClick].label)
 
-        // Champ toujours nommé même après saisie.
+        // Champ vide : « Ton message » est annoncé ; rempli : texte saisi sans contentDescription.
+        val champVide = compose.onNodeWithTag("messages-champ").fetchSemanticsNode()
+        assertEquals(listOf("Ton message"), champVide.config.getOrNull(SemanticsProperties.ContentDescription))
         compose.onNodeWithTag("messages-champ").performTextInput("Bonjour")
-        compose.onNodeWithContentDescription("Ton message").assertExists()
+        compose.waitForIdle()
+        val champRempli = compose.onNodeWithTag("messages-champ").fetchSemanticsNode()
+        assertEquals("Bonjour", champRempli.config.getOrNull(SemanticsProperties.EditableText)?.text)
+        assertNull(champRempli.config.getOrNull(SemanticsProperties.ContentDescription))
 
         // Retour annule d'abord la réponse en cours.
         appuyer("Merci 👍")
@@ -419,6 +428,66 @@ class ChatScreenTest {
         // Une nouvelle rotation avec une pièce en attente prévient l'enfant de la rechoisir.
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
+        compose.onNodeWithText("choisis de nouveau ta pièce jointe", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun `retour appareil photo livré avant recomposition - photo jointe, vieux fichier nettoyé et avis conservé`() {
+        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = File(context.cacheDir, "msg-capture").apply { mkdirs() }
+        var launchedRc: Int? = null
+        var createdFile: File? = null
+        val registry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+            ) {
+                launchedRc = requestCode
+                val uri = input as Uri
+                val f = File(dir, requireNotNull(uri.lastPathSegment))
+                createdFile = f
+                FileOutputStream(f).use { out ->
+                    Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+            }
+        }
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry = registry
+        }
+        var mounted by mutableStateOf(true)
+        compose.setContent {
+            val holder = rememberSaveableStateHolder()
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                if (mounted) holder.SaveableStateProvider("chat") {
+                    ChildTheme(young = false) { MessagesTab(chat, gestes) }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 1re photo jointe avant la rotation (hadPending = true).
+        decrit("Joindre")
+        dansLeDialogue("Appareil photo").performScrollTo().performClick()
+        compose.runOnUiThread { registry.dispatchResult(launchedRc!!, true) }
+        compose.waitUntil(5_000L) { compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty() }
+
+        // 2e photo lancée, activité démontée, résultat livré AVANT la recomposition (cas réel Android).
+        decrit("Joindre")
+        dansLeDialogue("Appareil photo").performScrollTo().performClick()
+        val rc2 = requireNotNull(launchedRc)
+        val file2 = requireNotNull(createdFile)
+        val vieux = File(dir, "capture-orphelin.jpg").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+
+        mounted = false
+        compose.waitForIdle()
+        // Aucun rappel inscrit : le résultat reste en attente dans ActivityResultRegistry.
+        compose.runOnUiThread { registry.dispatchResult(rc2, true) }
+
+        // Recomposition : DisposableEffect livre le résultat avant LaunchedEffect(Unit).
+        mounted = true
+        compose.waitForIdle()
+        compose.waitUntil(5_000L) { compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(3_000L) { !vieux.exists() && !file2.exists() }
+        // L'avis « choisis de nouveau ta pièce jointe » (pour la 1re photo) n'a pas été effacé par addUris.
         compose.onNodeWithText("choisis de nouveau ta pièce jointe", substring = true).assertIsDisplayed()
     }
 }
