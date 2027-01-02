@@ -1,5 +1,11 @@
 package fr.controleparental.child.ui.tabs
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.withSaveLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -47,6 +52,7 @@ internal data class AyaPart(val number: Int, val start: Int, val textEnd: Int, v
 
 internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numbered: Boolean = true) {
     val ayas = mutableListOf<AyaPart>()
+    val noCalt = mutableListOf<IntRange>()
     val rules = mutableListOf<RuleSpan>()
     val plain = buildString {
         for (number in range) {
@@ -57,21 +63,48 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
             val textEnd = length
             if (numbered) append('\u00A0').append(ayaMark(number))
             ayas += AyaPart(number, start, textEnd, length)
-            for (span in library.marks(ref).spans) {
+            val marks = library.marks(ref)
+            for (word in marks.noCalt) noCalt += (start + word.first)..(start + word.last)
+            for (span in marks.spans) {
                 rules += RuleSpan(span.rule, start + span.start, start + span.end)
             }
         }
     }
 
-    fun display(dark: Boolean): AnnotatedString = buildAnnotatedString {
+    fun display(ink: Brush?): AnnotatedString = buildAnnotatedString {
         append(plain)
-        // Android place les lettres et leurs signes ensemble, y compris après justification.
-        for (span in rules) {
-            addStyle(SpanStyle(color = Color(span.rule.ink(dark))), span.start, span.end)
+        // Uniquement les mots signalés par HarfBuzz, avec ou sans couleur.
+        for (word in noCalt) {
+            addStyle(SpanStyle(fontFeatureSettings = "'calt' 0"), word.first, word.last + 1)
         }
+        if (ink != null) addStyle(SpanStyle(brush = ink), 0, length)
     }
 
     fun rulesAt(index: Int) = rules.filter { index in it.start until it.end }.map { it.rule }.distinct()
+}
+
+/** Un pinceau par paragraphe. Aucun changement de style au milieu des mots.
+ * La même géométrie sert aux couleurs, aux appuis et aux repères TalkBack.
+ * Le masque ne contient que les encres, à huit rangées par ligne pour limiter la mémoire.
+ */
+private fun CoranPage.brush(layout: TextLayoutResult, base: Color, dark: Boolean): Brush {
+    val mask = Bitmap.createBitmap(layout.size.width, layout.lineCount * 8, Bitmap.Config.ARGB_8888)
+    val scale = mask.height.toFloat() / layout.size.height
+    val canvas = Canvas(mask)
+    canvas.drawColor(base.toArgb())
+    canvas.scale(1f, scale)
+    val paint = Paint()
+    for (span in rules) {
+        paint.color = span.rule.ink(dark).toInt()
+        for (i in span.start until span.end) {
+            if (plain[i].isWhitespace()) continue
+            val box = layout.getBoundingBox(i)
+            if (box.width > 0) canvas.drawRect(box.left, box.top, box.right, box.bottom, paint)
+        }
+    }
+    val shader = BitmapShader(mask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    shader.setLocalMatrix(Matrix().apply { setScale(1f, 1f / scale) })
+    return ShaderBrush(shader)
 }
 
 /** getOffsetForPosition renvoie le curseur le plus proche, parfois APRÈS la lettre touchée. */
@@ -99,10 +132,15 @@ internal fun PageParagraph(
     val selection = ui.selection.takeUnless { basmala }
     val playing = ui.listening.aya.takeIf { ui.listening.active && !basmala }
     val fontSize = fittingSize(page.plain, ui.textSize, width)
-    val textStyle = arabic(fontSize).copy(textAlign = if (basmala) TextAlign.Center else TextAlign.Justify)
+    val textStyle = arabic(fontSize).copy(textAlign = if (basmala) TextAlign.Center else TextAlign.Right)
     var layout by remember(page, width, textStyle, LocalDensity.current) { mutableStateOf<TextLayoutResult?>(null) }
     val result = layout
-    val display = remember(page, c.dark) { page.display(c.dark) }
+    val ink = remember(page, ui.colors, c.dark, textStyle, result?.size) {
+        if (ui.colors && result != null && result.size.width > 0 && result.size.height > 0 && page.rules.isNotEmpty()) {
+            page.brush(result, textStyle.color, c.dark)
+        } else null
+    }
+    val display = remember(page, ink) { page.display(ink) }
     val tap by rememberUpdatedState(onTap)
     val paragraph = if (basmala) Modifier else Modifier.testTag("coran-paragraphe-" + page.ayas.first().number)
     Box(paragraph.fillMaxWidth().pointerInput(page, ui.colors, width, textStyle, LocalDensity.current) {
@@ -124,13 +162,9 @@ internal fun PageParagraph(
                     }
                     result?.getPathForRange(aya.start, aya.end)?.let { it to background }
                 }
-                // Une seule mise en page. Retirer les changements d'encre ferait recalculer
-                // les ligatures par Android. En monochrome on teinte les glyphes déjà formés.
-                val mono = if (ui.colors) null else Paint().apply { colorFilter = ColorFilter.tint(textStyle.color) }
                 onDrawWithContent {
                     for ((path, background) in highlights) drawPath(path, background)
-                    if (mono == null) drawContent()
-                    else drawContext.canvas.withSaveLayer(Rect(Offset.Zero, size), mono) { drawContent() }
+                    drawContent()
                 }
             }.then(
                 if (basmala) Modifier.testTag("coran-basmala") else Modifier.clearAndSetSemantics {}

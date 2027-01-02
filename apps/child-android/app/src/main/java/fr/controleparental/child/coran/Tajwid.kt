@@ -8,7 +8,7 @@ enum class Tajwid(val code: Char) {
 
 data class RuleSpan(val rule: Tajwid, val start: Int, val end: Int)
 
-data class AyaMarks(val page: Int, val spans: List<RuleSpan>) {
+data class AyaMarks(val page: Int, val spans: List<RuleSpan>, val noCalt: List<IntRange> = emptyList()) {
     companion object {
         private val codes = Tajwid.entries.associateBy { it.code }
 
@@ -18,12 +18,18 @@ data class AyaMarks(val page: Int, val spans: List<RuleSpan>) {
             val fields = line.split(' ')
             val page = fields.first().toInt()
             require(page in 1..604)
-            return AyaMarks(page, fields.drop(1).map { token ->
+            val spans = mutableListOf<RuleSpan>()
+            val noCalt = mutableListOf<IntRange>()
+            for (token in fields.drop(1)) {
                 val from = token.substring(1, token.indexOf(':')).toInt()
                 val to = token.substringAfter(':').toInt()
                 require(from >= 0 && from < to && to <= text.length && boundary(from) && boundary(to))
-                RuleSpan(codes.getValue(token.first()), from, to)
-            })
+                if (token.first() == 'X') {
+                    require((from == 0 || text[from - 1].isWhitespace()) && (to == text.length || text[to].isWhitespace()))
+                    noCalt += from until to
+                } else spans += RuleSpan(codes.getValue(token.first()), from, to)
+            }
+            return AyaMarks(page, spans, noCalt)
         }
     }
 }

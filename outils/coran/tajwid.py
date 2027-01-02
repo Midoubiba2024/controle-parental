@@ -1,4 +1,5 @@
 """Couche Hafs, sans texte. Voir docs/28-CORAN.md pour les crédits et limites."""
+import ligatures
 import csv
 import hashlib
 import io
@@ -124,6 +125,7 @@ def produire():
         raise ValueError("Édition Hafs différente")
     lignes = csv.DictReader(io.StringIO(hafs.decode("utf-8-sig")))
     rapport = defaultdict(list)
+    verifier = ligatures.detecteur(ASSETS.parent.parent / "res/font/coran_hafs.ttf")
     sortie, page = [], 0
     for ligne, r, v in zip(lignes, regles, verification, strict=True):
         cle = s, a = int(ligne["sura"]), int(ligne["aya"])
@@ -153,7 +155,8 @@ def produire():
             plages = []
         elif not plages:
             rapport["Aucune annotation dans les deux sources"].append(ref)
-        sortie.append(" ".join([str(page), *(plages or [])]))
+        plages = plages or []
+        sortie.append(" ".join([str(page), *plages, *verifier(ligne["uthmani"], plages)]))
     if (len(noms), len(sortie), page) != (114, 6236, 604):
         raise ValueError("Découpage incomplet")
     for nom, donnees in [("sourates.txt", noms), ("hafs-reperes.txt", sortie)]:

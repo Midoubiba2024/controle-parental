@@ -172,7 +172,8 @@ class CoranTabTest {
         for (i in couleurs.indices) if (couleurs[i] in encres) {
             assertEquals("encre au pixel $i", Palette.Clair.encre.toInt(), monochrome[i])
         }
-        assertEquals(avant.layoutInput.text.spanStyles, apres.layoutInput.text.spanStyles)
+        assertEquals(avant.layoutInput.text.spanStyles.filter { it.item.brush == null }, apres.layoutInput.text.spanStyles)
+        assertTrue(apres.layoutInput.text.spanStyles.none { it.item.brush != null })
         assertEquals(avant.layoutInput.text.text, apres.layoutInput.text.text)
         assertEquals(avant.lineCount, apres.lineCount)
         for (i in avant.layoutInput.text.indices) assertEquals(avant.getBoundingBox(i), apres.getBoundingBox(i))
