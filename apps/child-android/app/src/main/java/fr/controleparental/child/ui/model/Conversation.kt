@@ -17,12 +17,20 @@ data class ChatMessageUi(
     val read: Boolean,
     val sentWhen: ParentMessages.When? = null,
     /** Lot B3 : pièces jointes associées au message (images, courte vidéo, vocal, document). */
+    val createdAt: String = ParentMessages.iso(sentAtMs),
+    val sourceCommandId: String? = null,
     val attachments: List<MessageAttachments.AttachmentUi> = emptyList(),
 )
+
+data class ChatPage(val items: List<ChatMessageUi>, val more: Boolean, val modern: Boolean)
 
 /** État de l'onglet. [items] : du plus récent au plus ancien. */
 data class ChatUi(
     val items: List<ChatMessageUi> = emptyList(),
+    val more: Boolean = false,
+    val loadingOlder: Boolean = false,
+    val modern: Boolean = false,
+    val openedUnread: Set<String> = emptySet(),
     val loaded: Boolean = false,
     /** Dernière lecture impossible (hors ligne) : on le dit, l'affichage reste. */
     val offline: Boolean = false,
@@ -47,7 +55,14 @@ object Conversation {
 
     /** Fil et messages venus d'une commande, sans doublon, du plus récent au plus ancien. */
     fun merge(thread: List<ChatMessageUi>, commands: List<ChatMessageUi>): List<ChatMessageUi> =
-        (thread + commands).distinctBy { it.id }.sortedByDescending { it.sentAtMs }.take(MAX_SHOWN)
+        combine(thread, commands).take(MAX_SHOWN)
+
+    /** Le tri utilise les microsecondes et un second critère stable, comme la requête. */
+    fun combine(a: List<ChatMessageUi>, b: List<ChatMessageUi>) =
+        (a + b).distinctBy { it.id }.sortedWith(
+            compareByDescending<ChatMessageUi> { java.time.OffsetDateTime.parse(it.createdAt).toInstant() }
+                .thenByDescending { it.id },
+        )
 
     /** Texte prêt à partir (sans jamais couper un émoji en deux) ; null : rien à envoyer. */
     fun clean(text: String): String? = safeTake(text.trim(), MAX_TEXT).takeIf { it.isNotEmpty() }

@@ -24,6 +24,7 @@ interface ChildActions {
 
     /** Affiche l'onglet « Messages » (depuis la carte d'un message, sur l'accueil). */
     fun openMessages() {}
+    fun olderMessages() {}
 
     /** Envoie [text] aux parents ; l'issue se lit dans ChatUi. */
     fun sendMessage(text: String) {}

@@ -9,6 +9,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -74,8 +86,7 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 
 /** Réponses en un appui, écrites pour être comprises dès 6 ans. */
 private val QUICK = listOf(
-    R.string.messages_quick_ok, R.string.messages_quick_coming, R.string.messages_quick_fine,
-    R.string.messages_quick_call_me, R.string.messages_quick_upset,
+    R.string.messages_quick_ok, R.string.messages_quick_coming, R.string.messages_quick_call_me,
 )
 
 private val DOC_MIMES = arrayOf(
@@ -95,41 +106,111 @@ private val DOC_MIMES = arrayOf(
  */
 @Composable
 fun MessagesTab(chat: ChatUi, actions: ChildActions) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(ScreenPadding),
-        verticalArrangement = Arrangement.spacedBy(BlockGap),
-    ) {
-        ScreenHeader(stringResource(R.string.messages_screen_title), stringResource(R.string.messages_subtitle))
-        if (chat.offline) Text(stringResource(R.string.messages_offline), style = MaterialTheme.typography.bodyMedium)
-        LastFromParents(chat, actions)
-        WriteCard(chat, actions)
-        if (chat.others.isNotEmpty()) {
-            Text(
-                stringResource(R.string.messages_history), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            chat.others.forEach { Bubble(it, actions) }
+    val c = ChildThemeColors.current
+    val list = rememberLazyListState()
+    val shown = chat.items.asReversed()
+    val unread = shown.filter { !it.mine && (!it.read || it.id in chat.openedUnread) }
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(chat.loaded, chat.items.firstOrNull()?.id) {
+        if (shown.isNotEmpty()) {
+            val first = unread.firstOrNull()
+            if (!opened || shown.last().mine || !list.canScrollForward) {
+                val index = if (!opened && first != null) shown.indexOf(first) else shown.lastIndex
+                list.scrollToItem(index + 1)
+            }
+            opened = true
         }
+    }
+    Column(Modifier.fillMaxSize().readableWidth().imePadding()) {
+        Surface {
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(color = c.brandSoft, shape = CircleShape) {
+                    Text(stringResource(R.string.chat_family), Modifier.padding(8.dp), fontSize = 22.sp)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.chat_parents), style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() })
+                    if (!c.young) Text(stringResource(R.string.chat_private), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (chat.offline) Text(stringResource(R.string.messages_offline), style = MaterialTheme.typography.bodySmall)
+        if (shown.isEmpty()) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                if (chat.loaded) {
+                    Text(stringResource(R.string.chat_empty), fontSize = 52.sp)
+                    Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.titleSmall)
+                    if (c.young) {
+                        val hello = stringResource(R.string.chat_hello)
+                        Button({ actions.sendMessage(hello) }, enabled = !chat.sending) { Text(hello) }
+                    }
+                }
+            }
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.Bottom)) {
+            item {
+                if (chat.more) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    OutlinedButton(actions::olderMessages, enabled = !chat.loadingOlder) {
+                        Text(stringResource(if (chat.loadingOlder) R.string.chat_loading else R.string.chat_older),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            itemsIndexed(shown, key = { _, m -> m.id }) { index, m ->
+                val date = m.sentWhen
+                val previous = shown.getOrNull(index - 1)?.sentWhen
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (date != null && (previous?.month != date.month || previous.dayOfMonth != date.dayOfMonth)) {
+                        val day = stringResource(R.string.home_message_day_month, date.dayOfMonth, date.month)
+                        Surface(shape = CircleShape, color = c.neutralBg, modifier = Modifier.padding(vertical = 5.dp)) {
+                            Text(when (date.day) {
+                                ParentMessages.Day.TODAY -> stringResource(R.string.chat_today, day)
+                                ParentMessages.Day.YESTERDAY -> stringResource(R.string.chat_yesterday, day)
+                                else -> day
+                            }, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (m.id == unread.firstOrNull()?.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HorizontalDivider(Modifier.weight(1f), color = c.sosText)
+                            Text(pluralStringResource(R.plurals.messages_badge_description, unread.size, unread.size),
+                                Modifier.padding(6.dp), color = c.sosText, style = MaterialTheme.typography.labelSmall)
+                            HorizontalDivider(Modifier.weight(1f), color = c.sosText)
+                        }
+                    }
+                    Bubble(m, actions, m == chat.lastFromParents, m in unread)
+                }
+            }
+        }
+        WriteCard(chat, actions)
     }
 }
 
 @Composable
-private fun LastFromParents(chat: ChatUi, actions: ChildActions) {
+internal fun RoundAction(icon: ImageVector, label: Int, enabled: Boolean = true, send: Boolean = false,
+    modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = ChildThemeColors.current
-    val last = chat.lastFromParents
-    if (last == null) {
-        // Rien tant que la première lecture n'a pas réussi : « aucun message » serait peut-être faux.
-        if (chat.loaded) ChildCard { Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.bodyLarge) }
-        return
-    }
-    ChildCard(color = c.messageBg, borderColor = c.messageBorder, modifier = Modifier.testTag("messages-dernier")) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconBadge(ChildIcons.Message, bg = c.brandSoft, tint = c.brandDark, size = 34.dp, iconSize = 18.dp)
-            Text(meta(last), style = MaterialTheme.typography.labelMedium, color = c.messageTitle)
+    val colors = MaterialTheme.colorScheme
+    FilledIconButton(onClick, modifier.size(if (c.young) 52.dp else 48.dp), enabled = enabled,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (send) c.homeCoran else c.neutralBg,
+            contentColor = if (send) c.onHomeCard else c.neutralInk,
+        )) { Icon(icon, stringResource(label)) }
+}
+
+@Composable
+internal fun ChatSheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = close) {
+        Surface(shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                content()
+                OutlinedButton(close, Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_close)) }
+            }
         }
-        Text(last.body, style = MaterialTheme.typography.headlineSmall)
-        if (last.attachments.isNotEmpty()) AttachmentsList(last.attachments, actions)
-        ListenButton(last.id, last.body)
     }
 }
 
@@ -241,77 +322,54 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
         }
     }
 
-    ChildCard {
-        CardTitle(stringResource(R.string.messages_write_title), ChildIcons.Send, iconBg = c.tealSoft, iconTint = c.tealInk)
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = Conversation.safeTake(it, Conversation.MAX_TEXT) },
-            label = { Text(stringResource(R.string.messages_write_label)) },
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().testTag("messages-champ"),
-        )
-        // Lot B3 : boutons d'ajout par les outils système (aperçu + Envoyer ou Retirer).
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    runCatching { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
-                },
-                enabled = !chat.sending && !preparing,
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = RoundedCornerShape(999.dp),
-            ) { Text(stringResource(R.string.messages_attach_media)) }
-            OutlinedButton(
-                onClick = {
-                    var created: File? = null
-                    runCatching {
-                        val file = MessageAttachments.newCaptureFile(context)
-                        created = file
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
-                        captureFile = file
-                        captureUri = uri
-                        takePicture.launch(uri)
-                    }.onFailure {
-                        MessageAttachments.cleanupCaptureFile(created)
-                        captureFile = null
-                        captureUri = null
-                        attachErr = R.string.messages_attach_err_unavailable
-                    }
-                },
-                enabled = !chat.sending && !preparing,
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = RoundedCornerShape(999.dp),
-            ) { Text(stringResource(R.string.messages_attach_camera)) }
-            OutlinedButton(
-                onClick = {
-                    attachErr = null
-                    // La visibilité des applications peut masquer un dictaphone pourtant disponible.
-                    runCatching {
-                        recordAudio.launch(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION))
-                    }.onFailure {
-                        attachErr = R.string.messages_audio_missing
-                        chooseAudio()
-                    }
-                },
-                enabled = !chat.sending && !preparing && pending.isEmpty(),
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = RoundedCornerShape(999.dp),
-            ) { Text(stringResource(R.string.messages_attach_audio)) }
-            OutlinedButton(
-                onClick = { attachErr = null; chooseAudio() },
-                enabled = !chat.sending && !preparing && pending.isEmpty(),
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = RoundedCornerShape(999.dp),
-            ) { Text(stringResource(R.string.messages_pick_audio)) }
-            OutlinedButton(
-                onClick = {
-                    runCatching { pickDocument.launch(DOC_MIMES) }
+    var attach by remember { mutableStateOf(false) }
+    val ready = !chat.sending && !preparing
+    fun record() {
+        attach = false
+        attachErr = null
+        runCatching { recordAudio.launch(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)) }
+            .onFailure { attachErr = R.string.messages_audio_missing; chooseAudio() }
+    }
+    if (attach) ChatSheet({ attach = false }) {
+        Text(stringResource(R.string.chat_attach), style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilledTonalButton(onClick = {
+                attach = false
+                var created: File? = null
+                runCatching {
+                    val file = MessageAttachments.newCaptureFile(context)
+                    created = file
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+                    captureFile = file
+                    captureUri = uri
+                    takePicture.launch(uri)
+                }.onFailure {
+                    MessageAttachments.cleanupCaptureFile(created)
+                    captureFile = null
+                    captureUri = null
+                    attachErr = R.string.messages_attach_err_unavailable
+                }
+            }) { Text(stringResource(R.string.chat_picture)) }
+            for (video in listOf(false, true)) {
+                FilledTonalButton(onClick = {
+                    attach = false
+                    val type = if (video) ActivityResultContracts.PickVisualMedia.VideoOnly else ActivityResultContracts.PickVisualMedia.ImageOnly
+                    runCatching { pickMedia.launch(PickVisualMediaRequest(type)) }
                         .onFailure { attachErr = R.string.messages_attach_err_unavailable }
-                },
-                enabled = !chat.sending && !preparing,
-                modifier = Modifier.heightIn(min = 44.dp),
-                shape = RoundedCornerShape(999.dp),
-            ) { Text(stringResource(R.string.messages_attach_document)) }
+                }) { Text(stringResource(if (video) R.string.chat_video else R.string.chat_image)) }
+            }
+            FilledTonalButton(onClick = {
+                attach = false
+                runCatching { pickDocument.launch(DOC_MIMES) }
+                    .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+            }) { Text(stringResource(R.string.messages_attach_document)) }
+            FilledTonalButton(onClick = ::record, enabled = pending.isEmpty()) { Text(stringResource(R.string.messages_attach_audio)) }
+            FilledTonalButton(onClick = { attach = false; attachErr = null; chooseAudio() }, enabled = pending.isEmpty()) {
+                Text(stringResource(R.string.messages_pick_audio))
+            }
         }
+    }
+    Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
         if (pending.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 pending.forEach { f ->
@@ -348,7 +406,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                                     }
                                 }
                             }
-                            TextButton(onClick = {
+                            TextButton(enabled = ready, onClick = {
                                 pending = pending.filterNot { it.id == f.id }
                                 if (pending.isEmpty()) MessageAttachments.cleanupCaptureDir(context)
                             }) {
@@ -364,21 +422,46 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
 
-        val canSend = !chat.sending && !preparing && (Conversation.clean(text) != null || pending.isNotEmpty())
-        PrimaryButton(
-            stringResource(if (chat.sending) R.string.messages_sending else R.string.messages_send),
-            onClick = {
-                val clean = Conversation.clean(text)
-                if (pending.isNotEmpty()) {
-                    actions.sendMessageWithAttachments(clean ?: defaultCaption, pending)
-                } else if (clean != null) {
-                    actions.sendMessage(clean)
+        if (pending.isEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
+                QUICK.forEach { res ->
+                    val message = stringResource(res)
+                    OutlinedButton({ actions.sendMessage(message) }, enabled = ready,
+                        contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(message, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-            },
-            icon = ChildIcons.Send,
-            enabled = canSend,
-            modifier = Modifier.fillMaxWidth().testTag("messages-envoyer"),
-        )
+            }
+        }
+        Surface {
+            Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                RoundAction(ChildIcons.Add, R.string.chat_attach, ready) { attach = true }
+                Surface(Modifier.weight(1f), shape = RoundedCornerShape(26.dp), color = c.neutralBg) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = Conversation.safeTake(it, Conversation.MAX_TEXT) },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.neutralInk),
+                        maxLines = 3, enabled = !chat.sending,
+                        modifier = Modifier.testTag("messages-champ").padding(horizontal = 12.dp, vertical = 12.dp),
+                        decorationBox = { inner ->
+                            if (text.isEmpty()) Text(stringResource(R.string.messages_write_label),
+                                style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            inner()
+                        },
+                    )
+                }
+                RoundAction(ChildIcons.Microphone, R.string.messages_attach_audio, ready && pending.isEmpty()) { record() }
+                RoundAction(ChildIcons.Send, if (chat.sending) R.string.messages_sending else R.string.messages_send,
+                    ready && (Conversation.clean(text) != null || pending.isNotEmpty()), send = true,
+                    modifier = Modifier.testTag("messages-envoyer")) {
+                    val clean = Conversation.clean(text)
+                    if (pending.isNotEmpty()) actions.sendMessageWithAttachments(clean ?: defaultCaption, pending)
+                    else if (clean != null) actions.sendMessage(clean)
+                }
+            }
+        }
         val status = when {
             chat.sendFailed -> R.string.messages_send_failed
             !chat.sending && chat.sentCount > 0 -> R.string.messages_sent
@@ -390,16 +473,6 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 color = if (chat.sendFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("messages-etat"),
             )
-        }
-        Text(stringResource(R.string.messages_quick_label), style = MaterialTheme.typography.labelMedium, color = c.inkSecondary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            QUICK.forEach { res ->
-                val message = stringResource(res)
-                OutlinedButton(
-                    onClick = { actions.sendMessage(message) }, enabled = !chat.sending,
-                    modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(999.dp),
-                ) { Text(message) }
-            }
         }
     }
 }
@@ -464,26 +537,27 @@ private fun AttachmentsList(items: List<MessageAttachments.AttachmentUi>, action
 
 /** Un message passé : ceux des parents à gauche, ceux de l'enfant à droite ; l'auteur est toujours écrit. */
 @Composable
-private fun Bubble(m: ChatMessageUi, actions: ChildActions) {
+private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unread: Boolean) {
     val c = ChildThemeColors.current
     val shape = if (m.mine) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     } else {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
-    val side = if (m.mine) Modifier.padding(start = 32.dp) else Modifier.padding(end = 32.dp)
-    Surface(
-        modifier = side.fillMaxWidth(),
-        shape = shape,
-        color = if (m.mine) c.brandSoft else c.messageBg,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, if (m.mine) c.border else c.messageBorder),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(meta(m), style = MaterialTheme.typography.labelSmall, color = if (m.mine) c.brandDark else c.messageTitle)
-            Text(m.body, style = MaterialTheme.typography.bodyLarge)
-            if (m.attachments.isNotEmpty()) AttachmentsList(m.attachments, actions)
-            if (!m.mine) ListenButton(m.id, m.body)
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        Surface(
+            modifier = Modifier.widthIn(max = 310.dp).then(if (last) Modifier.testTag("messages-dernier") else Modifier),
+            shape = shape,
+            color = if (m.mine) c.homeMessage else MaterialTheme.colorScheme.surface,
+            contentColor = if (m.mine) c.onHomeCard else MaterialTheme.colorScheme.onSurface,
+            border = if (m.mine) null else BorderStroke(if (unread) 2.dp else 1.dp, if (unread) c.sosText else c.border),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(m.body, style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+                if (m.attachments.isNotEmpty()) AttachmentsList(m.attachments, actions)
+                Text(meta(m), style = MaterialTheme.typography.labelSmall, fontSize = 12.sp)
+                if (c.young && !m.mine) ListenButton(m.id, m.body)
+            }
         }
     }
 }

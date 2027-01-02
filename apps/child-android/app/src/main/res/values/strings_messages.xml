@@ -62,4 +62,19 @@
     <string name="messages_attach_err_audio_len">Ce message vocal dépasse 60 secondes.</string>
     <string name="messages_attach_err_duration">Impossible de vérifier la durée de ce média. Choisis un autre fichier.</string>
     <string name="messages_attach_err_unavailable">Aucun outil disponible sur cet appareil pour cette pièce jointe.</string>
+    <string name="chat_parents">Papa et Maman</string>
+    <string name="chat_private">Seulement entre vous</string>
+    <string name="chat_older">Voir les messages plus anciens</string>
+    <string name="chat_loading">Chargement des messages…</string>
+    <string name="chat_today">Aujourd’hui · %1$s</string>
+    <string name="chat_yesterday">Hier · %1$s</string>
+    <string name="chat_hello">👋 Bonjour !</string>
+    <string name="chat_family">👨‍👩‍👧</string>
+    <string name="chat_empty">💌</string>
+    <string name="chat_more">Plus</string>
+    <string name="chat_close">Fermer</string>
+    <string name="chat_attach">Joindre</string>
+    <string name="chat_video">Une vidéo</string>
+    <string name="chat_image">Une image</string>
+    <string name="chat_picture">Prendre une photo</string>
 </resources>

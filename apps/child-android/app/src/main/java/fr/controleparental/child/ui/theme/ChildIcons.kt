@@ -97,6 +97,12 @@ object ChildIcons {
                 "c0 2.3 1.5 4 3 5.5l7 7z",
         )
     }
+    val Add by lazy { icon("add", "M4 12h16M12 4v16") }
+    val Microphone by lazy { icon("microphone", "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11v1a7 7 0 0 0 14 0v-1M12 19v3") }
+    val Smile by lazy { icon("smile", circle(12f,12f,9f), "M8 14q4 5 8 0M9 9v1M15 9v1") }
+    val More by lazy { icon("more", "M12 5v.1M12 12v.1M12 19v.1", stroke = 3.5f) }
+    val Search by lazy { icon("search", circle(10f,10f,7f), "M15 15l6 6") }
+    val Close by lazy { icon("close", "M5 5l14 14M5 19L19 5") }
     val Send by lazy { icon("send", "m22 2-7 20-4-9-9-4z", "M22 2 11 13") }
     val Bell by lazy { icon("bell", "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0") }
     val Text by lazy { icon("text", "M4 7V5h16v2M9 19h6M12 5v14") }

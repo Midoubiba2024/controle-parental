@@ -3,6 +3,7 @@ package fr.controleparental.child.enforce
 import android.content.Context
 import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.ui.model.Conversation
+import fr.controleparental.child.ui.model.ChatPage
 import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.MessageAttachments
@@ -225,18 +226,23 @@ class PolicyClient(private val store: SupervisionStore) {
      * messages reçus par une commande. null : lecture impossible (hors ligne). `sentWhen` reste à
      * calculer par l'écran (il dépend de l'heure affichée).
      */
-    suspend fun conversation(): List<ChatMessageUi>? {
+    suspend fun conversation(before: ChatMessageUi? = null): ChatPage? {
         val e = store.load() ?: return null
         val since = URLEncoder.encode(ParentMessages.iso(ParentMessages.floorMs(null, store.enrolledAt)), "UTF-8")
-        val tail = "&created_at=gt.$since&order=created_at.desc&limit=${Conversation.MAX_SHOWN}"
-        val threadRes = client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at,source_command_id")
-        val thread = rows(
-            if (isMissingColumn(threadRes, "source_command_id"))
-                client.get("messages", "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at")
-            else threadRes,
-        ) ?: return null
-        // Reçus par CET appareil seulement ; illisibles : le fil s'affiche sans eux.
-        val commands = rows(client.get(
+        val cursor = before?.let {
+            val at = URLEncoder.encode(it.createdAt, "UTF-8")
+            "&or=(created_at.lt.$at,and(created_at.eq.$at,id.lt.${it.id}))"
+        }.orEmpty()
+        val tail = "&created_at=gt.$since$cursor&order=created_at.desc,id.desc&limit=${Conversation.MAX_SHOWN + 1}"
+        val base = "child_id=eq.${e.childId}$tail&select=id,body,sender,created_at,read_at"
+        var response = client.get("messages", "$base,source_command_id,reply_to,child_hidden_at")
+        val modern = !isMissingColumn(response, "reply_to")
+        if (!modern) response = client.get("messages", "$base,source_command_id")
+        if (isMissingColumn(response, "source_command_id")) response = client.get("messages", base)
+        val thread = rows(response) ?: return null
+        // Depuis 0121 la table messages fait foi. Une commande brute ferait réapparaître
+        // le contenu d'un miroir masqué, y compris depuis un autre téléphone.
+        val commands = if (modern) JSONArray() else rows(client.get(
             "commands", "child_id=eq.${e.childId}&device_id=eq.${e.deviceId}&type=eq.message&status=eq.acked$tail&select=id,payload,created_at",
         )) ?: JSONArray()
         val mirroredCommandIds = thread.objects().mapNotNull { o ->
@@ -270,11 +276,13 @@ class PolicyClient(private val store: SupervisionStore) {
                 )
             }
         }
-        return Conversation.merge(
+        val combined = Conversation.combine(
             thread.objects().mapNotNull { o ->
                 val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
                 val id = o.optString("id")
-                ChatMessageUi(id, o.optString("body"), o.optString("sender") == "child", sent, !o.isNull("read_at"), attachments = byMsg[id].orEmpty())
+                ChatMessageUi(id, o.optString("body"), o.optString("sender") == "child", sent, !o.isNull("read_at"), createdAt = o.getString("created_at"),
+                    sourceCommandId = o.optString("source_command_id").takeUnless { o.isNull("source_command_id") },
+                    attachments = byMsg[id].orEmpty())
             },
             commands.objects().mapNotNull { o ->
                 val cid = o.optString("id")
@@ -282,9 +290,10 @@ class PolicyClient(private val store: SupervisionStore) {
                 val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
                 val body = o.optJSONObject("payload")?.let(CommandPolicy::messageOf) ?: return@mapNotNull null
                 // Déjà affiché à sa réception, avec son propre « J'ai lu » : jamais compté comme nouveau.
-                ChatMessageUi(cid, body, mine = false, sentAtMs = sent, read = true)
+                ChatMessageUi(cid, body, mine = false, sentAtMs = sent, read = true, createdAt = o.getString("created_at"))
             },
         )
+        return ChatPage(combined.take(Conversation.MAX_SHOWN), combined.size > Conversation.MAX_SHOWN, modern)
     }
 
     /** Lot B3 : envoie un message avec ses pièces jointes et purge les anciens fichiers expirés. */

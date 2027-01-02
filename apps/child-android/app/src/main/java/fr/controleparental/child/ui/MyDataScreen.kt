@@ -116,6 +116,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -311,14 +313,35 @@ fun MyDataScreen(
         }
     }
     val chatLifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    suspend fun readMessages() {
-        val items = runCatching { messageClient.conversation() }.getOrNull()
-        if (items == null) { chat = chat.copy(offline = true); return }
-        chat = chat.copy(items = items, loaded = true, offline = false)
-        if (tab != ChildTab.MESSAGES) return
+    val chatLock = remember { Mutex() }
+    suspend fun readMessages(older: Boolean = false, opening: Boolean = false) = chatLock.withLock {
+        val before = if (older) chat.items.lastOrNull() else null
+        val page = runCatching { messageClient.conversation(before) }.getOrNull()
+        if (page == null) {
+            chat = chat.copy(offline = true, loadingOlder = false)
+            return@withLock
+        }
+        // Remplacer toute la tranche relue, y compris les messages disparus du serveur.
+        val previous = when {
+            older -> chat.items
+            opening || !page.more -> emptyList()
+            else -> chat.items.dropWhile { old ->
+                val end = page.items.last()
+                val time = java.time.OffsetDateTime.parse(old.createdAt).toInstant()
+                    .compareTo(java.time.OffsetDateTime.parse(end.createdAt).toInstant())
+                time > 0 || (time == 0 && old.id >= end.id)
+            }
+        }
+        val items = Conversation.combine(page.items, previous)
         val unread = items.filter { !it.mine && !it.read }
-        if (unread.isEmpty() || !runCatching { messageClient.markMessagesRead(unread.map { it.id }) }.getOrDefault(false)) return
+        val opened = if (tab == ChildTab.MESSAGES) {
+            ((if (opening) emptySet() else chat.openedUnread) + unread.map { it.id }).intersect(items.map { it.id }.toSet())
+        } else emptySet()
+        chat = chat.copy(items = items, loaded = true, offline = false, loadingOlder = false, modern = page.modern,
+            more = if (!older && previous.isNotEmpty()) chat.more else page.more, openedUnread = opened)
+        if (tab != ChildTab.MESSAGES || unread.isEmpty()) return@withLock
         val ids = unread.map { it.id }.toSet()
+        if (!ids.chunked(50).all { messageClient.markMessagesRead(it) }) return@withLock
         chat = chat.copy(items = chat.items.map { if (it.id in ids) it.copy(read = true) else it })
         // Lus : ils ne seront plus notifiés (+ 1 ms : le serveur date au millionième), et leurs notifications s'en vont.
         val newest = unread.maxOf { it.sentAtMs }
@@ -328,8 +351,10 @@ fun MyDataScreen(
     }
     LaunchedEffect(chatLifecycle, tab) {
         chatLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var opening = true
             while (true) {
-                readMessages()
+                readMessages(opening = opening)
+                opening = false
                 delay(if (tab == ChildTab.MESSAGES) 5_000 else 15_000)
             }
         }
@@ -1017,6 +1042,12 @@ fun MyDataScreen(
         }
 
         override fun openMessages() { tab = ChildTab.MESSAGES; compliance.close() }
+
+        override fun olderMessages() {
+            if (chat.loadingOlder || !chat.more) return
+            chat = chat.copy(loadingOlder = true)
+            scope.launch { readMessages(older = true) }
+        }
 
         override fun sendMessage(text: String) {
             if (chat.sending) return
