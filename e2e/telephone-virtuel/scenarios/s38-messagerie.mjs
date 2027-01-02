@@ -98,9 +98,11 @@ export default {
         await disparu(SAC);
         await jusqua(() => masque(sac.id), { delai: 15_000, quoi: "le message masqué côté serveur" });
         exiger((await chezLeParent(`id=eq.${sac.id}`)).length === 1, "Le parent n'a plus le message effacé par l'enfant.");
+        await tel.relancerAppli();
         await onglet();
-        exiger(await resteAbsent(() => affiche(SAC), { duree: 8_000 }), "Le message effacé réapparaît à la relecture.");
-        return "Retiré du téléphone, gardé par le parent.";
+        await jusqua(() => affiche(QUESTION), { delai: 20_000, pas: 1_000, quoi: "la conversation relue après redémarrage" });
+        exiger(await resteAbsent(() => affiche(SAC), { duree: 8_000 }), "Le message effacé réapparaît après redémarrage.");
+        return "Retiré du téléphone (même après redémarrage), gardé par le parent.";
       });
 
       await verifier("S38.6", async () => {
