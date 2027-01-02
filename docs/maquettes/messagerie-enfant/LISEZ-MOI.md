@@ -15,6 +15,8 @@ Tom (12 ans). Elle montre l'intention, aucun code d'application.
 - Appui long : réagir d'un cœur, ou répondre à un message précis (le message cité s'affiche au-dessus de la réponse).
 - La conversation s'ouvre sur le premier message non lu, sans cacher les autres : une réponse n'a de sens qu'avec ce
   qui la précède. « Non lus » reste à un appui.
+- Smileys et émojis : un bouton dans la barre où l'on écrit, à 6 ans comme à 12 ans (demande du parent, 2 janvier). Même
+  liste que dans l'application parent, rangée en groupes, avec les derniers utilisés ; plus gros à 6 ans.
 - Vidéo : 30 secondes et 20 Mo au plus ; document : 10 Mo ; vocal : 60 secondes (limites déjà décidées).
 - Ni SOS ni 112 ici : ils restent sur l'Accueil.
 
