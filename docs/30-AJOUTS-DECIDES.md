@@ -113,6 +113,8 @@ Plus tard :
 
 ## 5. Application parent
 
+- 🔨 Les alertes s'ouvrent sur « Non lues », partout où une liste distingue le lu du non lu ; « Toutes » à un appui ; un SOS en cours reste toujours affiché (PR #107)
+- 🔨 « Ce mois-ci » ouvre toujours le mois en cours (PR #107)
 - ⬜ Accueil : « Tout va bien » ou « 2 choses à regarder », avec le lien direct
 - ⬜ n° 28 : les enfants côte à côte sur l'accueil
 - ⬜ Une couleur et une image par enfant sur toutes les pages
