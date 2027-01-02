@@ -75,6 +75,11 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
         }
     }
 
+    /** Indices UTF-16 dans le paragraphe d’origine, sans ornement ni numéro. */
+    fun words(aya: AyaPart): List<IntRange> = Regex("[^\\s\u00a0۞۩]+")
+        .findAll(plain.substring(aya.start, aya.textEnd))
+        .map { (aya.start + it.range.first)..(aya.start + it.range.last) }.toList()
+
     fun activeRules(includeNaturalMadd: Boolean): List<RuleSpan> =
         if (includeNaturalMadd) rules + naturalMadd else rules
 
@@ -116,7 +121,7 @@ private fun CoranPage.brush(layout: TextLayoutResult, base: Color, dark: Boolean
 }
 
 /** getOffsetForPosition renvoie le curseur le plus proche, parfois APRÈS la lettre touchée. */
-private fun TextLayoutResult.letterAt(point: Offset): Int? {
+internal fun TextLayoutResult.letterAt(point: Offset): Int? {
     val line = getLineForVerticalPosition(point.y)
     if (point.x !in getLineLeft(line)..getLineRight(line)) return null
     val cursor = getOffsetForPosition(point)
@@ -152,7 +157,8 @@ internal fun PageParagraph(
     val display = remember(page, ink) { page.display(ink) }
     val tap by rememberUpdatedState(onTap)
     val paragraph = if (basmala) Modifier else Modifier.testTag("coran-paragraphe-" + page.ayas.first().number)
-    Box(paragraph.fillMaxWidth().pointerInput(page, ui.colors, ui.naturalMadd, width, textStyle, LocalDensity.current) {
+    val tracked = if (basmala) paragraph else paragraph.trackParagraph(page, result)
+    Box(tracked.fillMaxWidth().pointerInput(page, ui.colors, ui.naturalMadd, width, textStyle, LocalDensity.current) {
         detectTapGestures { point ->
             val at = layout?.letterAt(point) ?: return@detectTapGestures
             val aya = page.ayas.firstOrNull { at in it.start until it.end } ?: return@detectTapGestures

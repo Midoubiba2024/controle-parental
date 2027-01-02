@@ -79,12 +79,13 @@ class CoranLibraryTest {
     fun chaqueAyaDuParagrapheAfficheConserveTousLesOctetsDuCsv() {
         val lignes = File(assets, "hafs-texte.csv").readLines().drop(1)
         val reperes = File(assets, "hafs-reperes.txt").readBytes()
-        assertEquals("6ebac281a5dcec2936a5f7d81a5d6d08dbca6e691763a785582ba58989e877d2", empreinte("SHA-256", reperes))
+        assertEquals("16f9156d8618e42d27dc0b57b96483c5e895b66deba6613ef3751d1ff7ecef1a", empreinte("SHA-256", reperes))
         assertEquals(listOf("Al-Fatiha", "Al-Baqara", "An-Nisa"), listOf(1, 2, 4).map { index.sura(it).phonetic })
         assertTrue(index.suras.all { it.phonetic.matches(Regex("[a-zA-Z '-]+")) })
         var rang = 0
         var sansRegleSource = 0
         var sansAucuneCouleur = 0
+        val rules = mutableSetOf<Tajwid>()
         val pages = mutableSetOf<Int>()
         for (s in index.suras) for (portion in coran.pages(s)) {
             val page = CoranPage(coran, s.number, portion)
@@ -99,7 +100,12 @@ class CoranLibraryTest {
                 assertEquals(rang, index.position(ref))
                 val original = lignes[rang++].split('"')[7]
                 assertArrayEquals(ref.toString(), original.toByteArray(), affiche.text.substring(aya.start, aya.textEnd).toByteArray())
+                val mots = page.words(aya)
+                assertTrue(mots.isNotEmpty())
+                assertEquals(original.filterNot { it.isWhitespace() || it in "۞۩" },
+                    mots.joinToString("") { affiche.text.substring(it) })
                 val marques = coran.marks(ref)
+                rules += marques.spans.map { it.rule }
                 if (marques.spans.isEmpty()) {
                     sansRegleSource++
                     if (marques.naturalMadd.isEmpty()) sansAucuneCouleur++
@@ -107,6 +113,8 @@ class CoranLibraryTest {
                 pages += marques.page
             }
         }
+        assertEquals(18, rules.size)
+        assertEquals(Tajwid.entries.toSet(), rules)
         assertEquals(6236, rang)
         assertEquals(63, sansRegleSource)
         assertEquals(17, sansAucuneCouleur)
@@ -159,7 +167,7 @@ class CoranLibraryTest {
         assertEquals(10, coran.marks(AyaRef(32, 3)).spans.size)
 
         // Alignements partiels : mots alignés colorés (ex. 96:19 : وَٱقۡتَرِب coloré, وَٱسۡجُدۡۤ omis).
-        assertEquals(listOf(Tajwid.SILENT, Tajwid.QALQALA, Tajwid.QALQALA), coran.marks(AyaRef(96, 19)).spans.map { it.rule })
+        assertEquals(listOf(Tajwid.WASL, Tajwid.QALQALA, Tajwid.QALQALA), coran.marks(AyaRef(96, 19)).spans.map { it.rule })
         val alaq19 = coran.text(AyaRef(96, 19))
         val sajdahWord = alaq19.indexOf("وَٱسۡجُدۡۤ")
         assertTrue(sajdahWord >= 0)

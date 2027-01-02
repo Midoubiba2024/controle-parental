@@ -45,7 +45,7 @@ l'empreinte du texte et de la police, et qu'aucune aya ne manque ni ne change de
 Chaque son est comparé à l'empreinte publiée par EveryAyah avant d'être joué : un fichier coupé ou
 modifié n'est ni récité ni gardé.
 
-## Mon Coran — première relecture du 1er janvier 2027
+## Mon Coran — relecture du 2 janvier 2027
 
 Le texte Hafs reste intact. [Le générateur](../outils/coran/tajwid.py) place dans un fichier
 séparé la page et les plages de couleurs. Pour chaque aya il vérifie la référence, isole la
@@ -93,10 +93,39 @@ la dernière couleur est visible et le toucher donne les deux règles.
   de liste) ou « Comme un livre » (pages de Médine tournées de gauche à droite, effet léger coupé
   automatiquement si le système réduit les animations, défilement vertical dans la page en cas de
   zoom, conservation de la page lue au changement de mode, proposition de la sourate précédente /
-  suivante aux extrémités sans chargement automatique). Le plein écran et le compteur restent pour
-  la suite.
+  suivante aux extrémités sans chargement automatique). Chaque page montre la partie de la
+  sourate ouverte. « Lire en grand » garde « Sortir » et le zoom à deux doigts.
+- L’appui long puis le glissement étend la sélection dans la sourate, avec deux poignées et
+  défilement au bord. Dans le livre, le glissement vertical reste dans la page. « Jusqu’à l’aya »
+  permet aussi d’étendre le choix. Les indices des mots excluent les numéros et ornements.
+- Le compteur, éteint par défaut, additionne le temps dans le lecteur au premier plan, écran
+  allumé. Le total seul reste dans les préférences privées du téléphone, sans envoi.
+  Le compteur est en pause dans la liste et dans la légende.
 
-Relancer `python -B outils/coran/tajwid.py` pour reproduire les repères et le rapport.
+### Recoupe et rendu
+
+Les 9 028 balises `madda_normal` de [Quran.com](https://api.quran.com/api/v4/quran/verses/uthmani_tajweed)
+portent sur de petites lettres ou variantes graphiques (5 632 `ٰ`, 1 503 `ٲ`, 1 066 `ۥ`,
+793 `ۦ`, 34 `ۧ`). La couche commune retient 8 921 repères de cette classe. Aucune balise
+ne vise directement un ا و ي plein. Les 27 016 ajouts sont donc calculés, sans confirmation
+individuelle par cette API. Voir [Diyanet, p. 102](https://yayin.diyanet.gov.tr/File/Download?id=526&path=kuran_ogreniyorum_elif_ba_ingilizce.pdf)
+et [les conditions de la liaison](https://noureddinacademy.com/natural-madd-rules/).
+
+Les 32 écarts de graphie sont répartis ainsi (les mots divergents sont exclus du transfert) :
+
+- Trait de prosternation ۤ en 7:206, 13:15, 16:49, 17:107, 19:58, 22:18, 22:77, 25:60,
+  27:25, 32:15, 38:24, 41:37, 53:62, 84:21 et 96:19.
+- Petit sīn ۜ en 18:1, 36:52, 69:28, 75:27, 83:14, position différente en 52:37.
+- Espaces de بعد ما en 2:181, 8:6 et 13:37, de لوما en 15:7, de مالي en 27:20 et 36:22.
+- Hamza en 2:72, signe ۫ ou ۬ en 12:11, yā en 12:39 et 12:41, petit wāw et madda en 17:7.
+
+Le thème reprend les familles du [mushaf de Dar Al-Maarifah](https://www.salaf-as-salih.nl/koran/tajweed)
+avec des teintes adaptées au contraste. « Tous les détails » et le toucher distinguent les
+18 règles, même si deux partagent une teinte. Un seul pinceau par paragraphe aligné à droite.
+HarfBuzz désactive `calt` sur les 172 mots où un dessin franchirait une limite de couleur,
+y compris pour la couche calculée. Les mêmes mots conservent cette forme sans les couleurs.
+
+Avec `uharfbuzz==0.57.0`, relancer `python -B outils/coran/tajwid.py` pour reproduire les repères et le rapport.
 Le script vérifie les empreintes des quatre sources et du CSV. Les couleurs, activées par
 défaut, se coupent dans « Tajwid ». Le choix reste sur le téléphone.
 
@@ -106,7 +135,7 @@ défaut, se coupent dans « Tajwid ». Le choix reste sur le téléphone.
 |---|---|---|
 | Texte et police Hafs v20 | Complexe du roi Fahd, par [QuranEnc.com](https://quranenc.com/en/home/api) | police et texte prévus l'un pour l'autre, proposés aux applications ; rien n'est modifié ; source citée dans l'écran |
 | Noms, transcription simplifiée, nombre d’ayas, lieu et 604 pages de Médine | [Tanzil Project](https://tanzil.net/docs/quran_metadata), [XML v1.0](https://tanzil.net/res/text/metadata/quran-data.xml) | CC BY selon le XML, source et adaptation citées |
-| Tajwid Hafs | [cpfair, annotations JSON](https://github.com/cpfair/quran-tajweed/tree/496f71cd191da00fa2a37ded79dbbddb033bb0ad#using-the-tajweed-json-file) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), attribution, positions adaptées à Hafs, règles regroupées, écarts exclus |
+| Tajwid Hafs | [cpfair, annotations JSON](https://github.com/cpfair/quran-tajweed/tree/496f71cd191da00fa2a37ded79dbbddb033bb0ad#using-the-tajweed-json-file) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), attribution, positions adaptées à Hafs, 18 règles, écarts exclus |
 | Sens des mots | « السراج في بيان غريب القرآن », Muhammad Al-Khudayri, par [Quranpedia.net](https://quranpedia.net), version 2026-12-26 | gratuit dans les applications ; republier les données exige de citer Quranpedia.net, avec le lien et la version |
 | Récitation | Mahmoud Khalil Al-Husary, murattal, 64 kbit/s, [EveryAyah.com](https://everyayah.com) | selon [QUL](https://qul.tarteel.ai/resources/recitation/mahmoud-khalil-al-husary-murattal?tab=licence) : écoute personnelle permise, **vente interdite**, copie sur un autre serveur à demander |
 
@@ -123,10 +152,3 @@ l'éditeur. À vérifier auprès d'eux avant une diffusion plus large que la fam
 plus = des fichiers et une ligne ; les écrans et les réglages de l'enfant ne changent pas. Une
 autre lecture peut découper les ayas autrement : elle aura aussi son propre `sourates.txt`.
 Aucun choix n'est affiché tant qu'il n'y en a qu'un.
-
-## Suite de « Mon Coran » sans micro (temps 2)
-
-- Tajwid : distinguer les 18 règles de la source, avec une légende par familles puis « Tous les détails ». Citer le mushaf de référence pour les couleurs. Étudier les écarts un à un, sans deviner de règle.
-- Sélection : par appui long puis glissement, avec poignées et défilement au bord. Garder l'appui simple, le glissé rapide et les boutons TalkBack. Repérer les mots pour une révélation ultérieure.
-- Compteur de lecture : local, facultatif, éteint par défaut ; il ne compte que sourate ouverte et écran allumé.
-- « Défiler » par défaut ou « Comme un livre », choix local. Tourner de gauche à droite avec un effet léger, désactivable par le système. Faire défiler la page en cas de zoom.

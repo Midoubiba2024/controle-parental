@@ -72,7 +72,7 @@ Sans micro :
 - ⬜ n° 21 : marque-pages, et aller directement à une aya
 - ⬜ n° 32 : rappel du moment de Coran, à l'heure choisie
 - 🔨 n° 34 : au choix de l'enfant, lire « comme un livre » en tournant les pages, ou « défiler » comme aujourd'hui
-- ⬜ n° 39 : Coran en grand, sans rien autour, avec « Sortir » toujours visible
+- 🔨 n° 39 : Coran en grand, sans rien autour, avec « Sortir » toujours visible
 - ⬜ n° 42 : explications des ayas selon l'âge, seulement d'une source reconnue et vérifiée, séparées du texte
 - ⬜ Écouter le sens des mots (pas seulement le lire)
 - ⬜ Durée du silence réglable

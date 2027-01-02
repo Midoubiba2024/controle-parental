@@ -58,6 +58,7 @@ import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.tabs.CoranActions
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
+import fr.controleparental.child.ui.tabs.ReadingClock
 import fr.controleparental.child.ui.tabs.animationsReduced
 import fr.controleparental.child.ui.tabs.pageTurnEffect
 import fr.controleparental.child.ui.theme.ChildTheme
@@ -93,6 +94,7 @@ class CoranTabTest {
         override fun showMeanings(on: Boolean) { ui = ui!!.copy(showMeanings = on) }
         override fun colors(on: Boolean) { ui = ui!!.copy(colors = on) }
         override fun naturalMadd(on: Boolean) { ui = ui!!.copy(naturalMadd = on) }
+        override fun timer(on: Boolean) { ui = ui!!.copy(timer = on) }
         override fun bookMode(on: Boolean) { ui = ui!!.copy(bookMode = on) }
         override fun repeat(on: Boolean) { ui = ui!!.copy(repeat = on) }
         override fun textSize(size: Int) { ui = ui!!.copy(textSize = size) }
@@ -466,6 +468,61 @@ class CoranTabTest {
         compose.waitForIdle()
         assertEquals(1, combien("coran-sourate-precedente"))
         assertEquals(0, combien("coran-sourate-suivante"))
+    }
+
+    @Test fun tempsSeulementPendantLaLectureEcranAllume() {
+        val clock = ReadingClock(4000)
+        assertEquals(4000L, clock.sample(0, true, true))
+        assertEquals(6000L, clock.sample(2000, true, true))
+        assertEquals(6000L, clock.sample(9000, true, false))
+        assertEquals(6000L, clock.sample(19000, true, true))
+        assertEquals(6500L, clock.sample(19500, false, true))
+        assertEquals(6500L, clock.sample(22000, false, true))
+    }
+
+    @Test fun compteurFacultatifEtSortirResteVisible() {
+        afficher(CoranFixtures.ui().copy(open = 1))
+        assertEquals(0, combien("coran-temps"))
+        compose.onNodeWithTag("coran-compteur").performScrollTo().performClick()
+        compose.onNodeWithTag("coran-temps").assertIsDisplayed()
+        compose.onNodeWithTag("coran-grand").performClick()
+        compose.onNodeWithTag("coran-lecture").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("coran-sortir").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("coran-compteur").performScrollTo().performClick()
+        assertEquals(0, combien("coran-temps"))
+    }
+
+    @Test fun lesDixHuitReglesDansLaLegende() {
+        afficher(CoranFixtures.ui().copy(open = 1))
+        compose.onNodeWithTag("coran-tajwid").performClick()
+        compose.onNodeWithTag("coran-details").performScrollTo().performClick()
+        compose.onNodeWithText(contexte.getString(R.string.coran_solar)).performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-details.png")
+    }
+
+    @Test fun appuiLongEtGlissementEnDefilant() = selectionAuDoigt(false)
+    @Test fun appuiLongEtGlissementDansLeLivre() = selectionAuDoigt(true)
+
+    private fun selectionAuDoigt(livre: Boolean) {
+        afficher(CoranFixtures.ui().copy(open = 1, bookMode = livre, textSize = 22))
+        val root = compose.onRoot()
+        fun centre(n: Int) = compose.onNodeWithTag("coran-aya-" + n).fetchSemanticsNode().boundsInRoot.center
+        val debut = centre(1)
+        val fin = centre(3)
+        root.performTouchInput {
+            down(debut)
+            advanceEventTime(750)
+            moveTo(debut)
+            moveTo(fin)
+            up()
+        }
+        compose.onNodeWithTag("coran-aya-1").assertIsSelected()
+        compose.onNodeWithTag("coran-aya-2").assertIsSelected()
+        compose.onNodeWithTag("coran-aya-3").assertIsSelected()
+        assertEquals(1..3, ui!!.selection)
+        root.captureRoboImage("build/outputs/roborazzi/coran-selection-$livre.png")
+        compose.onNodeWithTag("coran-moins").performScrollTo().performClick()
+        assertEquals(1..2, ui!!.selection)
     }
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size

@@ -125,6 +125,7 @@ internal fun BookReader(
     ui: CoranUi,
     lineWidth: Float,
     initialPageIndex: Int,
+    full: Boolean,
     onPageChanged: (Int) -> Unit,
     actions: CoranActions,
     onRules: (List<Tajwid>) -> Unit,
@@ -165,7 +166,7 @@ internal fun BookReader(
         val mushafPage = library.marks(AyaRef(sura.number, currentRange.first)).page
         val hasNext = currentPage < ranges.lastIndex
         val hasPrev = currentPage > 0
-        Row(
+        if (!full) Row(
             Modifier.readableWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -224,6 +225,7 @@ internal fun BookReader(
             val range = ranges[pageIndex]
             val page = remember(library, sura, range) { CoranPage(library, sura.number, range) }
             val pageScroll = rememberScrollState()
+            val geometry = remember(page) { SelectionGeometry() }
             var layout by remember(page, pageLineWidth, ui.textSize) { mutableStateOf<TextLayoutResult?>(null) }
             var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
             var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -231,7 +233,7 @@ internal fun BookReader(
 
             // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
             LaunchedEffect(target, layout, pageIndex, pagerState.currentPage) {
-                if (pageIndex != pagerState.currentPage || target == null || target !in range) return@LaunchedEffect
+                if (geometry.anchor != null || pageIndex != pagerState.currentPage || target == null || target !in range) return@LaunchedEffect
                 val res = layout ?: return@LaunchedEffect
                 val viewport = pageScroll.viewportSize
                 if (viewport <= 0) return@LaunchedEffect
@@ -249,7 +251,7 @@ internal fun BookReader(
             }
 
             val shape = RoundedCornerShape(16.dp)
-            Box(
+            SelectionSurface(
                 Modifier
                     .fillMaxSize()
                     .readableWidth()
@@ -266,6 +268,10 @@ internal fun BookReader(
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, c.border, shape),
+                geometry, pageScroll, ui.selection, {
+                    onRules(emptyList())
+                    actions.select(it)
+                },
             ) {
                 Column(
                     Modifier
@@ -276,7 +282,7 @@ internal fun BookReader(
                         .testTag("coran-page-contenu-$pageIndex"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (pageIndex == 0 && sura.number > 1) {
+                    if (!full && pageIndex == 0 && sura.number > 1) {
                         AdjacentSuraCard(
                             label = stringResource(R.string.coran_prev_sura),
                             sura = ui.index.sura(sura.number - 1),
@@ -294,6 +300,7 @@ internal fun BookReader(
                     }
                     Box(Modifier.fillMaxWidth().onGloballyPositioned { paragraphOrigin = it.positionInRoot() }) {
                         PageParagraph(page, ui, pageLineWidth, onLayout = { layout = it }) { aya, touched ->
+                            geometry.handles = false
                             onRules(touched)
                             if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
                         }
@@ -301,7 +308,7 @@ internal fun BookReader(
                     if (ui.showMeanings) for (aya in range) {
                         if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
                     }
-                    if (pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
+                    if (!full && pageIndex == ranges.lastIndex && sura.number < ui.index.suras.size) {
                         Spacer(Modifier.height(12.dp))
                         AdjacentSuraCard(
                             label = stringResource(R.string.coran_next_sura),
