@@ -1647,6 +1647,9 @@ const fr = {
         colWhen: "Quand",
         seen: "vu",
         markSeen: "Marquer vu",
+        filterAll: "Tous",
+        filterUnread: "Non lus",
+        emptyUnreadHint: "Touchez « Tous » pour revoir les signaux déjà vus.",
       },
 
       // Ressources d'aide (V12)
@@ -2050,6 +2053,8 @@ const fr = {
       unread: "Non lue",
       emptyTitle: "Aucune alerte",
       emptyHint: "Les alertes de vos enfants apparaîtront ici.",
+      emptyUnreadTitle: "Tout est lu",
+      emptyUnreadHint: "Touchez « Toutes » pour revoir les alertes déjà lues.",
       emptyFilteredTitle: "Aucune alerte pour ces filtres",
       emptyFilteredHint: "Modifiez les filtres pour voir les autres alertes.",
       // Liste bornée : la cloche compte toutes les alertes non lues.

@@ -22,6 +22,8 @@ import { MapCanvas, type MapCircle, type MapMarker } from "../map/MapCanvas";
 import { AdresseField } from "../map/AdresseField";
 import { SosDetails } from "../SosDetails";
 import { EraseBar, RowCheck } from "../EraseBar";
+import { ReadFilter, type ReadStatus } from "../ReadFilter";
+import { useStepValue } from "../../lib/navigationSteps";
 import { useEraseSelection } from "../../lib/historyErase";
 import type { Child, Geofence, GeofenceType, SosEvent } from "../../lib/types";
 import { DOW_LABELS, DOW_ORDER, dowBit, dowMaskHas, dowMaskLabel, hhmmToMinutes, minutesToHHMM } from "../../lib/rules";
@@ -478,7 +480,8 @@ function AlertsCard({ familyId, child, loc }: {
 }) {
   const { t, fmt } = useI18n();
   const unseen = loc.alerts.filter((a) => !a.acknowledged_at);
-  const shown = loc.alerts.slice(0, 20);
+  const [status, setStatus] = useStepValue<ReadStatus>("security.alerts.status", "unread", "filter");
+  const shown = (status === "unread" ? unseen : loc.alerts).slice(0, 20);
   const sel = useEraseSelection(shown.map((a) => a.id));
   const { open } = useAlertSubjects();
   const marking = useActions();
@@ -487,8 +490,13 @@ function AlertsCard({ familyId, child, loc }: {
   return (
     <div className="card" {...page}>
       <h2>{t("views.security.alerts.title")}{unseen.length > 0 && <> <span className="muted small">{t("views.security.alerts.unseen", { count: unseen.length })}</span></>}</h2>
-      <EraseBar kind="battery" familyId={familyId} child={child} sel={sel} onErased={onErased} />
-      <div className="tbl-wrap"><table className="tbl compact">
+      <EraseBar kind="battery" familyId={familyId} child={child} sel={sel} onErased={onErased}
+        filtered={status === "unread" && unseen.length < loc.alerts.length} />
+      <ReadFilter value={status} onChange={setStatus}
+        all={t("views.alerts.filterAll")} unread={t("views.alerts.filterUnread")} />
+      {shown.length === 0 ? (
+        loc.alerts.length > 0 && <EmptyState icon={Check} title={t("views.alerts.emptyUnreadTitle")} hint={t("views.alerts.emptyUnreadHint")} />
+      ) : <div className="tbl-wrap"><table className="tbl compact">
         <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.security.alerts.colAlert")}</th><th>{t("views.security.alerts.colWhen")}</th><th>{t("views.security.alerts.colState")}</th></tr></thead>
         <tbody>
           {shown.map((a) => (
@@ -508,7 +516,7 @@ function AlertsCard({ familyId, child, loc }: {
             </tr>
           ))}
         </tbody>
-      </table></div>
+      </table></div>}
     </div>
   );
 }

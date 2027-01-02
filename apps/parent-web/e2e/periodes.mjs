@@ -82,6 +82,8 @@ try {
       }
     });
     const { page, fermer } = await app.ouvrir(s, "alerts");
+    // L'alerte d'une demande déjà traitée est lue d'office : « Toutes » la montre encore.
+    await page.getByRole("button", { name: "Toutes", exact: true }).click();
     await page.locator(".alert-item .alert-text").click();
     if (periode) {
       const cible = page.locator(".request-history .step-source");

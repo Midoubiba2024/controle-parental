@@ -238,6 +238,16 @@ cas("Bien-être : premier réglage d'un enfant (aucune ligne) → seule la colon
     egal([await analyse(page).isChecked(), await mutuelle(page).isChecked()], [false, false], "réglages à l'écran");
   });
 
+/** Liste ouverte sur les seuls éléments non lus ; l'autre bouton rend aussi les éléments déjà lus. */
+async function nonLuesPuisToutes(page, nonLus, tous, avant, apres) {
+  const filtre = page.getByRole("group", { name: "Afficher", exact: true }).filter({ has: page.getByRole("button", { name: nonLus, exact: true }) });
+  const lignes = page.locator("table.compact").filter({ has: page.getByRole("button", { name: /^Marquer vue?$/ }) }).locator("tbody tr");
+  egal(await filtre.getByRole("button", { name: nonLus, exact: true }).getAttribute("aria-pressed"), "true", "liste ouverte sur les non lus");
+  egal(await lignes.count(), avant, "lignes non lues");
+  await filtre.getByRole("button", { name: tous, exact: true }).click();
+  egal(await lignes.count(), apres, "toutes les lignes");
+}
+
 cas("Bien-être : « Marquer vu » signale l'envoi, ignore un second appui et garde son échec à côté", "wellbeing", signaux, async ({ s, page }) => {
   const boutons = page.getByRole("button", { name: "Marquer vu" });
   const envoi = s.retenir("PATCH safety_signals", { moment: "avant", fois: 1 });
@@ -256,6 +266,12 @@ cas("Bien-être : « Marquer vu » signale l'envoi, ignore un second appui et ga
   await jusquA(async () => (await boutons.count()) === 1, "autre signal marqué « vu »");
   await repos(page);
   await aCote(boutons.first(), page.getByText(TEXTE_REFUS), "échec après une relecture");
+  await nonLuesPuisToutes(page, "Non lus", "Tous", 1, 3);
+  await boutons.first().click();
+  await page.getByText("Tout est lu", { exact: true }).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Non lus", exact: true }).click();
+  await page.getByText("Tout est lu", { exact: true }).waitFor();
+  await page.getByText("Touchez « Tous » pour revoir les signaux déjà vus.").waitFor();
 });
 
 /* ============================= Filtrage web ================================ */
@@ -1371,6 +1387,7 @@ cas("Sécurité : « Marquer vue » signale l'envoi et garde son échec à côt�
     s.refuser("PATCH safety_alerts", { ...REFUS, fois: 1 });
     await boutons.first().click();
     await aCote(boutons.first(), page.getByText(TEXTE_REFUS), "échec de « Marquer vue »");
+    await nonLuesPuisToutes(page, "Non lues", "Toutes", 1, 2);
   });
 
 /* ----------------------------------- SOS ----------------------------------- */
