@@ -60,7 +60,7 @@ export default {
 
     await verifier("S35.3", async () => {
       await ouvrirOnglet(tel, "nav_messages");
-      const rapide = T("messages_quick_coming");
+      const rapide = T("chat_quick_coming_young");
       await tel.toucherImmobile(rapide, { paquet: APPLI });
       await jusqua(() => messageDe(base, lea.enfantId, "child", rapide), { delai: 15_000, quoi: "la réponse en un appui chez le parent" });
       await tel.capture("message-reponse", "Réponse en un appui : « Message envoyé à tes parents »");

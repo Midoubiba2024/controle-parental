@@ -47,6 +47,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,9 +88,12 @@ import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 
-/** Réponses en un appui, écrites pour être comprises dès 6 ans. */
+/** Réponses en un appui : à 6 ans avec un dessin, à 12 ans sans accord de genre. */
+private val QUICK_YOUNG = listOf(
+    R.string.chat_quick_ok_young, R.string.chat_quick_coming_young, R.string.chat_quick_call_young,
+)
 private val QUICK = listOf(
-    R.string.messages_quick_ok, R.string.messages_quick_coming, R.string.messages_quick_call_me,
+    R.string.messages_quick_coming, R.string.chat_quick_there, R.string.messages_quick_call_me,
 )
 
 private val DOC_MIMES = arrayOf(
@@ -121,25 +137,34 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
     }
     val unread = shown.filter { !it.mine && (!it.read || it.id in chat.openedUnread) }
     var opened by remember { mutableStateOf(false) }
+    // Dernier message déjà pris en compte : le défilement ne bouge que pour une vraie nouveauté.
+    var newest by remember { mutableStateOf<String?>(null) }
+    // Le premier non lu peut n'arriver qu'à la première relecture après l'ouverture.
+    var anchored by remember { mutableStateOf(false) }
     LaunchedEffect(state.jump, filter, chat.loaded, chat.items.firstOrNull()?.id) {
-        if (state.jump != null) {
-            val position = shown.indexOfFirst { it.id == state.jump }
+        val jump = state.jump
+        if (jump != null) {
+            val position = shown.indexOfFirst { it.id == jump }
             if (position >= 0) list.scrollToItem(position + 1)
+            newest = shown.lastOrNull()?.id
             state.jump = null
             return@LaunchedEffect
         }
         if (filter != null) {
+            newest = null
             list.scrollToItem(0)
             return@LaunchedEffect
         }
-        if (shown.isNotEmpty()) {
-            val first = unread.firstOrNull()
-            if (!opened || shown.last().mine || !list.canScrollForward) {
-                val index = if (!opened && first != null) shown.indexOf(first) else shown.lastIndex
-                list.scrollToItem(index + 1)
-            }
-            opened = true
+        val last = shown.lastOrNull() ?: return@LaunchedEffect
+        if (last.id == newest) return@LaunchedEffect
+        newest = last.id
+        val first = unread.firstOrNull()
+        if (!opened || last.mine || !list.canScrollForward) {
+            val index = if (!anchored && first != null) shown.indexOf(first) else shown.lastIndex
+            list.scrollToItem(index + 1)
         }
+        if (first != null) anchored = true
+        opened = true
     }
     Column(Modifier.fillMaxSize().readableWidth().imePadding()) {
         ChatHeader(chat, state, shown.size)
@@ -160,7 +185,8 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (chat.loaded && filter == null) {
                     Text(stringResource(R.string.chat_empty), fontSize = 52.sp)
-                    Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.titleSmall,
+                        textAlign = TextAlign.Center)
                     if (c.young) {
                         val hello = stringResource(R.string.chat_hello)
                         Button({ actions.sendMessage(hello) }, enabled = !chat.sending) { Text(hello) }
@@ -183,13 +209,9 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
                 val previous = shown.getOrNull(index - 1)?.sentWhen
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (date != null && (previous?.month != date.month || previous.dayOfMonth != date.dayOfMonth)) {
-                        val day = stringResource(R.string.home_message_day_month, date.dayOfMonth, date.month)
                         Surface(shape = CircleShape, color = c.neutralBg, modifier = Modifier.padding(vertical = 5.dp)) {
-                            Text(when (date.day) {
-                                ParentMessages.Day.TODAY -> stringResource(R.string.chat_today, day)
-                                ParentMessages.Day.YESTERDAY -> stringResource(R.string.chat_yesterday, day)
-                                else -> day
-                            }, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                            Text(dayTitle(m), Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
                         }
                     }
                     if (m.id == unread.firstOrNull()?.id) {
@@ -201,16 +223,27 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
                         }
                     }
                     Bubble(m, actions, m == chat.lastFromParents, m in unread, state, chat)
-                    if (filter != null) TextButton({ state.reveal(m.id) }) { Text(stringResource(R.string.chat_jump)) }
+                    if (filter != null) FilledTonalButton({ state.reveal(m.id) },
+                        Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.brandSoft, contentColor = c.brandDark)) {
+                        Text(stringResource(R.string.chat_jump))
+                    }
                 }
             }
         }
         val selected = state.selection
         if (selected != null) {
-            Button({ state.confirm = HideMessages.Selected(selected) }, Modifier.fillMaxWidth().padding(8.dp),
+            Button({ state.confirm = HideMessages.Selected(selected) },
+                Modifier.fillMaxWidth().padding(8.dp).heightIn(min = if (c.young) 56.dp else 48.dp),
                 enabled = selected.isNotEmpty() && !chat.changing,
                 colors = ButtonDefaults.buttonColors(containerColor = c.sos, contentColor = c.onSos)) {
-                Text(stringResource(R.string.chat_delete_n, selected.size))
+                Icon(ChildIcons.Trash, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(when {
+                    c.young -> stringResource(R.string.chat_delete_n, selected.size)
+                    selected.isEmpty() -> stringResource(R.string.chat_delete)
+                    else -> pluralStringResource(R.plurals.chat_delete_selected, selected.size, selected.size)
+                })
             }
         }
         WriteCard(chat, actions, state)
@@ -230,13 +263,36 @@ internal fun RoundAction(icon: ImageVector, label: Int, enabled: Boolean = true,
 
 @Composable
 internal fun ChatSheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = close) {
-        Surface(shape = RoundedCornerShape(24.dp)) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                content()
-                OutlinedButton(close, Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_close)) }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize()) {
+            // Toucher au-dessus de la feuille la ferme ; TalkBack, lui, a le bouton « Fermer ».
+            Box(Modifier.weight(1f).fillMaxWidth().clearAndSetSemantics {}
+                .pointerInput(Unit) { detectTapGestures { close() } })
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    content()
+                    OutlinedButton(close, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_close)) }
+                }
             }
+        }
+    }
+}
+
+/** Une case du menu « + » : un dessin, un mot, une grosse cible. */
+@Composable
+private fun AttachTile(label: Int, icon: ImageVector, modifier: Modifier, enabled: Boolean = true,
+    glyph: Int? = null, onClick: () -> Unit) {
+    val c = ChildThemeColors.current
+    Surface(onClick = onClick, modifier = modifier, enabled = enabled, shape = RoundedCornerShape(16.dp),
+        color = c.brandSoft, contentColor = if (enabled) c.brandDark else c.inkSecondary) {
+        Column(Modifier.heightIn(min = if (c.young) 92.dp else 80.dp).padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (glyph == null) Icon(icon, null, Modifier.size(28.dp))
+            else Text(stringResource(glyph), Modifier.clearAndSetSemantics {}, fontSize = 26.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(label), textAlign = TextAlign.Center,
+                style = if (c.young) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -359,46 +415,66 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
         runCatching { recordAudio.launch(Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)) }
             .onFailure { attachErr = R.string.messages_audio_missing; chooseAudio() }
     }
-    if (attach) ChatSheet({ attach = false }) {
-        Text(stringResource(R.string.chat_attach), style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilledTonalButton(onClick = {
-                attach = false
-                var created: File? = null
-                runCatching {
-                    val file = MessageAttachments.newCaptureFile(context)
-                    created = file
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
-                    captureFile = file
-                    captureUri = uri
-                    takePicture.launch(uri)
-                }.onFailure {
-                    MessageAttachments.cleanupCaptureFile(created)
-                    captureFile = null
-                    captureUri = null
-                    attachErr = R.string.messages_attach_err_unavailable
-                }
-            }) { Text(stringResource(R.string.chat_picture)) }
-            for (video in listOf(false, true)) {
-                FilledTonalButton(onClick = {
-                    attach = false
-                    val type = if (video) ActivityResultContracts.PickVisualMedia.VideoOnly else ActivityResultContracts.PickVisualMedia.ImageOnly
-                    runCatching { pickMedia.launch(PickVisualMediaRequest(type)) }
-                        .onFailure { attachErr = R.string.messages_attach_err_unavailable }
-                }) { Text(stringResource(if (video) R.string.chat_video else R.string.chat_image)) }
-            }
-            FilledTonalButton(onClick = {
-                attach = false
-                runCatching { pickDocument.launch(DOC_MIMES) }
-                    .onFailure { attachErr = R.string.messages_attach_err_unavailable }
-            }) { Text(stringResource(R.string.messages_attach_document)) }
-            FilledTonalButton(onClick = ::record, enabled = pending.isEmpty()) { Text(stringResource(R.string.messages_attach_audio)) }
-            FilledTonalButton(onClick = { attach = false; attachErr = null; chooseAudio() }, enabled = pending.isEmpty()) {
-                Text(stringResource(R.string.messages_pick_audio))
-            }
+    val large = LocalDensity.current.fontScale > 1.3f || LocalConfiguration.current.screenWidthDp < 340
+    fun camera() {
+        attach = false
+        var created: File? = null
+        runCatching {
+            val file = MessageAttachments.newCaptureFile(context)
+            created = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+            captureFile = file
+            captureUri = uri
+            takePicture.launch(uri)
+        }.onFailure {
+            MessageAttachments.cleanupCaptureFile(created)
+            captureFile = null
+            captureUri = null
+            attachErr = R.string.messages_attach_err_unavailable
         }
     }
-    Column(Modifier.fillMaxWidth().heightIn(max = if (state.emoji) 340.dp else 250.dp).verticalScroll(rememberScrollState())) {
+    fun visual(video: Boolean) {
+        attach = false
+        val type = if (video) ActivityResultContracts.PickVisualMedia.VideoOnly else ActivityResultContracts.PickVisualMedia.ImageOnly
+        runCatching { pickMedia.launch(PickVisualMediaRequest(type)) }
+            .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+    }
+    fun document() {
+        attach = false
+        runCatching { pickDocument.launch(DOC_MIMES) }
+            .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+    }
+    if (attach) ChatSheet({ attach = false }) {
+        val young = c.young
+        SheetTitle(if (young) R.string.chat_send_title else R.string.chat_attach)
+        val tiles: List<@Composable (Modifier) -> Unit> = listOf(
+            { m -> AttachTile(if (young) R.string.chat_picture else R.string.chat_camera, ChildIcons.Camera, m) { camera() } },
+            { m -> AttachTile(if (young) R.string.chat_image else R.string.chat_photo, ChildIcons.Picture, m) { visual(false) } },
+            { m -> AttachTile(if (young) R.string.chat_video else R.string.chat_clip, ChildIcons.Video, m) { visual(true) } },
+            { m -> AttachTile(if (young) R.string.chat_document_young else R.string.messages_attach_document,
+                ChildIcons.File, m) { document() } },
+            { m -> AttachTile(if (young) R.string.chat_voice_young else R.string.chat_voice,
+                ChildIcons.Microphone, m, enabled = pending.isEmpty()) { record() } },
+            { m -> AttachTile(if (young) R.string.chat_smiley_young else R.string.chat_emojis_short,
+                ChildIcons.Smile, m, glyph = if (young) R.string.chat_smiley_icon else null) {
+                attach = false
+                focus.clearFocus()
+                state.emoji = true
+            } },
+        )
+        val columns = if (young || large) 2 else 3
+        for (row in tiles.chunked(columns)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (tile in row) tile(Modifier.weight(1f))
+            }
+        }
+        if (pending.isEmpty()) MenuAction(R.string.messages_pick_audio, ChildIcons.Speaker) {
+            attach = false
+            attachErr = null
+            chooseAudio()
+        }
+    }
+    Column(Modifier.fillMaxWidth().heightIn(max = if (state.emoji) 340.dp else if (large) 300.dp else 250.dp).verticalScroll(rememberScrollState())) {
         chat.items.find { it.id == state.reply }?.let { quote ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(quote.body, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
@@ -461,7 +537,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
         if (pending.isEmpty() && !state.emoji && state.reply == null) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-                QUICK.forEach { res ->
+                (if (c.young) QUICK_YOUNG else QUICK).forEach { res ->
                     val message = stringResource(res)
                     OutlinedButton({ actions.post(message, emptyList(), state.reply) }, enabled = ready,
                         contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
@@ -470,18 +546,15 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                 }
             }
         }
-        Surface {
-            Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                RoundAction(ChildIcons.Add, R.string.chat_attach, ready) { attach = true }
-                Surface(Modifier.weight(1f), shape = RoundedCornerShape(26.dp), color = c.neutralBg) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+        val field: @Composable (Modifier) -> Unit = { place ->
+            Surface(place, shape = RoundedCornerShape(26.dp), color = c.neutralBg) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(
                         value = text,
                         onValueChange = { text = Conversation.safeTake(it, Conversation.MAX_TEXT) },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.neutralInk),
                         maxLines = 3, enabled = !chat.sending,
-                        modifier = Modifier.weight(1f).testTag("messages-champ").padding(start = 10.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier.weight(1f).testTag("messages-champ").padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
                         decorationBox = { inner ->
                             if (text.isEmpty()) Text(stringResource(R.string.messages_write_label),
                                 style = MaterialTheme.typography.bodyMedium, maxLines = 1)
@@ -492,17 +565,35 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                         focus.clearFocus()
                         state.emoji = !state.emoji
                     }, enabled = ready) { Icon(ChildIcons.Smile, stringResource(R.string.chat_emojis)) }
-                    }
                 }
-                RoundAction(ChildIcons.Microphone, R.string.messages_attach_audio, ready && pending.isEmpty()) { record() }
-                RoundAction(ChildIcons.Send, if (chat.sending) R.string.messages_sending else R.string.messages_send,
-                    ready && (Conversation.clean(text) != null || pending.isNotEmpty()), send = true,
-                    modifier = Modifier.testTag("messages-envoyer")) {
-                    val clean = Conversation.clean(text)
-                    focus.clearFocus()
-                    state.emoji = false
-                    actions.post(clean ?: defaultCaption, pending, state.reply)
+            }
+        }
+        val add: @Composable () -> Unit = { RoundAction(ChildIcons.Add, R.string.chat_attach, ready) { attach = true } }
+        val send: @Composable () -> Unit = {
+            RoundAction(ChildIcons.Microphone, R.string.messages_attach_audio, ready && pending.isEmpty()) { record() }
+            RoundAction(ChildIcons.Send, if (chat.sending) R.string.messages_sending else R.string.messages_send,
+                ready && (Conversation.clean(text) != null || pending.isNotEmpty()), send = true,
+                modifier = Modifier.testTag("messages-envoyer")) {
+                val clean = Conversation.clean(text)
+                focus.clearFocus()
+                state.emoji = false
+                actions.post(clean ?: defaultCaption, pending, state.reply)
+            }
+        }
+        Surface {
+            if (large) Column(Modifier.fillMaxWidth().padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                field(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    add()
+                    Spacer(Modifier.weight(1f))
+                    send()
                 }
+            } else Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                add()
+                field(Modifier.weight(1f))
+                send()
             }
         }
         if (state.emoji) EmojiPanel { emoji ->
@@ -563,19 +654,55 @@ private fun AttachmentsList(items: List<MessageAttachments.AttachmentUi>, action
                     style = MaterialTheme.typography.bodySmall,
                     color = c.inkSecondary,
                 )
+            } else AttachmentCard(a) { actions.openAttachment(a) }
+        }
+    }
+}
+
+/** Hauteurs d'un dessin fixe : ce n'est pas la forme du son. */
+private val WAVE = listOf(8, 16, 22, 12, 26, 10, 18, 28, 14, 20, 9, 24, 12, 16)
+
+@Composable
+private fun AttachmentCard(a: MessageAttachments.AttachmentUi, open: () -> Unit) {
+    val c = ChildThemeColors.current
+    val context = LocalContext.current
+    val size = MessageAttachments.formatSize(context, a.sizeBytes)
+    val duration = a.durationSec?.let { stringResource(R.string.chat_duration, it / 60, it % 60) }
+    val audio = a.kind == MessageAttachments.Kind.AUDIO
+    val label = if (audio) stringResource(R.string.chat_voice_open, duration ?: size)
+    else stringResource(R.string.messages_attach_open, a.fileName, size)
+    Surface(
+        onClick = open,
+        modifier = Modifier.widthIn(min = 200.dp).heightIn(min = 48.dp).semantics { contentDescription = label },
+        shape = RoundedCornerShape(12.dp),
+        color = if (audio) Color.Transparent else c.neutralBg,
+        contentColor = if (audio) LocalContentColor.current else c.neutralInk,
+    ) {
+        Row(Modifier.padding(horizontal = if (audio) 0.dp else 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (audio) {
+                Surface(Modifier.size(48.dp), shape = CircleShape, color = c.homeCoran, contentColor = c.onHomeCard) {
+                    Box(contentAlignment = Alignment.Center) { Icon(ChildIcons.Play, null) }
+                }
+                val ink = LocalContentColor.current
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    WAVE.forEach { h -> Box(Modifier.width(3.dp).height(h.dp).background(ink, CircleShape)) }
+                }
+                if (duration != null) Text(duration, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelSmall)
             } else {
-                OutlinedButton(
-                    onClick = { actions.openAttachment(a) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        stringResource(
-                            R.string.messages_attach_open,
-                            a.fileName,
-                            MessageAttachments.formatSize(context, a.sizeBytes),
-                        ),
-                    )
+                Icon(when (a.kind) {
+                    MessageAttachments.Kind.IMAGE -> ChildIcons.Picture
+                    MessageAttachments.Kind.VIDEO -> ChildIcons.Video
+                    else -> ChildIcons.File
+                }, null)
+                Column(Modifier.clearAndSetSemantics {}) {
+                    Text(a.fileName, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val kind = stringResource(when (a.kind) {
+                        MessageAttachments.Kind.IMAGE -> R.string.chat_photo
+                        MessageAttachments.Kind.VIDEO -> R.string.chat_clip
+                        else -> R.string.messages_attach_document
+                    })
+                    Text(stringResource(R.string.chat_file_meta, kind, size), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -603,7 +730,8 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unrea
             else -> state.message = m.id
         }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(if (chosen) c.brandSoft else Color.Transparent, RoundedCornerShape(16.dp)),
+        verticalAlignment = Alignment.CenterVertically) {
     if (selection != null) Checkbox(chosen, { act() })
     Box(Modifier.weight(1f), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface(
@@ -632,13 +760,15 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unrea
                     if (word.isNotEmpty() && match >= 0) addStyle(SpanStyle(color = c.onGold, background = c.gold), match, match + word.length)
                 }, style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
                 if (m.attachments.isNotEmpty() && selection == null) AttachmentsList(m.attachments, actions)
-                Text(meta(m), style = MaterialTheme.typography.labelSmall, fontSize = 12.sp)
-                if (c.young && !m.mine && selection == null) ListenButton(m.id, m.body)
+                MessageMeta(m)
+                if (c.young && !m.mine && selection == null) ListenButton(m.id, m.body,
+                    Modifier.widthIn(min = 200.dp), filled = true)
                 if (m.reactions.isNotEmpty()) Row {
                     for (reaction in m.reactions) {
                         val who = stringResource(if (reaction.mine) R.string.messages_author_me else R.string.messages_author_parents)
                         val desc = stringResource(R.string.chat_reaction_by, who, reaction.emoji)
-                        Text(reaction.emoji, Modifier.clearAndSetSemantics { contentDescription = desc })
+                        // Un texte, pas une description : sinon TalkBack ne lirait plus le message.
+                        Text(reaction.emoji, Modifier.clearAndSetSemantics { text = AnnotatedString(desc) })
                     }
                 }
             }
@@ -656,10 +786,39 @@ internal fun ParentMessages.When.label(): String {
     else stringResource(R.string.messages_when_date, date, time)
 }
 
+/**
+ * Sous le texte, seulement l'heure (le jour est dans le séparateur), et pour l'enfant « envoyé » ou
+ * « lu ». TalkBack reçoit la phrase complète : auteur, jour, heure, lu.
+ */
 @Composable
-private fun meta(m: ChatMessageUi): String {
+private fun MessageMeta(m: ChatMessageUi) {
     val author = stringResource(if (m.mine) R.string.messages_author_me else R.string.messages_author_parents)
-    val whenText = m.sentWhen?.label() ?: return author
-    return if (m.mine && m.read) stringResource(R.string.messages_meta_read, author, whenText)
-    else stringResource(R.string.messages_meta, author, whenText)
+    val whenUi = m.sentWhen
+    val full = when {
+        whenUi == null -> author
+        m.mine && m.read -> stringResource(R.string.messages_meta_read, author, whenUi.label())
+        else -> stringResource(R.string.messages_meta, author, whenUi.label())
+    }
+    val time = whenUi?.let { UiText.TimeOfDay(it.minuteOfDay).text() }.orEmpty()
+    val short = when {
+        !m.mine -> time
+        m.read -> stringResource(R.string.chat_time_read, time)
+        else -> stringResource(R.string.chat_time_sent, time)
+    }
+    Text(short, Modifier.clearAndSetSemantics { text = AnnotatedString(full) },
+        style = MaterialTheme.typography.labelSmall, fontSize = 12.sp)
+}
+
+/** « Aujourd'hui · samedi 2 janvier ». */
+@Composable
+private fun dayTitle(m: ChatMessageUi): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val date = Instant.ofEpochMilli(m.sentAtMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    val pattern = stringResource(if (date.dayOfMonth == 1) R.string.chat_day_pattern_first else R.string.chat_day_pattern)
+    val day = DateTimeFormatter.ofPattern(pattern, locale).format(date)
+    return when (m.sentWhen?.day) {
+        ParentMessages.Day.TODAY -> stringResource(R.string.chat_today, day)
+        ParentMessages.Day.YESTERDAY -> stringResource(R.string.chat_yesterday, day)
+        else -> day.replaceFirstChar { it.titlecase(locale) }
+    }
 }

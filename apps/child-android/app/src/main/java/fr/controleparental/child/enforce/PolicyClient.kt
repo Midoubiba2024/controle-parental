@@ -288,6 +288,9 @@ class PolicyClient(private val store: SupervisionStore) {
                     "child_id=eq.${e.childId}&message_id=in.(${chunk.joinToString(",")})&select=message_id,emoji,author_kind")
                 val rows = rows(result)
                 if (rows == null) {
+                    // Table absente (ancien serveur) : ni réagir ni répondre. Toute autre panne : lecture
+                    // ratée, sinon les actions et la réponse en cours disparaîtraient le temps d'une coupure.
+                    if ((result as? SupabaseClient.GetResult.Error)?.code?.startsWith("http_404") != true) return null
                     available = false
                     break
                 }

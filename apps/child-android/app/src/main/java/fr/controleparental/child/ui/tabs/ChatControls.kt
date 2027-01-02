@@ -1,6 +1,13 @@
 package fr.controleparental.child.ui.tabs
 
 import android.app.DatePickerDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +38,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.attention.MessageReader
 import fr.controleparental.child.ui.ChildActions
 import fr.controleparental.child.ui.model.*
+import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import java.time.LocalDate
@@ -76,8 +84,9 @@ internal fun ChatHeader(chat: ChatUi, state: ChatControls, results: Int) {
             verticalAlignment = Alignment.CenterVertically) {
             if (selection != null) {
                 IconButton({ state.selection = null }) { Icon(ChildIcons.Close, stringResource(R.string.chat_close)) }
-                Text(stringResource(R.string.chat_selected, selection.size), Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium)
+                Text(if (c.young) stringResource(R.string.chat_selected, selection.size)
+                    else pluralStringResource(R.plurals.chat_selected_messages, selection.size, selection.size),
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                 if (!c.young) TextButton({ state.selection = chat.items.map { it.id }.toSet() }) {
                     Text(stringResource(R.string.chat_all), style = MaterialTheme.typography.labelSmall)
                 }
@@ -99,6 +108,7 @@ internal fun ChatHeader(chat: ChatUi, state: ChatControls, results: Int) {
                 }
                 if (c.young) {
                     FilledTonalButton({ state.menu = true }, shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.brandSoft, contentColor = c.brandDark),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(ChildIcons.More, null)
@@ -147,31 +157,45 @@ private fun LocalSearchBar(filter: ChatFilter, results: Int, total: Int, update:
     }
 }
 
+/** Une action d'un menu : grosse cible, dessin et mot. */
 @Composable
-private fun MenuAction(label: Int, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MenuAction(label: Int, icon: ImageVector, danger: Boolean = false, onClick: () -> Unit) {
     val c = ChildThemeColors.current
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         color = if (danger) c.sosSoft else c.brandSoft,
         contentColor = if (danger) c.sosSoftInk else c.brandDark) {
-        Text(stringResource(label), Modifier.padding(14.dp),
-            style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium)
+        Row(Modifier.heightIn(min = if (c.young) 60.dp else 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null)
+            Spacer(Modifier.width(14.dp))
+            Text(stringResource(label),
+                style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatMenus(chat: ChatUi, state: ChatControls, actions: ChildActions) {
-    val young = ChildThemeColors.current.young
+    val c = ChildThemeColors.current
+    val young = c.young
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     if (state.menu) ChatSheet({ state.menu = false }) {
-        Text(stringResource(R.string.chat_more), style = MaterialTheme.typography.titleMedium)
-        MenuAction(R.string.chat_search) { state.search(ChatFilter()) }
-        MenuAction(R.string.chat_period) { state.search(ChatFilter()) }
-        MenuAction(R.string.chat_unread) { state.search(ChatFilter(unread = true)) }
-        MenuAction(R.string.chat_files) { state.search(ChatFilter(files = true)) }
+        SheetTitle(if (young) R.string.chat_more else R.string.chat_menu_title)
+        if (young) {
+            MenuAction(R.string.chat_search, ChildIcons.Search) { state.search(ChatFilter()) }
+            MenuAction(R.string.chat_period, ChildIcons.Calendar) { state.search(ChatFilter()) }
+        }
+        MenuAction(R.string.chat_unread, ChildIcons.Message) { state.search(ChatFilter(unread = true)) }
+        if (!young) MenuAction(R.string.chat_period_range, ChildIcons.Calendar) { state.search(ChatFilter()) }
+        MenuAction(R.string.chat_files, ChildIcons.Picture) { state.search(ChatFilter(files = true)) }
         if (chat.modern && chat.items.isNotEmpty()) {
-            MenuAction(R.string.chat_select) { state.menu = false; state.selection = emptySet() }
-            MenuAction(R.string.chat_delete_all, true) {
+            MenuAction(if (young) R.string.chat_select else R.string.chat_select_many, ChildIcons.SelectBox) {
+                state.menu = false
+                state.selection = emptySet()
+            }
+            MenuAction(if (young) R.string.chat_delete_all else R.string.chat_delete_history, ChildIcons.Trash, true) {
                 state.menu = false
                 // Figer la borne au moment où le dialogue s'ouvre, avant toute nouvelle arrivée.
                 state.confirm = HideMessages.Until(chat.items.first().createdAt)
@@ -180,73 +204,144 @@ internal fun ChatMenus(chat: ChatUi, state: ChatControls, actions: ChildActions)
     }
     val m = chat.items.find { it.id == state.message }
     if (m != null) ChatSheet({ state.message = null }) {
-        Text(m.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        MessagePreview(m)
         if (chat.modern) {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                for (emoji in stringArrayResource(R.array.chat_reactions)) {
-                    val mine = m.reactions.any { it.mine && it.emoji == emoji }
-                    val label = stringResource(if (mine) R.string.chat_remove_reaction else R.string.chat_react, emoji)
-                    IconToggleButton(mine, {
-                        actions.react(m.id, if (mine) null else emoji)
-                        state.message = null
-                    }, enabled = !chat.changing && !chat.sending) {
-                        Text(emoji, Modifier.clearAndSetSemantics { contentDescription = label }, fontSize = if (young) 25.sp else 21.sp)
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = c.neutralBg) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    for (emoji in stringArrayResource(R.array.chat_reactions)) {
+                        val mine = m.reactions.any { it.mine && it.emoji == emoji }
+                        val label = stringResource(if (mine) R.string.chat_remove_reaction else R.string.chat_react, emoji)
+                        IconToggleButton(mine, {
+                            actions.react(m.id, if (mine) null else emoji)
+                            state.message = null
+                        }, enabled = !chat.changing && !chat.sending) {
+                            Text(emoji, Modifier.clearAndSetSemantics { contentDescription = label }, fontSize = if (young) 25.sp else 21.sp)
+                        }
                     }
                 }
             }
-            MenuAction(if (young) R.string.chat_reply else R.string.chat_reply_to) {
+            MenuAction(if (young) R.string.chat_reply else R.string.chat_reply_to, ChildIcons.Reply) {
                 state.reply = m.id
                 state.message = null
             }
         }
-        if (!young) MenuAction(R.string.chat_copy) {
+        if (!young) MenuAction(R.string.chat_copy, ChildIcons.Copy) {
             clipboard.setText(AnnotatedString(m.body))
             state.message = null
         }
         val reading by MessageReader.state.collectAsState()
-        MenuAction(MessageReader.labelRes(reading.of(m.id))) {
+        MenuAction(MessageReader.labelRes(reading.of(m.id)), ChildIcons.Speaker) {
             MessageReader.toggle(context, m.id, m.body)
             state.message = null
         }
         if (chat.modern) {
-            MenuAction(R.string.chat_select) { state.selection = setOf(m.id); state.message = null }
-            MenuAction(R.string.chat_delete, true) {
+            if (young) MenuAction(R.string.chat_delete, ChildIcons.Trash) {
+                state.confirm = HideMessages.Selected(setOf(m.id))
+                state.message = null
+            }
+            MenuAction(if (young) R.string.chat_select else R.string.chat_select_many, ChildIcons.SelectBox) {
+                state.selection = setOf(m.id)
+                state.message = null
+            }
+            if (!young) MenuAction(R.string.chat_delete_mine, ChildIcons.Trash, true) {
                 state.confirm = HideMessages.Selected(setOf(m.id))
                 state.message = null
             }
         }
     }
-    state.confirm?.let { target ->
-        val ids = (target as? HideMessages.Selected)?.ids
-        val one = ids?.size == 1
-        val c = ChildThemeColors.current
-        Dialog({ state.confirm = null }) {
-            Surface(shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(when {
-                        ids == null -> stringResource(R.string.chat_confirm_all)
-                        one -> stringResource(R.string.chat_confirm_one)
-                        else -> stringResource(R.string.chat_confirm_many, ids.size)
-                    }, style = MaterialTheme.typography.titleMedium)
-                    if (one) chat.items.find { it.id == ids?.first() }?.let { Text(it.body, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                    Surface(color = c.warningBg, contentColor = c.warningInk, shape = RoundedCornerShape(16.dp)) {
-                        Text(stringResource(when {
+    state.confirm?.let { ConfirmHide(it, chat, state, actions) }
+}
+
+@Composable
+internal fun SheetTitle(label: Int) {
+    Text(stringResource(label), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+}
+
+/** Le message concerné, rappelé en haut du menu et de la confirmation. */
+@Composable
+private fun MessagePreview(m: ChatMessageUi) {
+    val c = ChildThemeColors.current
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = c.neutralBg, contentColor = c.neutralInk) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(m.body, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            val author = stringResource(if (m.mine) R.string.messages_author_me else R.string.chat_parents)
+            val time = m.sentWhen?.let { UiText.TimeOfDay(it.minuteOfDay).text() }
+            Text(if (time == null) author else stringResource(R.string.messages_meta, author, time),
+                style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** La confirmation de la maquette : ce qui part du téléphone, et ce que les parents gardent. */
+@Composable
+private fun ConfirmHide(target: HideMessages, chat: ChatUi, state: ChatControls, actions: ChildActions) {
+    val c = ChildThemeColors.current
+    val young = c.young
+    val ids = (target as? HideMessages.Selected)?.ids
+    val one = ids?.size == 1
+    Dialog({ state.confirm = null }) {
+        Surface(shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(when {
+                    ids == null -> stringResource(R.string.chat_confirm_all)
+                    one -> stringResource(R.string.chat_confirm_one)
+                    else -> stringResource(R.string.chat_confirm_many, ids.size)
+                }, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                if (one) chat.items.find { it.id == ids?.first() }?.let { MessagePreview(it) }
+                Surface(color = c.warningBg, contentColor = c.warningInk, shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(2.dp, c.warningInk)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WarningLine(ChildIcons.Smartphone, ChildIcons.Close, c.sos, c.onSos, stringResource(when {
                             ids == null -> R.string.chat_warning_all
                             one -> R.string.chat_warning
                             else -> R.string.chat_warning_many
-                        }), Modifier.padding(14.dp), style = MaterialTheme.typography.titleSmall)
+                        }))
+                        WarningLine(ChildIcons.People, ChildIcons.Check, c.success, c.onSuccess,
+                            stringResource(R.string.chat_warning_copy))
                     }
-                    OutlinedButton({ state.confirm = null }, Modifier.fillMaxWidth()) {
-                        Text(stringResource(if (one && young) R.string.chat_keep else R.string.chat_cancel))
-                    }
-                    Button({ state.confirm = null; actions.hideMessages(target) }, Modifier.fillMaxWidth(),
-                        enabled = !chat.changing && !chat.sending && chat.modern,
-                        colors = ButtonDefaults.buttonColors(containerColor = c.sos, contentColor = c.onSos)) {
-                        Text(stringResource(if (ids == null) R.string.chat_delete_all else R.string.chat_confirm))
-                    }
+                }
+                OutlinedButton({ state.confirm = null }, Modifier.fillMaxWidth().heightIn(min = if (young) 56.dp else 48.dp)) {
+                    Text(stringResource(when {
+                        !young -> R.string.chat_cancel
+                        one -> R.string.chat_keep
+                        else -> R.string.chat_keep_many
+                    }))
+                }
+                Button({ state.confirm = null; actions.hideMessages(target) },
+                    Modifier.fillMaxWidth().heightIn(min = if (young) 56.dp else 48.dp),
+                    enabled = !chat.changing && !chat.sending && chat.modern,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.sos, contentColor = c.onSos)) {
+                    Icon(ChildIcons.Trash, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(when {
+                        young -> stringResource(R.string.chat_confirm)
+                        ids == null -> stringResource(R.string.chat_delete_all)
+                        one -> stringResource(R.string.chat_delete)
+                        else -> pluralStringResource(R.plurals.chat_delete_selected, ids.size, ids.size)
+                    })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WarningLine(icon: ImageVector, badge: ImageVector, badgeColor: Color, onBadge: Color, line: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp)) {
+            Surface(Modifier.size(44.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface) {
+                Box(contentAlignment = Alignment.Center) { Icon(icon, null) }
+            }
+            Surface(Modifier.size(20.dp).align(Alignment.BottomEnd), shape = CircleShape, color = badgeColor, contentColor = onBadge) {
+                Box(contentAlignment = Alignment.Center) { Icon(badge, null, Modifier.size(13.dp)) }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        // En capitales à l'écran seulement : TalkBack lit la phrase normale.
+        Text(line.uppercase(LocalConfiguration.current.locales[0]),
+            Modifier.weight(1f).clearAndSetSemantics { text = AnnotatedString(line) },
+            style = MaterialTheme.typography.titleSmall)
     }
 }

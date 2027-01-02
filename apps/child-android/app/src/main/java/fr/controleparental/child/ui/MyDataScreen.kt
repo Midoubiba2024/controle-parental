@@ -125,6 +125,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -323,7 +324,14 @@ fun MyDataScreen(
     val chatLock = remember { Mutex() }
     suspend fun readMessages(older: Boolean = false, opening: Boolean = false) = chatLock.withLock {
         val before = if (older) chat.items.lastOrNull() else null
-        val page = runCatching { messageClient.conversation(before) }.getOrNull()
+        // Onglet quitté en pleine lecture : ce n'est pas une panne de réseau.
+        val page = try {
+            messageClient.conversation(before)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         if (page == null) {
             chat = chat.copy(offline = true, loadingOlder = false)
             return@withLock

@@ -106,4 +106,23 @@ object ChildIcons {
     val Send by lazy { icon("send", "m22 2-7 20-4-9-9-4z", "M22 2 11 13") }
     val Bell by lazy { icon("bell", "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0") }
     val Text by lazy { icon("text", "M4 7V5h16v2M9 19h6M12 5v14") }
+    val Camera by lazy {
+        icon("camera", "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z", circle(12f, 13f, 4f))
+    }
+    val Picture by lazy {
+        icon("picture", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", circle(8.5f, 8.5f, 1.5f), "M21 15l-5-5L5 21")
+    }
+    val Video by lazy { icon("video", "M23 7l-7 5 7 5zM1 7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z") }
+    val Play by lazy { icon("play", "M7 4l13 8-13 8z") }
+    val Reply by lazy { icon("reply", "M9 17l-5-5 5-5M4 12h11a5 5 0 0 1 5 5v2") }
+    val Copy by lazy {
+        icon("copy", "M9 11a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1")
+    }
+    val Trash by lazy {
+        icon("trash", "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6")
+    }
+    val SelectBox by lazy { icon("select", "M9 11l3 3 10-10M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11") }
+    val People by lazy {
+        icon("people", "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", circle(9f, 7f, 4f), "M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8")
+    }
 }

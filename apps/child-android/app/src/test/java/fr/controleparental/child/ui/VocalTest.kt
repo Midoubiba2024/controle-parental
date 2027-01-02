@@ -69,7 +69,7 @@ class VocalTest {
         compose.onNodeWithContentDescription("Joindre").assertIsDisplayed().performClick()
         compose.onNodeWithText("Choisir un fichier son").performScrollTo().assertIsDisplayed()
         assertTrue(intents.isEmpty())
-        compose.onNodeWithText("Enregistrer un vocal").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Message vocal").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Fermer").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Enregistrer un vocal").assertIsDisplayed().performClick()
         compose.waitForIdle()
