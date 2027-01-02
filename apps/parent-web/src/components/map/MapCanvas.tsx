@@ -29,6 +29,11 @@ export interface MapMarker {
   /** stop : arrêt d'un trajet ; current : position actuelle hors du tracé affiché ; focus : anneau autour du lieu désigné. */
   kind?: "dot" | "position" | "current" | "sos" | "stop" | "focus";
   radiusPx?: number;
+  /** Position ancienne : point creux en pointillés, mais toujours cadré. */
+  stale?: boolean;
+  /** Nom écrit en permanence à côté du point (texte BRUT). */
+  tooltip?: string;
+  tooltipSide?: "top" | "bottom";
 }
 
 export interface MapPoint { lat: number; lng: number }
@@ -240,19 +245,26 @@ export function MapCanvas({
       const r = m.radiusPx ?? MARKER_RADIUS[m.kind ?? "dot"];
       const ring = m.kind === "focus";
       const isCurrent = m.kind === "current";
+      const hollow = isCurrent || !!m.stale;
       const mark = L.circleMarker([m.lat, m.lng], {
         radius: r,
-        color: resolveColor(ring || isCurrent ? m.color : "var(--c-map-marker-ring)"),
-        weight: m.kind === "sos" || ring || isCurrent ? 3 : 2,
-        dashArray: isCurrent ? "4 3" : undefined,
-        fillColor: resolveColor(isCurrent ? "var(--c-surface)" : m.color),
-        fillOpacity: ring ? 0.15 : isCurrent ? 0.92 : m.kind === "dot" ? 0.7 : 1,
+        color: resolveColor(ring || hollow ? m.color : "var(--c-map-marker-ring)"),
+        weight: m.kind === "sos" || ring || hollow ? 3 : 2,
+        dashArray: hollow ? "4 3" : undefined,
+        fillColor: resolveColor(hollow ? "var(--c-surface)" : m.color),
+        fillOpacity: ring ? 0.15 : hollow ? 0.92 : m.kind === "dot" ? 0.7 : 1,
         className: isCurrent ? "map-marker-current" : undefined,
         // L'anneau entoure un lieu déjà marqué : il ne prend ni son clic ni son popup.
         interactive: !ring,
       }).addTo(group);
       if (ring) continue;   // ni popup, ni cadrage : c'est un repère, pas une donnée
       mark.bindPopup(textContent(m.label));
+      if (m.tooltip) {
+        mark.bindTooltip(textContent(m.tooltip), {
+          permanent: true, direction: m.tooltipSide ?? "top", className: "map-name",
+          offset: [0, m.tooltipSide === "bottom" ? r : -r],
+        });
+      }
       const ll = L.latLng(m.lat, m.lng);
       allPts.push(ll);
       if (!isCurrent) trackPts.push(ll);

@@ -330,7 +330,10 @@ export function useDailyLimits(childId: string, day: string) {
 }
 
 /** Même approximation des exemptions fixes que le téléphone, sans ses composants résolus dynamiquement. */
-export function dailyUsage(obs: ObservationData, rules: DailyRules) {
+/** Ce que le calcul du jour lit d'un enfant (la page détaillée et les cartes de l'accueil). */
+export type DailyObs = Pick<ObservationData, "usage" | "devices" | "inventory" | "anchorDay">;
+
+export function dailyUsage(obs: DailyObs, rules: DailyRules) {
   const separate = rules.policy?.shared_limit === false;
   const groups = new Map<string, ObservationData["usage"]>();
   for (const row of obs.usage) {
@@ -362,7 +365,7 @@ export function grantTargets(grants: TimeGrant[], inventory: ObservationData["in
   return { bonuses, targeted };
 }
 
-function scoreUsage(obs: ObservationData, rules: DailyRules, rows: ObservationData["usage"]) {
+function scoreUsage(obs: DailyObs, rules: DailyRules, rows: ObservationData["usage"]) {
   const apps = byApp(rows, obs.anchorDay, obs.anchorDay);
   const limit = effectiveDailyLimit(rules.policy, rules.limits, rules.grantsForDay, new Date(obs.anchorDay + "T12:00:00"));
   const { bonuses, targeted } = grantTargets(rules.grantsForDay, obs.inventory, apps);

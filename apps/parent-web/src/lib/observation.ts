@@ -15,6 +15,8 @@ import type {
    ============================================================================= */
 
 export interface ObservationData {
+  /** Enfant dont ce sont les données : au rendu qui suit un changement d'enfant, encore le précédent. */
+  childId: string | null;
   usage: UsageDaily[];
   inventory: AppInventory[];
   status: DeviceStatus[];        // derniers relevés par appareil
@@ -215,7 +217,7 @@ export function useObservation(childId: string | null): ObservationData {
     return () => { active = false; };
   }, [childId, reloadToken]);
 
-  return { usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, fetchedAt, reportReadAt, reload, refreshDevices, reloadReport };
+  return { childId: loadedFor.current, usage, inventory, status, comms, devices, anchorDay, loading, refreshing, error, fetchedAt, reportReadAt, reload, refreshDevices, reloadReport };
 }
 
 /* --------------------------- Agrégations pures --------------------------- */

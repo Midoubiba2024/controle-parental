@@ -2,7 +2,7 @@
 
 À lire au début de chaque séance de travail et à tenir à jour à chaque décision du parent. Rien ne s'efface :
 un point fait passe dans « Fait », un point refusé passe dans « Refusé ».
-Dernière mise à jour : 2 janvier 2027, 2 h 20. Les numéros (n° 1 à 44) sont ceux de la liste d'idées du même jour.
+Dernière mise à jour : 2 janvier 2027, 3 h. Les numéros (n° 1 à 44) sont ceux de la liste d'idées du même jour.
 
 État : ✅ fait · 🔨 en cours · ⬜ à faire
 
@@ -10,21 +10,23 @@ Dernière mise à jour : 2 janvier 2027, 2 h 20. Les numéros (n° 1 à 44) sont
 
 Maquettes et détail technique : `docs/29-LOOK-AMANA.md` (branche du nouveau look).
 Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.md), choisi le 1er janvier 2027.
+En ligne depuis le 2 janvier 2027, 2 h 54 (application enfant, version 632).
 
-- 🔨 Nouveau nom : أمانة en grand, « Amana » plus petit ; nouveau logo, nouvelle icône
-- 🔨 Look de départ « Amana » : crème, bleu nuit, terre cuite et doré, les couleurs du logo
-- 🔨 Ciel de l'accueil qui suit l'heure : matin, journée, coucher de soleil, nuit étoilée
-- 🔨 n° 35 : le ciel bouge un peu quand on incline le téléphone
-- 🔨 Grande fleur du temps restant : ronde à 6 ans, rosace dorée à 12 ans ; le temps est toujours écrit
-- 🔨 SOS et 112 en bas de l'accueil, fixes juste au-dessus des onglets, toujours visibles
-- 🔨 « Aide en route » en grand, dans un bandeau vert visible partout, avec une vibration et sans nouveau son
-- 🔨 Message rapide après un SOS : « C'était une erreur, tout va bien » ; seul un parent ferme le SOS
-- 🔨 Carte « Mon Coran » sur l'accueil, pour reprendre à la dernière aya
-- 🔨 « Mon style » : image, couleurs (Amana, Princesse, Océan, Forêt, Nuit étoilée), taille du texte
-- 🔨 n° 1 : deux styles selon l'âge, doux à 6 ans, plus sobre à 12 ans
-- 🔨 n° 24 : motifs inspirés des zelliges ; ensuite, un carreau créé par chaque enfant
-- 🔨 L'heure à côté de la date partout dans l'application enfant
-- 🔨 Corriger la phrase de l'onglet Coran sur ce qui reste sur le téléphone
+- ✅ Nouveau nom : أمانة en grand, « Amana » plus petit ; nouveau logo, nouvelle icône
+- ✅ Look de départ « Amana » : crème, bleu nuit, terre cuite et doré, les couleurs du logo
+- ✅ Ciel de l'accueil qui suit l'heure : matin, journée, coucher de soleil, nuit étoilée
+- ✅ n° 35 : le ciel bouge un peu quand on incline le téléphone
+- ✅ Grande fleur du temps restant : ronde à 6 ans, rosace dorée à 12 ans ; le temps est toujours écrit
+- ✅ SOS et 112 en bas de l'accueil, fixes juste au-dessus des onglets, toujours visibles
+- ✅ « Aide en route » en grand, dans un bandeau vert visible partout, avec une vibration et sans nouveau son
+- ✅ Message rapide après un SOS : « C'était une erreur, tout va bien » ; seul un parent ferme le SOS
+- ✅ Carte « Mon Coran » sur l'accueil, pour reprendre à la dernière aya
+- ✅ « Mon style » : image, couleurs (Amana, Princesse, Océan, Forêt, Nuit étoilée), taille du texte
+- ✅ n° 1 : deux styles selon l'âge, doux à 6 ans, plus sobre à 12 ans
+- ✅ n° 24 : motifs inspirés des zelliges
+- ⬜ n° 24, suite : un carreau créé par chaque enfant
+- ✅ L'heure à côté de la date partout dans l'application enfant
+- ✅ Corriger la phrase de l'onglet Coran sur ce qui reste sur le téléphone
 
 ## 2. Des règles plus claires pour l'enfant
 
@@ -49,11 +51,10 @@ Dessin validé par le parent le 2 janvier 2027 (`docs/maquettes/messagerie-enfan
 - 🔨 L'enfant peut effacer un message reçu, un message envoyé, plusieurs à la fois, ou tout l'historique de ses échanges avec ses parents, avec une confirmation
 - 🔨 Un message effacé par l'enfant disparaît de son téléphone ; les parents gardent leur copie, et l'enfant le lit avant de confirmer
 - 🔨 Smileys et émojis : un bouton bien visible dans la barre où l'on écrit, à 6 ans comme à 12 ans, même liste que chez les parents
-- ⬜ **Chiffrement de bout en bout** (accord du 2 janvier), dans une mise à jour séparée, juste après la mise en ligne de la nouvelle messagerie :
-  - textes, photos, vidéos, documents et vocaux verrouillés sur l'appareil qui envoie, ouverts seulement par les parents et l'enfant
-  - nouvel appareil : un code à scanner, ou une phrase de secours que le parent garde sur papier
-  - le SOS reste en dehors : une clé manquante ne doit jamais bloquer une alerte
-  - le parent lit avant de l'activer : sans ses appareils ni sa phrase de secours, les anciens messages peuvent être perdus
+- ⬜ Chiffrement de bout en bout (accord du 2 janvier), dans une mise à jour séparée, juste après la mise en ligne de la nouvelle messagerie : textes, photos, vidéos, documents et vocaux verrouillés sur l'appareil qui envoie, ouverts seulement par les parents et l'enfant
+- ⬜ Chiffrement, nouvel appareil : un code à scanner, ou une phrase de secours que le parent garde sur papier
+- ⬜ Chiffrement : le SOS reste en dehors : une clé manquante ne doit jamais bloquer une alerte
+- ⬜ Chiffrement : le parent lit avant de l'activer : sans ses appareils ni sa phrase de secours, les anciens messages peuvent être perdus
 
 ## 4. Coran
 
@@ -123,19 +124,19 @@ Plus tard :
 
 - 🔨 Les alertes s'ouvrent sur « Non lues », partout où une liste distingue le lu du non lu ; « Toutes » à un appui ; un SOS en cours reste toujours affiché (PR #107)
 - 🔨 « Ce mois-ci » ouvre toujours le mois en cours (PR #107)
-- ⬜ Accueil : « Tout va bien » ou « 2 choses à regarder », avec le lien direct
-- ⬜ n° 28 : les enfants côte à côte sur l'accueil
+- 🔨 Accueil : « Tout va bien » ou « 2 choses à regarder », avec le lien direct
+- 🔨 n° 28 : les enfants côte à côte sur l'accueil
 - ⬜ Une couleur et une image par enfant sur toutes les pages
 - ⬜ Photo de profil de l'enfant, dans les deux applications
 - ⬜ n° 11 : exception pour un seul soir
 - ⬜ n° 13 : changer un planning pour un seul des enfants
 - ⬜ n° 14 : notifications discrètes quand le téléphone est verrouillé
-- ⬜ n° 29 : « Qui est où », tous sur une seule carte, avec l'heure et la batterie
+- 🔨 n° 29 : « Qui est où », tous sur une seule carte, avec l'heure et la batterie
 - ⬜ n° 30 : notification du matin (temps d'hier, prochaine règle du jour)
 - ⬜ Écran « Famille & appareils » plus beau
 - ⬜ « Encore quelques minutes » compté dans le total du temps d'écran, avec le détail
-- ⬜ Demander une confirmation avant de supprimer un créneau de planning
-- ⬜ Corriger le texte du « Verrouillage des réglages » : le mode sans échec et la réinitialisation ne sont jamais bloqués
+- 🔨 Demander une confirmation avant de supprimer un créneau de planning
+- 🔨 Corriger le texte du « Verrouillage des réglages » : le mode sans échec et la réinitialisation ne sont jamais bloqués
 - ⬜ Contrôle du design de toute l'application parent
 - ⬜ E-mail d'invitation automatique pour un autre adulte
 
@@ -169,11 +170,11 @@ Plus tard :
 
 1. Essai du mode Renforcé, quand le parent est prêt
 2. Nouveau look (partie 1), puis règles plus claires (2) et messagerie (3)
-   Puis le chiffrement de bout en bout de la messagerie, seul, juste après sa mise en ligne
-3. « Mon Coran » sans micro (commencé le 1er janvier 2027 au soir, à la demande du parent)
-4. Application parent (5)
-5. Coran avec le micro
-6. SMS, contrôle du design, e-mail d'invitation, finitions
+3. Chiffrement de bout en bout de la messagerie, seul, juste après sa mise en ligne
+4. « Mon Coran » sans micro (commencé le 1er janvier 2027 au soir, à la demande du parent)
+5. Application parent (5)
+6. Coran avec le micro
+7. SMS, contrôle du design, e-mail d'invitation, finitions
 
 ## 10. Ce qui ne change jamais
 

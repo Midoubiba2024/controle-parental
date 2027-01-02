@@ -4,7 +4,7 @@ import { Siren, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
 import { fmtAgo } from "../lib/format";
 import {
-  markSosSeen, SOS_FOLLOW_MAX_MS, sosNoLongerFollowed, useOpenSos, useSosSound, useSosTabTitle, type OpenSos,
+  markSosSeen, SOS_FOLLOW_MAX_MS, sosNoLongerFollowed, useSosSound, useSosTabTitle, type OpenSos, type SosWatch,
 } from "../lib/sosWatch";
 import { ic } from "./icons";
 import { setSosShown } from "../lib/appUpdate";
@@ -37,14 +37,16 @@ import { setSosShown } from "../lib/appUpdate";
 /** Affichage du bandeau (page au premier plan, non masqué) avant le DÉBUT d'un geste qui vaut « vu ». */
 const SEEN_AFTER_MS = 2_000;
 
-export function SosAlarm({ userId, obscured, onOpen }: {
+export function SosAlarm({ watch, userId, obscured, onOpen }: {
+  /** Veille des SOS ouverts, lue par la console (l'accueil s'en sert aussi). */
+  watch: SosWatch;
   userId: string;
   /** Bandeau masqué (tiroir mobile ouvert) : un geste ne vaut pas « vu ». */
   obscured: boolean;
   onOpen: (sos: OpenSos) => void;
 }) {
   const { t, fmt } = useI18n();
-  const { open, reload } = useOpenSos();
+  const { open, reload } = watch;
   const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
   const [, setTick] = useState(0);
   const [announce, setAnnounce] = useState("");
