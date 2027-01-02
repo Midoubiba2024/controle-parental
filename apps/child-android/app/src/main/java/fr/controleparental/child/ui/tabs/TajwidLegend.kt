@@ -54,7 +54,13 @@ internal fun RuleLabel(rule: Tajwid) {
 }
 
 @Composable
-internal fun TajwidLegend(enabled: Boolean, change: (Boolean) -> Unit, close: () -> Unit) {
+internal fun TajwidLegend(
+    enabled: Boolean,
+    change: (Boolean) -> Unit,
+    naturalMadd: Boolean,
+    changeNaturalMadd: (Boolean) -> Unit,
+    close: () -> Unit,
+) {
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).readableWidth()
         .padding(horizontal = ScreenPadding).testTag("coran-legende")) {
@@ -70,6 +76,19 @@ internal fun TajwidLegend(enabled: Boolean, change: (Boolean) -> Unit, close: ()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Switch(enabled, change, Modifier.testTag("coran-couleurs").semantics { contentDescription = label })
+            }
+            val naturalLabel = stringResource(R.string.coran_natural_madd)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(naturalLabel, style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.coran_natural_madd_hint), style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(
+                    checked = naturalMadd,
+                    onCheckedChange = changeNaturalMadd,
+                    enabled = enabled,
+                    modifier = Modifier.testTag("coran-madd-naturel").semantics { contentDescription = naturalLabel },
+                )
             }
             Text(stringResource(R.string.coran_legend_hint), style = MaterialTheme.typography.bodySmall)
             for (rule in Tajwid.entries) RuleLabel(rule)

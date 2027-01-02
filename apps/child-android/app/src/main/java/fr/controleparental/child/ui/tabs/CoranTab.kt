@@ -137,6 +137,7 @@ data class CoranUi(
     val textSize: Int = DEFAULT_TEXT_SIZE,
     val listening: ListeningUi = ListeningUi(),
     val colors: Boolean = true,
+    val naturalMadd: Boolean = true,
     val storedBytes: Long = 0L,
 )
 
@@ -151,6 +152,7 @@ interface CoranActions {
     fun listen() {}
     fun stop() {}
     fun colors(on: Boolean) {}
+    fun naturalMadd(on: Boolean) {}
     fun clearSounds() {}
 
     companion object { val NONE = object : CoranActions {} }
@@ -188,6 +190,7 @@ fun CoranHost(resumeReading: Boolean) {
     var smallFirst by remember { mutableStateOf(prefs.getBoolean("small_first", false)) }
     var textSize by remember { mutableIntStateOf(prefs.getInt("text_size", DEFAULT_TEXT_SIZE).coerceIn(TEXT_SIZES.first(), TEXT_SIZES.last())) }
     var colors by remember { mutableStateOf(prefs.getBoolean("tajwid", true)) }
+    var naturalMadd by remember { mutableStateOf(prefs.getBoolean("tajwid_natural_madd", true)) }
     var storedBytes by remember { mutableStateOf(0L) }
     val listening by player.ui.collectAsState()
 
@@ -244,6 +247,7 @@ fun CoranHost(resumeReading: Boolean) {
 
         override fun stop() = player.stop()
         override fun colors(on: Boolean) { colors = on; prefs.edit().putBoolean("tajwid", on).apply() }
+        override fun naturalMadd(on: Boolean) { naturalMadd = on; prefs.edit().putBoolean("tajwid_natural_madd", on).apply() }
         override fun clearSounds() { player.stop(); store.clear(); storedBytes = 0L }
     }
 
@@ -252,6 +256,7 @@ fun CoranHost(resumeReading: Boolean) {
             index = index, library = library, smallFirst = smallFirst, lastRead = lastRead, open = open,
             selection = if (first > 0) first..last else null, showMeanings = showMeanings, repeat = repeat,
             textSize = textSize, listening = listening, storedBytes = storedBytes, colors = colors,
+            naturalMadd = naturalMadd,
         ),
         actions,
     )
@@ -369,10 +374,10 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
     val ranges = remember(library, sura) { library?.pages(sura).orEmpty() }
     val list = rememberLazyListState()
     var legend by rememberSaveable { mutableStateOf(false) }
-    var rules by remember(sura, ui.colors, ui.listening.active) { mutableStateOf(emptyList<Tajwid>()) }
+    var rules by remember(sura, ui.colors, ui.naturalMadd, ui.listening.active) { mutableStateOf(emptyList<Tajwid>()) }
     BackHandler { actions.close() }
     if (legend) {
-        TajwidLegend(ui.colors, actions::colors) { legend = false }
+        TajwidLegend(ui.colors, actions::colors, ui.naturalMadd, actions::naturalMadd) { legend = false }
         return
     }
 

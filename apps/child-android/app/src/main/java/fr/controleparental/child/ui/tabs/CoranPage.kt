@@ -54,6 +54,7 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
     val ayas = mutableListOf<AyaPart>()
     val noCalt = mutableListOf<IntRange>()
     val rules = mutableListOf<RuleSpan>()
+    val naturalMadd = mutableListOf<RuleSpan>()
     val plain = buildString {
         for (number in range) {
             if (isNotEmpty()) append(' ')
@@ -68,8 +69,14 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
             for (span in marks.spans) {
                 rules += RuleSpan(span.rule, start + span.start, start + span.end)
             }
+            for (span in marks.naturalMadd) {
+                naturalMadd += RuleSpan(span.rule, start + span.start, start + span.end)
+            }
         }
     }
+
+    fun activeRules(includeNaturalMadd: Boolean): List<RuleSpan> =
+        if (includeNaturalMadd) rules + naturalMadd else rules
 
     fun display(ink: Brush?): AnnotatedString = buildAnnotatedString {
         append(plain)
@@ -80,21 +87,22 @@ internal class CoranPage(library: CoranLibrary, sura: Int, range: IntRange, numb
         if (ink != null) addStyle(SpanStyle(brush = ink), 0, length)
     }
 
-    fun rulesAt(index: Int) = rules.filter { index in it.start until it.end }.map { it.rule }.distinct()
+    fun rulesAt(index: Int, includeNaturalMadd: Boolean = true) =
+        activeRules(includeNaturalMadd).filter { index in it.start until it.end }.map { it.rule }.distinct()
 }
 
 /** Un pinceau par paragraphe. Aucun changement de style au milieu des mots.
  * La même géométrie sert aux couleurs, aux appuis et aux repères TalkBack.
  * Le masque ne contient que les encres, à huit rangées par ligne pour limiter la mémoire.
  */
-private fun CoranPage.brush(layout: TextLayoutResult, base: Color, dark: Boolean): Brush {
+private fun CoranPage.brush(layout: TextLayoutResult, base: Color, dark: Boolean, includeNaturalMadd: Boolean): Brush {
     val mask = Bitmap.createBitmap(layout.size.width, layout.lineCount * 8, Bitmap.Config.ARGB_8888)
     val scale = mask.height.toFloat() / layout.size.height
     val canvas = Canvas(mask)
     canvas.drawColor(base.toArgb())
     canvas.scale(1f, scale)
     val paint = Paint()
-    for (span in rules) {
+    for (span in activeRules(includeNaturalMadd)) {
         paint.color = span.rule.ink(dark).toInt()
         for (i in span.start until span.end) {
             if (plain[i].isWhitespace()) continue
@@ -135,19 +143,20 @@ internal fun PageParagraph(
     val textStyle = arabic(fontSize).copy(textAlign = if (basmala) TextAlign.Center else TextAlign.Right)
     var layout by remember(page, width, textStyle, LocalDensity.current) { mutableStateOf<TextLayoutResult?>(null) }
     val result = layout
-    val ink = remember(page, ui.colors, c.dark, textStyle, result?.size) {
-        if (ui.colors && result != null && result.size.width > 0 && result.size.height > 0 && page.rules.isNotEmpty()) {
-            page.brush(result, textStyle.color, c.dark)
+    val ink = remember(page, ui.colors, ui.naturalMadd, c.dark, textStyle, result?.size) {
+        val hasRules = page.rules.isNotEmpty() || (ui.naturalMadd && page.naturalMadd.isNotEmpty())
+        if (ui.colors && result != null && result.size.width > 0 && result.size.height > 0 && hasRules) {
+            page.brush(result, textStyle.color, c.dark, ui.naturalMadd)
         } else null
     }
     val display = remember(page, ink) { page.display(ink) }
     val tap by rememberUpdatedState(onTap)
     val paragraph = if (basmala) Modifier else Modifier.testTag("coran-paragraphe-" + page.ayas.first().number)
-    Box(paragraph.fillMaxWidth().pointerInput(page, ui.colors, width, textStyle, LocalDensity.current) {
+    Box(paragraph.fillMaxWidth().pointerInput(page, ui.colors, ui.naturalMadd, width, textStyle, LocalDensity.current) {
         detectTapGestures { point ->
             val at = layout?.letterAt(point) ?: return@detectTapGestures
             val aya = page.ayas.firstOrNull { at in it.start until it.end } ?: return@detectTapGestures
-            tap(aya.number.takeUnless { basmala }, if (ui.colors) page.rulesAt(at) else emptyList())
+            tap(aya.number.takeUnless { basmala }, if (ui.colors) page.rulesAt(at, ui.naturalMadd) else emptyList())
         }
     }) {
         Text(

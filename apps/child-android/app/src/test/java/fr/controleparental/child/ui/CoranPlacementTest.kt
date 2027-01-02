@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Vérification sur les pixels de vraies lignes, indépendamment des coordonnées du masque. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "fr-rFR-w360dp-h3800dp-mdpi")
+@Config(sdk = [34], qualifiers = "fr-rFR-w360dp-h4800dp-mdpi")
 class CoranPlacementTest {
     @get:Rule val compose = createComposeRule()
 
@@ -47,8 +47,9 @@ class CoranPlacementTest {
         val ui = CoranFixtures.ui()
         val livre = ui.library!!
         val fatiha = CoranPage(livre, 1, 1..1)
+        val fatihaFin = CoranPage(livre, 1, 5..7)
         val baqara = CoranPage(livre, 2, 2..4)
-        val pages = listOf(fatiha, baqara)
+        val pages = listOf(fatiha, fatihaFin, baqara)
         val mises = mutableMapOf<CoranPage, TextLayoutResult>()
         lateinit var mesure: TextMeasurer
         val utile = largeur - 32
@@ -110,8 +111,18 @@ class CoranPlacementTest {
                 lettre(1, 35, 36, Tajwid.STOP)
                 assertTrue("bism", boite(0, 6).isEmpty())
                 assertTrue("noun de Rahman", boite(25, 27).isEmpty())
+            } else if (page == fatihaFin) {
+                lettre(5, 5, 6, Tajwid.MADD_2)
+                lettre(5, 25, 26, Tajwid.MADD_2)
+                lettre(7, 14, 15, Tajwid.MADD_2)
+                lettre(7, 56, 57, Tajwid.MADD_2)
+                // Chute devant ٱ dans ٱهۡدِنَا ٱلصِّرَٰطَ : ا de ٱهۡدِنَا non coloré.
+                val aya6 = page.ayas.single { it.number == 6 }.start
+                assertTrue("ihdina chute devant wasl", boite(aya6 + 7, aya6 + 8).isEmpty())
             } else {
                 lettre(2, 13, 16, Tajwid.MADD_2)
+                lettre(3, 40, 41, Tajwid.MADD_2)
+                lettre(3, 43, 44, Tajwid.MADD_2)
                 lettre(3, 54, 56, Tajwid.MADD_2)
                 lettre(3, 63, 66, Tajwid.GHUNNA)
                 lettre(3, 72, 74, Tajwid.QALQALA)
@@ -122,7 +133,7 @@ class CoranPlacementTest {
 
             // Aucune encre pleine hors des boîtes prévues, même après un retour à la ligne.
             val permis = mutableMapOf<Int, MutableSet<Int>>()
-            for (plage in page.rules) {
+            for (plage in page.activeRules(ui.naturalMadd)) {
                 val masque = permis.getOrPut(plage.rule.ink(false).toInt()) { mutableSetOf() }
                 for (i in plage.start until plage.end) {
                     if (page.plain[i].isWhitespace()) continue

@@ -79,7 +79,7 @@ class CoranLibraryTest {
     fun chaqueAyaDuParagrapheAfficheConserveTousLesOctetsDuCsv() {
         val lignes = File(assets, "hafs-texte.csv").readLines().drop(1)
         val reperes = File(assets, "hafs-reperes.txt").readBytes()
-        assertEquals("7bc0623c1e2786e538b5027f3d57687eaf95c201cfbe3599e03d48e10c0bbb25", empreinte("SHA-256", reperes))
+        assertEquals("0ee86dcd5274ff22ad2b1941de54d3b4b2e1854c05a40c8fd677ce3bef6525a1", empreinte("SHA-256", reperes))
         assertEquals(listOf("Al-Fatiha", "Al-Baqara", "An-Nisa"), listOf(1, 2, 4).map { index.sura(it).phonetic })
         assertTrue(index.suras.all { it.phonetic.matches(Regex("[a-zA-Z '-]+")) })
         var rang = 0
@@ -90,7 +90,7 @@ class CoranLibraryTest {
             val affiche = page.display(SolidColor(Color.Blue))
             assertEquals(affiche.text, page.display(null).text)
             assertEquals(page.noCalt.size + 1, affiche.spanStyles.size)
-            for (regle in page.rules) {
+            for (regle in page.activeRules(includeNaturalMadd = true)) {
                 assertTrue(regle.start >= 0 && regle.end <= affiche.length && regle.start < regle.end)
             }
             for (aya in page.ayas) {
@@ -106,6 +106,44 @@ class CoranLibraryTest {
         assertEquals(6236, rang)
         assertEquals(283, sansCouleur)
         assertEquals((1..604).toList(), pages.toList())
+    }
+
+    @Test
+    fun maddNaturelEstUneCoucheSepareeAvecSesExceptions() {
+        // Exemples clés : إِيَّاكَ (1:5), ٱلَّذِينَ et ٱلۡمَغۡضُوبِ (1:7), يُقِيمُونَ (2:3).
+        assertEquals(listOf(5 to 6, 25 to 26), coran.marks(AyaRef(1, 5)).naturalMadd.map { it.start to it.end })
+        assertEquals(listOf(14 to 15, 56 to 57), coran.marks(AyaRef(1, 7)).naturalMadd.map { it.start to it.end })
+        assertEquals(listOf(6 to 7, 18 to 19, 40 to 41, 43 to 44, 66 to 67), coran.marks(AyaRef(2, 3)).naturalMadd.map { it.start to it.end })
+        // Chute devant ٱ (1:6 ٱهۡدِنَا ٱلصِّرَٰطَ) et ا du tanwin (112:4 كُفُوًا).
+        assertTrue(coran.marks(AyaRef(1, 6)).naturalMadd.isEmpty())
+        assertTrue(coran.marks(AyaRef(112, 4)).naturalMadd.isEmpty())
+        // اْ après و du pluriel exclu (2:6 كَفَرُواْ : و retenu, اْ exclu).
+        val baqara6 = coran.text(AyaRef(2, 6))
+        val kafarou = baqara6.indexOf("كَفَرُواْ")
+        val nat6 = coran.marks(AyaRef(2, 6)).naturalMadd
+        assertTrue(nat6.any { it.start in kafarou until (kafarou + "كَفَرُواْ".length) && baqara6[it.start] == 'و' })
+        assertTrue(nat6.none { it.start in kafarou until (kafarou + "كَفَرُواْ".length) && baqara6[it.start] == 'ا' })
+        // أَنَا۠ (2:258), tanwin d'iqlab أَبَدَۢا (2:95), arrêt obligatoire يَسۡمَعُونَۘ (6:36) exclus.
+        fun aucunDans(ref: AyaRef, mot: String) {
+            val texte = coran.text(ref)
+            val debut = texte.indexOf(mot)
+            assertTrue("mot absent : $mot", debut >= 0)
+            assertTrue(coran.marks(ref).naturalMadd.none { it.start in debut until (debut + mot.length) })
+        }
+        aucunDans(AyaRef(2, 258), "أَنَا۠")
+        aucunDans(AyaRef(2, 95), "أَبَدَۢا")
+        aucunDans(AyaRef(6, 36), "يَسۡمَعُونَۘ")
+        // Zéro chevauchement avec la couche source sur tout le Coran.
+        var totalNaturel = 0
+        for (s in index.suras) for (a in 1..s.ayas) {
+            val m = coran.marks(AyaRef(s.number, a))
+            totalNaturel += m.naturalMadd.size
+            for (n in m.naturalMadd) {
+                assertEquals(Tajwid.MADD_2, n.rule)
+                assertTrue(m.spans.none { maxOf(n.start, it.start) < minOf(n.end, it.end) })
+            }
+        }
+        assertEquals(27016, totalNaturel)
     }
 
     @Test

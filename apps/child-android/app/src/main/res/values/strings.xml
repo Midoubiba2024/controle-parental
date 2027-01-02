@@ -554,9 +554,11 @@
     <string name="coran_your_turn">À toi : répète l\'aya %1$d</string>
     <string name="coran_unavailable">Je n\'arrive pas à avoir le son. Vérifie Internet, puis réessaie. Tu peux continuer à lire.</string>
     <string name="coran_source_text">Texte et police : Complexe du roi Fahd pour l\'impression du Coran, lecture Hafs (QuranEnc.com). Noms et découpage : Tanzil.net.</string>
-    <string name="coran_source_rules">Tajwid · github.com/cpfair/quran-tajweed (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Repères adaptés à Hafs, règles regroupées et recoupées avec Quran.com. Noms simplifiés et pages de Médine · https://tanzil.net/docs/quran_metadata (CC BY).</string>
+    <string name="coran_source_rules">Tajwid · github.com/cpfair/quran-tajweed (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Repères adaptés à Hafs, règles regroupées et recoupées avec Quran.com ; allongements naturels (ا و ي) calculés à part. Noms simplifiés et pages de Médine · https://tanzil.net/docs/quran_metadata (CC BY).</string>
     <string name="coran_tajwid">Tajwid</string>
     <string name="coran_colors">Couleurs du tajwid</string>
+    <string name="coran_natural_madd">Allongements naturels</string>
+    <string name="coran_natural_madd_hint">Allongements de 2 temps portés par ا و ي (couche calculée selon la règle classique).</string>
     <string name="coran_legend_hint">Touche une lettre en couleur pour voir sa règle. Certaines ayas restent sans couleur.</string>
     <string name="coran_legend_close">Fermer</string>
     <string name="coran_madd2">مد طبيعي · Allonge 2 temps</string>

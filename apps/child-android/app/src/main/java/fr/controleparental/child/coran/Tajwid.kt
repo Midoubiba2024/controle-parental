@@ -8,7 +8,12 @@ enum class Tajwid(val code: Char) {
 
 data class RuleSpan(val rule: Tajwid, val start: Int, val end: Int)
 
-data class AyaMarks(val page: Int, val spans: List<RuleSpan>, val noCalt: List<IntRange> = emptyList()) {
+data class AyaMarks(
+    val page: Int,
+    val spans: List<RuleSpan>,
+    val noCalt: List<IntRange> = emptyList(),
+    val naturalMadd: List<RuleSpan> = emptyList(),
+) {
     companion object {
         private val codes = Tajwid.entries.associateBy { it.code }
 
@@ -20,16 +25,21 @@ data class AyaMarks(val page: Int, val spans: List<RuleSpan>, val noCalt: List<I
             require(page in 1..604)
             val spans = mutableListOf<RuleSpan>()
             val noCalt = mutableListOf<IntRange>()
+            val naturalMadd = mutableListOf<RuleSpan>()
             for (token in fields.drop(1)) {
                 val from = token.substring(1, token.indexOf(':')).toInt()
                 val to = token.substringAfter(':').toInt()
                 require(from >= 0 && from < to && to <= text.length && boundary(from) && boundary(to))
-                if (token.first() == 'X') {
-                    require((from == 0 || text[from - 1].isWhitespace()) && (to == text.length || text[to].isWhitespace()))
-                    noCalt += from until to
-                } else spans += RuleSpan(codes.getValue(token.first()), from, to)
+                when (token.first()) {
+                    'X' -> {
+                        require((from == 0 || text[from - 1].isWhitespace()) && (to == text.length || text[to].isWhitespace()))
+                        noCalt += from until to
+                    }
+                    'N' -> naturalMadd += RuleSpan(Tajwid.MADD_2, from, to)
+                    else -> spans += RuleSpan(codes.getValue(token.first()), from, to)
+                }
             }
-            return AyaMarks(page, spans, noCalt)
+            return AyaMarks(page, spans, noCalt, naturalMadd)
         }
     }
 }

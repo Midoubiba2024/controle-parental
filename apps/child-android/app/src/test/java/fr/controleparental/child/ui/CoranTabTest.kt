@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -77,6 +80,7 @@ class CoranTabTest {
         override fun select(ayas: IntRange?) { ui = ui!!.copy(selection = ayas) }
         override fun showMeanings(on: Boolean) { ui = ui!!.copy(showMeanings = on) }
         override fun colors(on: Boolean) { ui = ui!!.copy(colors = on) }
+        override fun naturalMadd(on: Boolean) { ui = ui!!.copy(naturalMadd = on) }
         override fun repeat(on: Boolean) { ui = ui!!.copy(repeat = on) }
         override fun textSize(size: Int) { ui = ui!!.copy(textSize = size) }
         override fun listen() { faits += "écouter ${ui!!.open}:${ui!!.selection}" }
@@ -214,6 +218,45 @@ class CoranTabTest {
         compose.onNodeWithTag("coran-paragraphe-1").performTouchInput { click(point) }
         compose.onNodeWithTag("coran-aya-1").assertIsSelected()
         compose.onNodeWithText(contexte.getString(R.string.coran_madd2)).assertIsDisplayed()
+    }
+
+    @Test
+    fun allongementsNaturelsAllumesParDefautEtDesactivablesDansLaLegende() {
+        val depart = CoranFixtures.ui().copy(open = 1)
+        afficher(depart)
+        assertTrue(ui!!.naturalMadd)
+        fun page(): TextLayoutResult {
+            val mises = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("coran-aya-1").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+            return mises.single()
+        }
+        val avant = page()
+        val debutAya5 = avant.layoutInput.text.text.indexOf(depart.library!!.text(AyaRef(1, 5)))
+        assertTrue(debutAya5 > 0)
+        // Toucher le ا de إِيَّاكَ (indice 5 de l'aya 5) explique la règle mad naturel.
+        compose.onNodeWithTag("coran-paragraphe-1").performTouchInput {
+            click(avant.getBoundingBox(debutAya5 + 5).center)
+        }
+        compose.onNodeWithTag("coran-aya-5").assertIsSelected()
+        compose.onNodeWithText(contexte.getString(R.string.coran_madd2)).assertIsDisplayed()
+
+        // L'interrupteur dans la légende est allumé par défaut et désactivable indépendamment.
+        compose.onNodeWithTag("coran-tajwid").performClick()
+        compose.onNodeWithTag("coran-madd-naturel").assertIsDisplayed().assertIsOn().performClick().assertIsOff()
+        compose.onNodeWithTag("coran-fermer-legende").performClick()
+        assertTrue(!ui!!.naturalMadd)
+
+        // Les règles sources restent colorées (MADD_2 sur ٱلرَّحۡمَـٰنِ), les positions ne bougent pas,
+        // et le ا de إِيَّاكَ n'affiche plus de règle au toucher.
+        val apres = page()
+        for (i in avant.layoutInput.text.indices) assertEquals(avant.getBoundingBox(i), apres.getBoundingBox(i))
+        val pixelsSansNaturel = pixelsDuParagraphe("fatiha-sans-madd-naturel")
+        assertTrue(Tajwid.MADD_2.ink(false).toInt() in pixelsSansNaturel)
+        compose.onNodeWithTag("coran-paragraphe-1").performTouchInput {
+            click(apres.getBoundingBox(debutAya5 + 5).center)
+        }
+        assertEquals(0, compose.onAllNodesWithTag("coran-legende").fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodesWithText(contexte.getString(R.string.coran_madd2)).fetchSemanticsNodes().isEmpty())
     }
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size
