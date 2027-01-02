@@ -33,7 +33,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,16 +51,14 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -87,6 +85,9 @@ import fr.controleparental.child.ui.model.UiText
 import fr.controleparental.child.ui.model.text
 import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
+
+/** Temps d'affichage de « Message envoyé », en millisecondes. */
+internal const val SENT_NOTICE_MS = 5_000L
 
 /** Réponses en un appui : à 6 ans avec un dessin, à 12 ans sans accord de genre. */
 private val QUICK_YOUNG = listOf(
@@ -172,7 +173,8 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
         ChatHeader(chat, state, shown.size)
         ChatMenus(chat, state, actions)
         chat.actionError?.let {
-            Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            Text(stringResource(it), Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Assertive },
                 color = c.sosText, style = MaterialTheme.typography.labelSmall)
         }
         if (filter != null && chat.more) {
@@ -266,20 +268,27 @@ internal fun RoundAction(icon: ImageVector, label: Int, enabled: Boolean = true,
         )) { Icon(icon, stringResource(label)) }
 }
 
+/**
+ * Menu qui monte du bas. La feuille de Material réserve la place des barres d'Android : avec une
+ * simple fenêtre en pleine hauteur, « Fermer » passait dessous (S38.6, Android 15).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatSheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize()) {
-            // Toucher au-dessus de la feuille la ferme ; TalkBack, lui, a le bouton « Fermer ».
-            Box(Modifier.weight(1f).fillMaxWidth().clearAndSetSemantics {}
-                .pointerInput(Unit) { detectTapGestures { close() } })
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    content()
-                    OutlinedButton(close, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_close)) }
-                }
-            }
+    ModalBottomSheet(
+        onDismissRequest = close,
+        modifier = Modifier.statusBarsPadding(),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets.navigationBars },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            content()
+            OutlinedButton(close, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_close)) }
         }
     }
 }
@@ -611,17 +620,26 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
         if (state.emoji) EmojiPanel { emoji ->
             if (text.length + emoji.length <= Conversation.MAX_TEXT) text += emoji
         }
+        // « Envoyé » se dit quelques secondes, le message porte ensuite sa coche ; un échec, lui, reste affiché.
+        var told by remember { mutableIntStateOf(chat.sentCount) }
+        LaunchedEffect(chat.sentCount) {
+            if (chat.sentCount != told) {
+                delay(SENT_NOTICE_MS)
+                told = chat.sentCount
+            }
+        }
         val status = when {
             chat.sendFailed && chat.invalidReply -> R.string.chat_invalid_reply
             chat.sendFailed -> R.string.messages_send_failed
-            !chat.sending && chat.sentCount > 0 -> R.string.messages_sent
+            !chat.sending && chat.sentCount != told -> R.string.messages_sent
             else -> null
         }
         if (status != null) {
             Text(
                 stringResource(status), style = MaterialTheme.typography.bodyMedium,
                 color = if (chat.sendFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("messages-etat"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }.testTag("messages-etat"),
             )
         }
     }

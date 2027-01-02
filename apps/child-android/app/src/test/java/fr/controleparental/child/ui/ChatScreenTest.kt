@@ -97,6 +97,15 @@ class ChatScreenTest {
         }
     }
 
+    @Test fun `« Fermer » ferme le menu sans rien changer`() {
+        afficher()
+        appuyer("Merci 👍")
+        dansLeDialogue("Fermer").performScrollTo().assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        dansLeDialogue("Fermer").assertDoesNotExist()
+        assertEquals(0, reactions.size + envois.size + effacements.size)
+    }
+
     @Test fun `TalkBack reçoit l'auteur, le jour, l'heure et « lu », sans perdre le texte`() {
         afficher()
         compose.onNode(hasText("Merci 👍") and hasText("Toi · hier à 18:12 (01/01)", substring = true)

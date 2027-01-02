@@ -106,6 +106,11 @@ export default {
       await verifier("S38.6", async () => {
         await onglet();
         await toucher(T("chat_more"));
+        // Le bas du menu doit rester au-dessus de la barre d'Android : « Fermer » répond au doigt.
+        await tel.capture("messagerie-plus", "Le menu « Plus » en entier, avec « Fermer » tout en bas");
+        await tel.toucher(T("chat_close"), { paquet: APPLI });
+        await disparu(T("chat_delete_all"));
+        await toucher(T("chat_more"));
         await toucher(T("chat_delete_all"));
         await jusqua(() => affiche(T("chat_confirm_all")), { delai: 10_000, quoi: "la confirmation de « Tout effacer »" });
         const [tard] = await parent.message(lea, ARRIVE);

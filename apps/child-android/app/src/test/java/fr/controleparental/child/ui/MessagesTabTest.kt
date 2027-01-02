@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +20,7 @@ import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChatUi
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.model.ChildUiState
+import fr.controleparental.child.ui.tabs.SENT_NOTICE_MS
 import fr.controleparental.child.ui.theme.ChildTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -103,6 +105,14 @@ class MessagesTabTest {
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText("Coucou").fetchSemanticsNodes().size)
         compose.onNodeWithTag("messages-etat").assertTextContains("Message envoyé à tes parents.")
+        // L'annonce s'efface d'elle-même ; un échec, lui, reste affiché.
+        compose.mainClock.advanceTimeBy(SENT_NOTICE_MS + 100)
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithTag("messages-etat").fetchSemanticsNodes().size)
+        etat = etat.copy(chat = etat.chat.copy(sendFailed = true))
+        compose.mainClock.advanceTimeBy(SENT_NOTICE_MS * 2)
+        compose.waitForIdle()
+        compose.onNodeWithTag("messages-etat").assertTextContains("n'est pas parti", substring = true)
     }
 
     @Test fun `aucun message ne s'annonce qu'après une lecture réussie`() {
