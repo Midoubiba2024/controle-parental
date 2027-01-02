@@ -841,7 +841,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <ViewSkeleton />
           ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} viewerId={session.user.id} glance={glance}
             onNavigate={(v) => steps.enter(v, childId)}
-            onOpen={(v, c) => steps.enter(v, c ?? childId)}
+            onOpen={(v, c) => (v === "overview" ? go(v, c ?? undefined) : steps.enter(v, c ?? childId))}
             onOpenSos={(id) => {
               const s = sosWatch.open.find((x) => x.id === id);
               if (!s) return;

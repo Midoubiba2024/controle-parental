@@ -146,6 +146,61 @@ await essai("SOS en cours : il passe avant tout, et sa ligne ouvre la page SOS",
   await page.locator("h1", { hasText: "SOS" }).waitFor();
 });
 
+/* ------------------------------ Enfants côte à côte ---------------------------- */
+
+await essai("Deux enfants : deux cartes aux mêmes chiffres que les tuiles ; un appui choisit l'enfant", deux, async ({ s, page }) => {
+  await attendreTitre(page, "Tout va bien");
+  egal(await cartes(page).count(), 2, "cartes");
+  const tom = cartes(page).nth(1);
+  const texteTom = propre(await tom.innerText());
+  for (const motif of [/Tom/, /1 h 35 \/ 1 h/, /58 %/, /Rien à regarder/, /il y a 3 min/]) vrai(motif.test(texteTom), `carte de Tom : ${texteTom}`);
+  const texteLea = propre(await cartes(page).first().innerText());
+  const tuile = propre(await page.locator(".tile .daily-pair").first().innerText());
+  vrai(texteLea.includes(tuile), `carte de Léa « ${texteLea} » sans le chiffre de la tuile « ${tuile} »`);
+  // Lectures groupées : une par table pour les deux enfants (en plus de celle de la page de Léa).
+  vrai(s.recues("GET usage_daily").filter((r) => r.params.get("child_id")?.startsWith("in.")).length <= 2, "temps d'écran lu en rafale");
+  await tom.focus();
+  await page.keyboard.press("Enter");
+  await jusquA(async () => (await cartes(page).nth(1).getAttribute("aria-current")) === "true", "Tom choisi");
+  await jusquA(async () => propre(await page.locator(".tile .daily-pair").first().innerText()).startsWith("1 h 35"), "tuile de Tom");
+  egal(propre(await page.locator(".tile .daily-pair").first().innerText()),
+    propre(await cartes(page).nth(1).locator(".kid-row .v").first().innerText()), "même temps sur la carte et la tuile");
+  await jusquA(() => cartes(page).nth(1).evaluate((b) => b === document.activeElement), "focus rendu à la carte");
+});
+
+await essai("Trois enfants : trois cartes ; batterie faible et téléphone absent comptés chez le bon", (t) => {
+  deux(t);
+  ajouter(t, "Zoé", 2, { batterie: 8 });
+  t.devices = t.devices.filter((d) => !d.label.includes("Tom"));
+}, async ({ page }) => {
+  await attendreTitre(page, "2 choses à regarder");
+  egal(await cartes(page).count(), 3, "cartes");
+  vrai(/Aucun téléphone relié/.test(propre(await cartes(page).nth(1).innerText())), "Tom sans téléphone");
+  vrai(/1 chose à regarder/.test(propre(await cartes(page).nth(2).innerText())), "Zoé : une chose");
+  await ligne(page, /Batterie très faible chez Zoé : 8 %/).click();
+  await page.locator("h1", { hasText: "SOS" }).waitFor();
+});
+
+/* ------------------------------- Captures ------------------------------------- */
+
+const famille = (t) => {
+  t.parent_alerts[4] = { ...t.parent_alerts[4], parent_alert_reads: [] };
+  ajouter(t, "Tom", 1, { batterie: 12, position: 3 * H });
+};
+for (const [nom, taille] of [["ordinateur", ORDINATEUR], ["telephone", { width: 390, height: 844 }]]) {
+  for (const theme of ["light", "dark"]) {
+    await essai(`Captures ${nom} ${theme} : accueil, sans rien qui dépasse`, famille, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await attendreTitre(page, "3 choses à regarder");
+      const large = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      egal(await large(), 0, "débordement de l'accueil");
+      vrai((await etat(page).boundingBox()).y < (await page.locator(".overview .tile").first().boundingBox()).y, "l'état n'est pas en haut");
+      for (const b of await etat(page).getByRole("button").all()) vrai((await b.boundingBox()).height >= 44, "cible de moins de 44 px");
+      await capturerPage(page, join(app.captures, `accueil-${nom}-${theme}.png`));
+    }, { taille });
+  }
+}
+
 await app.arreter();
 if (echecs.length) {
   console.log(`\n${echecs.length} cas en échec : ${echecs.join(" ; ")}`);

@@ -29,7 +29,7 @@ import { appCategoryIcon, ic, icSm } from "../icons";
 import type { Child, DomainEvent } from "../../lib/types";
 import type { View } from "../Dashboard";
 import type { Glance } from "../../lib/familyState";
-import { GlanceState } from "./FamilyGlance";
+import { GlanceState, KidCards } from "./FamilyGlance";
 
 export function OverviewView({ obs, child, viewerId, glance, onNavigate, onOpen, onOpenSos }: {
   obs: ObservationData;
@@ -101,6 +101,7 @@ export function OverviewView({ obs, child, viewerId, glance, onNavigate, onOpen,
   return (
     <div className="stack overview">
       <GlanceState glance={glance} onOpen={onOpen} onOpenSos={onOpenSos} />
+      <KidCards glance={glance} childId={child.id} onChoose={(id) => onOpen("overview", id)} />
       <OverviewStrictWarning child={child} refreshed={obs.fetchedAt} />
       <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
         <Tile label={today === dayKey() ? t("views.overview.tiles.screenTimeToday") : t("views.overview.tiles.screenTimeDate", { date: fmt.dayFull(today) })} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"

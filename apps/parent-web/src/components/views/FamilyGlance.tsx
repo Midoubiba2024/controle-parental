@@ -1,8 +1,10 @@
-import { ChevronRight, CircleCheck, CircleHelp, Siren, TriangleAlert } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { BatteryMedium, ChevronRight, CircleCheck, CircleHelp, Siren, TriangleAlert } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { fmtAgo } from "../../lib/format";
-import type { Glance } from "../../lib/familyState";
+import { dayKey, fmtAgo, fmtDuration } from "../../lib/format";
+import type { Glance, GlanceCard } from "../../lib/familyState";
 import type { View } from "../Dashboard";
+import { Meter } from "../Ui";
 import { ic, icSm } from "../icons";
 
 /**
@@ -63,5 +65,74 @@ export function GlanceState({ glance, onOpen, onOpenSos }: {
         </ul>
       )}
     </section>
+  );
+}
+
+/** Enfant choisi depuis sa carte : le focus y revient quand la page de cet enfant s'affiche. */
+let focusNext: string | null = null;
+
+/** n° 28 — les enfants côte à côte (à partir de deux). Un appui choisit l'enfant. */
+export function KidCards({ glance, childId, onChoose }: {
+  glance: Glance; childId: string; onChoose: (childId: string) => void;
+}) {
+  const { t } = useI18n();
+  if (glance.cards.length === 0) return null;
+  return (
+    <section className="kid-cards" aria-label={t("views.overview.kids.label")}>
+      {glance.cards.map((c) => (
+        <KidCard key={c.child.id} card={c} selected={c.child.id === childId} known={glance.state === "ok"}
+          onChoose={() => { focusNext = c.child.id; onChoose(c.child.id); }} />
+      ))}
+    </section>
+  );
+}
+
+function KidCard({ card: { child, data, things }, selected, known, onChoose }: {
+  card: GlanceCard; selected: boolean; known: boolean; onChoose: () => void;
+}) {
+  const { t, fmt } = useI18n();
+  const ref = useRef<HTMLButtonElement>(null);
+  // Une fois les chiffres de cet enfant affichés (avant, la page va encore être redessinée).
+  const filled = data !== null;
+  useEffect(() => {
+    if (focusNext !== child.id || !selected || !filled) return;
+    focusNext = null;
+    ref.current?.focus({ preventScroll: true });
+  }, [selected, filled, child.id]);
+  const unknown = t("views.overview.kids.unknown");
+  const daily = data?.daily;
+  const report = data?.report;
+  return (
+    <button type="button" ref={ref} className="card kid-card" aria-current={selected ? "true" : undefined}
+      data-testid="kid-card" onClick={onChoose}>
+      <span className="kid-head">
+        <span className="avatar" aria-hidden="true">{child.display_name.trim().charAt(0).toLocaleUpperCase()}</span>
+        <span className="kid-name">{child.display_name}</span>
+        {selected && <span className="badge accent">{t("views.overview.kids.shown")}</span>}
+      </span>
+      <span className="kid-row">
+        <span className="k">{data && data.anchorDay !== dayKey()
+          ? t("views.overview.kids.screenTimeDate", { date: fmt.dayFull(data.anchorDay) }) : t("views.overview.kids.screenTime")}</span>
+        <span className="v">{!daily ? unknown : daily.limit == null
+          ? `${fmtDuration(daily.counted)} · ${t("views.rules.timeLimits.noLimit")}` : daily.label}</span>
+        {daily?.limit != null && <Meter value={daily.counted / 60000} max={daily.limit}
+          color={daily.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />}
+      </span>
+      <span className="kid-row">
+        <span className="k">{t("views.overview.kids.lastReport")}</span>
+        <span className="v">{!data ? unknown : !data.hasDevice ? t("views.overview.kids.noDevice")
+          : !report ? t("views.overview.kids.noReport")
+            : report.kind === "report" ? fmtAgo(report.at) : t("views.overview.kids.signalOnly", { ago: fmtAgo(report.at) })}</span>
+      </span>
+      <span className="kid-row">
+        <span className="k"><BatteryMedium {...icSm} />{t("views.overview.tiles.battery")}</span>
+        <span className="v">{data?.battery == null ? unknown
+          : `${t("views.overview.tiles.batteryValue", { level: fmt.percent(data.battery) })}${data.charging ? ` · ${t("views.overview.tiles.charging")}` : ""}`}</span>
+      </span>
+      <span className={`kid-todo${things ? " warn" : ""}`}>
+        {things ? t("views.overview.state.toCheck", { count: things })
+          : known ? t("views.overview.kids.nothing") : t("views.overview.kids.notKnown")}
+      </span>
+    </button>
   );
 }

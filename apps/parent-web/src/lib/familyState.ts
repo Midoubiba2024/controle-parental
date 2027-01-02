@@ -1,23 +1,27 @@
-// Accueil : « Tout va bien » ou « N choses à regarder ». Rien de nouveau
-// n'est calculé ici : cloche, SOS, demandes et état des appareils viennent des mêmes
+// Accueil : « Tout va bien » ou « N choses à regarder », et les enfants côte à côte. Rien de nouveau
+// n'est calculé ici : cloche, SOS, demandes, état des appareils et temps d'écran viennent des mêmes
 // fonctions que les pages détaillées. Les lectures sont groupées (`in`), jamais une par case.
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { t } from "../i18n";
 import { alertText, isRead, type AlertsData, type AlertType } from "./alerts";
-import { latestStatusPerDevice } from "./commands";
+import { deviceReportBadge, latestStatusPerDevice } from "./commands";
 import { lastSign, SILENT_SUGGEST_AFTER_MS } from "./deviceList";
-import { fmtAgo } from "./format";
+import { dayKey, fmtAgo } from "./format";
 import type { ObservationData } from "./observation";
 import { protectionState, type ProtectionKey } from "./protection";
+import { dailyUsage } from "./rules";
 import type { SosWatch, OpenSos } from "./sosWatch";
 import type {
-  Child, Device, DeviceReportState, DeviceStatus, LocationSettings,
+  AccessPolicy, AppRule, Child, Device, DeviceReportState, DeviceStatus, LocationSettings,
+  ScreenTimeLimit, TimeGrant, UsageDaily,
 } from "./types";
 import type { View } from "../components/Dashboard";
 
 /** Même seuil que l'alerte « batterie faible » envoyée par le téléphone (Android : 15 %). */
 export const LOW_BATTERY_PERCENT = 15;
+/** Fenêtre de temps d'écran des pages détaillées (lib/observation.ts). */
+const USAGE_DAYS = 65;
 const MAX_ROWS = 1000;
 /**
  * Relecture de fond : les téléphones des autres enfants envoient un relevé tous les quarts d'heure
@@ -30,6 +34,11 @@ interface FamilyRead {
   key: string;
   devices: Device[];
   statusRows: DeviceStatus[];
+  usage: UsageDaily[];
+  policies: (AccessPolicy & { child_id: string })[];
+  limits: (ScreenTimeLimit & { child_id: string })[];
+  appRules: (AppRule & { child_id: string })[];
+  grants: (TimeGrant & { child_id: string })[];
   location: Pick<LocationSettings, "child_id" | "enabled" | "mode">[];
   requests: { child_id: string }[];
   reportStates: DeviceReportState[];
@@ -58,24 +67,46 @@ export async function completeStatus(rows: DeviceStatus[], devices: readonly Dev
   return all;
 }
 
-async function readFamily(familyId: string, ids: string[]): Promise<Omit<FamilyRead, "key"> | null> {
+async function readFamily(familyId: string, ids: string[], cards: boolean): Promise<Omit<FamilyRead, "key"> | null> {
   const readAt = Date.now();
-  const [dv, st, loc, req, rep, notes] = await Promise.all([
+  const since = dayKey(USAGE_DAYS);
+  const none = Promise.resolve({ data: [], error: null });
+  const usageOf = () => supabase.from("usage_daily").select("*").gte("day", since).order("day", { ascending: false }).limit(MAX_ROWS);
+  const [dv, st, us, pol, lim, apps, grants, loc, req, rep, notes] = await Promise.all([
     supabase.from("devices").select("*").in("child_id", ids).order("created_at"),
     statusRowsOf(ids),
+    cards ? usageOf().in("child_id", ids) : none,
+    cards ? supabase.from("access_policies").select("child_id,daily_limit_minutes,shared_limit").in("child_id", ids) : none,
+    cards ? supabase.from("screen_time_limits").select("child_id,day_of_week,limit_minutes").in("child_id", ids) : none,
+    cards ? supabase.from("app_rules").select("child_id,target_type,target_value,action").in("child_id", ids) : none,
+    cards ? supabase.from("time_grants").select("child_id,grant_date,scope_package,bonus_minutes").in("child_id", ids)
+      .gte("grant_date", since) : none,
     supabase.from("location_settings").select("child_id,enabled,mode").in("child_id", ids),
     supabase.from("requests").select("child_id").eq("family_id", familyId).eq("status", "pending"),
     supabase.from("device_report_state").select("*").in("child_id", ids),
     supabase.from("child_notices").select("kind,child_id").eq("family_id", familyId).is("dismissed_at", null),
   ]);
   // `device_report_state` en échec : comme sur les autres pages, les seuls relevés font foi.
-  if ([dv, st, loc, req, notes].some((r) => r.error)) return null;
+  if ([dv, st, us, pol, lim, apps, grants, loc, req, notes].some((r) => r.error)) return null;
 
   const devices = dv.data as Device[];
   const statusRows = await completeStatus(st.data as DeviceStatus[], devices);
   if (!statusRows) return null;
+  let usage = us.data as UsageDaily[];
+  if (cards && usage.length === MAX_ROWS) {
+    const oldest = usage[usage.length - 1].day;
+    // Dernier jour d'un enfant absent ou peut-être coupé : sa lecture est refaite en entier.
+    const partial = ids.filter((id) => !usage.some((u) => u.child_id === id && u.day > oldest));
+    for (const id of partial) {
+      const more = await usageOf().eq("child_id", id);
+      if (more.error) return null;
+      usage = [...usage.filter((u) => u.child_id !== id), ...more.data as UsageDaily[]];
+    }
+  }
   return {
-    devices, statusRows,
+    devices, statusRows, usage,
+    policies: pol.data as FamilyRead["policies"], limits: lim.data as FamilyRead["limits"],
+    appRules: apps.data as FamilyRead["appRules"], grants: grants.data as FamilyRead["grants"],
     location: loc.data as FamilyRead["location"], requests: req.data as FamilyRead["requests"],
     reportStates: rep.error ? [] : rep.data as DeviceReportState[],
     notices: notes.data as FamilyRead["notices"], readAt,
@@ -90,11 +121,27 @@ export interface GlanceThing {
   view: View;
 }
 
+export interface GlanceCard {
+  child: Child;
+  /** Absent tant que la lecture n'a pas réussi : rien n'est inventé. */
+  data: null | {
+    anchorDay: string;
+    daily: ReturnType<typeof dailyUsage>;
+    report: ReturnType<typeof deviceReportBadge> | null;
+    battery: number | null;
+    charging: boolean;
+    hasDevice: boolean;
+  };
+  things: number;
+}
+
 export interface Glance {
   /** « ok » seulement quand TOUT a été lu avec succès : sans cela, jamais « Tout va bien ». */
   state: "loading" | "failed" | "ok";
   sos: OpenSos[];
   things: GlanceThing[];
+  /** Vide avec un seul enfant. */
+  cards: GlanceCard[];
 }
 
 export function useFamilyGlance({ enabled, familyId, children, childId, obs, alerts, sos, pending }: {
@@ -111,6 +158,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
   pending: number;
 }): Glance {
   const ids = children.map((c) => c.id);
+  const cards = children.length >= 2;
   const key = enabled && familyId && ids.length ? `${familyId}|${ids.join(",")}` : null;
   const [read, setRead] = useState<FamilyRead | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -118,7 +166,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
   useEffect(() => {
     if (!key || !familyId) { setRead(null); setFailed(null); return; }
     let active = true;
-    void readFamily(familyId, ids).catch(() => null).then((r) => {
+    void readFamily(familyId, ids, cards).catch(() => null).then((r) => {
       if (!active) return;
       setFailed(r ? null : key);
       if (r) setRead({ ...r, key });
@@ -147,6 +195,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
   const state: Glance["state"] = bad ? "failed" : waiting ? "loading" : "ok";
 
   const things: GlanceThing[] = [];
+  const built: GlanceCard[] = [];
   const openSos = sos.open;
   for (const child of children) {
     const name = child.display_name;
@@ -154,6 +203,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
     const add = (kind: string, tone: GlanceThing["tone"], view: View, text: string) =>
       mine.push({ key: `${kind}-${child.id}`, tone, view, text, childId: child.id });
     const covered = new Set<AlertType>();
+    let card: GlanceCard["data"] = null;
 
     if (data && obsReady) {
       const own = child.id === childId;
@@ -197,6 +247,20 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
         add("battery", "warn", "security", t("views.overview.state.lowBattery", { name, level }));
         covered.add("low_battery");
       }
+      if (cards) {
+        const usage = own ? obs.usage : data.usage.filter((u) => u.child_id === child.id);
+        const anchorDay = own ? obs.anchorDay
+          : usage.reduce((max, u) => (u.day > max ? u.day : max), "") || dayKey();
+        const of = <T extends { child_id: string }>(rows: T[]) => rows.filter((r) => r.child_id === child.id);
+        const daily = dailyUsage({ usage, devices, inventory: own ? obs.inventory : [], anchorDay }, {
+          policy: of(data.policies)[0] ?? null, limits: of(data.limits), appRules: of(data.appRules),
+          grantsForDay: of(data.grants).filter((g) => g.grant_date === anchorDay),
+        });
+        card = {
+          anchorDay, daily, report: st ? deviceReportBadge(st, Date.now()) : null,
+          battery: level, charging: !!st?.is_charging, hasDevice: live.length > 0,
+        };
+      }
     }
 
     if (data) {
@@ -206,6 +270,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
         add("notice", "info", "family", t("views.overview.state.notice", { name }));
       }
     }
+    built.push({ child, data: card, things: 0 });
     things.push(...mine);
     const unread = alerts.ready ? alerts.alerts.filter((a) => a.child_id === child.id && important(a, covered, openSos)) : [];
     if (unread.length) {
@@ -229,7 +294,10 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
   }
   const rank = { danger: 0, warn: 1, info: 2 };
   things.sort((a, b) => rank[a.tone] - rank[b.tone]);
-  return { state, sos: openSos, things };
+  for (const c of built) {
+    c.things = things.filter((x) => x.childId === c.child.id).length + openSos.filter((s) => s.child_id === c.child.id).length;
+  }
+  return { state, sos: openSos, things, cards: cards ? built : [] };
 }
 
 /**
