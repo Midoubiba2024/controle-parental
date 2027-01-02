@@ -1,6 +1,6 @@
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir } from "../lib/outils.mjs";
-import { exiger, notificationSupervision, refuserSiDemande , cibleActive } from "./commun.mjs";
+import { collecteComplete, exiger, notificationSupervision, refuserSiDemande, cibleActive } from "./commun.mjs";
 import { declencherSos, cloreSos } from "./s10-sos.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
 
@@ -16,14 +16,13 @@ export default {
     "S12.6": "Notifications rétablies : la supervision redevient visible, sans rattraper ce qui s'est passé pendant la coupure",
   },
 
-  async executer({ tel, base, verifier, etat, etape }) {
+  async executer(ctx) {
+    const { tel, base, verifier, etat, etape } = ctx;
     const cible = cibleActive(etat);
     const parent = etat.parent;
     const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${cible.appareilId}' and package_name = '${JEU}'`))[0].ms);
     const collecter = async () => {
-      const t = await base.maintenant();
-      await tel.relancerAppli();
-      await jusqua(async () => (await base.compter("public.device_status", `device_id = '${cible.appareilId}' and created_at > '${t}' and battery_level is not null`)) > 0, { delai: 75_000, pas: 3_000, quoi: "une collecte complète" });
+      await collecteComplete(ctx, cible.appareilId);
       await dormir(3_000);
       await tel.accueil();
     };
@@ -42,6 +41,9 @@ export default {
       return `Après un balayage par l'enfant, « ${n.titre} » est toujours affichée.`;
     });
 
+    // La localisation est accordée ici aussi (S09 le fait dans le parcours complet) : sans elle, « aucune
+    // position pendant la coupure » (S12.4) ne prouverait rien, et le SOS n'aurait aucune position à joindre (S12.5).
+    for (const p of ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"]) await tel.shell(`pm grant ${APPLI} android.permission.${p}`, { tolere: true });
     etape("collecte de référence, puis l'enfant coupe les notifications de l'appli (Réglages → Notifications)");
     await collecter();
     const avantCoupure = await tempsJeu();
