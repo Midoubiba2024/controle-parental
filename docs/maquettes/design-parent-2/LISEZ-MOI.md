@@ -70,3 +70,14 @@ Digne, sobre et sans aucune décoration sur la page de lecture (pas de motif zel
 - **« Coran en grand »** (n° 39 — plein écran nu, couleurs du tajwid actives, Page 562, bouton « Sortir » toujours visible) :
   - Téléphone (clair et sombre) : [`coran-en-grand-telephone.png`](2c-mon-coran/coran-en-grand-telephone.png) ([HTML](2c-mon-coran/coran-en-grand-telephone.html)) · [`coran-en-grand-telephone-sombre.png`](2c-mon-coran/coran-en-grand-telephone-sombre.png) ([HTML](2c-mon-coran/coran-en-grand-telephone-sombre.html))
   - Tablette / ordinateur : [`coran-en-grand-tablette-pc.png`](2c-mon-coran/coran-en-grand-tablette-pc.png) ([HTML](2c-mon-coran/coran-en-grand-tablette-pc.html))
+
+## 2d. Notification du matin (n° 30) et exception pour un seul soir (n° 11)
+
+Conçues pour 3 enfants (Léa 6 ans, Inès 9 ans, Hugo 12 ans), avec la règle couleur unifiée (action positive en bleu nuit, action secondaire neutre, rouge réservé au SOS et aux suppressions) et les vrais libellés de `Réglages › Alertes et notifications` et `Règles & pauses › Plannings` :
+
+- **Notification du matin (n° 30)** — temps d'écran d'hier et prochaine règle du jour, heure au choix, mode discret sur écran verrouillé (n° 14) et aperçu sur téléphone :
+  [`notification-matin-telephone.png`](2d-matin-et-exception/notification-matin-telephone.png) ([HTML](2d-matin-et-exception/notification-matin-telephone.html)) ·
+  [`notification-matin-ordinateur.png`](2d-matin-et-exception/notification-matin-ordinateur.png) ([HTML](2d-matin-et-exception/notification-matin-ordinateur.html))
+- **Exception pour un seul soir (n° 11)** — décale le coucher pour ce soir uniquement (un ou plusieurs enfants), sans modifier les plannings habituels, retour automatique le lendemain et carte transparente sur l'accueil de l'enfant :
+  [`exception-soir-telephone.png`](2d-matin-et-exception/exception-soir-telephone.png) ([HTML](2d-matin-et-exception/exception-soir-telephone.html)) ·
+  [`exception-soir-ordinateur.png`](2d-matin-et-exception/exception-soir-ordinateur.png) ([HTML](2d-matin-et-exception/exception-soir-ordinateur.html))
