@@ -596,10 +596,22 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.match(affiches.at(-1), /21:00.*07:00/);
     ok("créneaux affichés sous le rectangle « Ajouter un créneau », le nouveau en dernier");
     serveur.refus = (r) => (r.table === "schedule_windows" && r.methode === "DELETE" ? { code: "42501", message: "permission denied", statut: 403 } : null);
-    await planning.getByRole("button", { name: "Supprimer ce créneau" }).last().click();
+    // Confirmation d'abord : la question nomme le créneau ; « Annuler » ne supprime rien.
+    const retirer = planning.getByRole("button", { name: "Supprimer ce créneau" }).last();
+    await retirer.click();
+    const question = planning.getByRole("group", { name: /Supprimer le créneau « .*21:00.*07:00 » du planning « Nuit en semaine » \?/ });
+    await question.waitFor();
+    await question.getByRole("button", { name: "Annuler" }).click();
+    await question.waitFor({ state: "detached" });
+    assert.ok(await retirer.evaluate((b) => b === document.activeElement), "le focus revient au bouton du créneau");
+    assert.equal(serveur.tables.schedule_windows.length, creneaux + 1);
+    ok("supprimer un créneau : la question le nomme, « Annuler » ne supprime rien");
+    await retirer.click();
+    await question.getByRole("button", { name: "Supprimer le créneau" }).click();
     await serveur.calme(page);
-    const message = await planning.getByRole("alert").boundingBox();
-    assert.ok(message.y > liste.y, "message du créneau non supprimé");
+    // Mesurés au même instant : la confirmation a pu faire défiler la page.
+    const [message, listeApres] = await Promise.all([planning.getByRole("alert"), planning.getByTestId("schedule-windows").first()].map((l) => l.boundingBox()));
+    assert.ok(message.y > listeApres.y, "message du créneau non supprimé");
     assert.equal(serveur.tables.schedule_windows.length, creneaux + 1);
     ok("créneau non supprimé : le message est sous la liste des créneaux");
   });
