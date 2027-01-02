@@ -111,3 +111,14 @@ Texte coranique, noms phonétiques (`Al-Fatiha`, `Al-Mulk`, `Ar-Rahman`, `Ya-Sin
   [`explications-par-age-sombre.png`](3b-coran-ajouts/explications-par-age-sombre.png) ([HTML](3b-coran-ajouts/explications-par-age-sombre.html))
 - **Vue tablette / ordinateur** (Page 562 + outils d'étude côte à côte) :
   [`coran-ajouts-tablette-pc.png`](3b-coran-ajouts/coran-ajouts-tablette-pc.png) ([HTML](3b-coran-ajouts/coran-ajouts-tablette-pc.html))
+
+## 3c. Changer un planning commun pour un seul enfant (n° 13)
+
+Dans `Règles & pauses › Plannings`, quand un planning commun (« Coucher en semaine », partagé par Léa, Inès et Hugo) est modifié pour **Hugo**, deux choix limpides (**« Seulement Hugo »** — crée un planning séparé sans toucher à Léa ni Inès — ou **« Pour tous »**) avec l'effet immédiat sur chacun des 3 téléphones :
+
+- **Ordinateur (clair et sombre)** :
+  [`planning-un-enfant-ordinateur.png`](3c-planning-un-enfant/planning-un-enfant-ordinateur.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-ordinateur.html)) ·
+  [`planning-un-enfant-ordinateur-sombre.png`](3c-planning-un-enfant/planning-un-enfant-ordinateur-sombre.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-ordinateur-sombre.html))
+- **Téléphone (clair et sombre)** :
+  [`planning-un-enfant-telephone.png`](3c-planning-un-enfant/planning-un-enfant-telephone.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-telephone.html)) ·
+  [`planning-un-enfant-telephone-sombre.png`](3c-planning-un-enfant/planning-un-enfant-telephone-sombre.png) ([HTML](3c-planning-un-enfant/planning-un-enfant-telephone-sombre.html))
