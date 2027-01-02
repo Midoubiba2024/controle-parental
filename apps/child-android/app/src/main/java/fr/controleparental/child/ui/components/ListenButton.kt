@@ -26,20 +26,23 @@ import androidx.compose.ui.semantics.semantics
 import fr.controleparental.child.R
 import fr.controleparental.child.attention.MessageReader
 import fr.controleparental.child.ui.theme.ChildIcons
+import fr.controleparental.child.ui.theme.ChildThemeColors
 
 /** « Écouter » : le téléphone lit [text] à voix haute, seulement si l'enfant appuie ([MessageReader]). */
 @Composable
 fun ListenButton(
     messageId: String, text: String, modifier: Modifier = Modifier,
-    label: Int = R.string.message_listen, tag: String = "messages-ecouter",
+    label: Int = R.string.message_listen, tag: String = "messages-ecouter", filled: Boolean = false,
 ) {
     val context = LocalContext.current
     val phase = listenPhase(messageId, text)
     OutlinedButton(
         onClick = { MessageReader.toggle(context, messageId, text) },
         modifier = modifier.heightIn(min = 48.dp).testTag(tag).semantics { liveRegion = LiveRegionMode.Polite },
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-        border = BorderStroke(1.dp, LocalContentColor.current),
+        colors = if (filled) ButtonDefaults.buttonColors(
+            containerColor = ChildThemeColors.current.brandSoft, contentColor = ChildThemeColors.current.brandDark,
+        ) else ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
+        border = if (filled) null else BorderStroke(1.dp, LocalContentColor.current),
     ) {
         Icon(ChildIcons.Speaker, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))

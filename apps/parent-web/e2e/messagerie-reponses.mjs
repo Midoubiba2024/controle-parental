@@ -81,10 +81,10 @@ try {
     const { page, erreurs, fermer } = await app.ouvrir(s, "messages", { taille: { width: 1280, height: 900 } });
     await bulle(page, "m-5").waitFor();
 
-    // Citations : présente, effacée, hors de la période affichée (lue à part).
+    // Citations : présente, effacée, et message d'hier déjà dans le fil chargé (hors période du jour).
     assert.match(await bulle(page, "m-2").getByTestId("message-quote").innerText(), /Nina/);
     await jusquA(async () => (await bulle(page, "m-4").getByTestId("message-quote").innerText()).includes("Message effacé"), "citation effacée");
-    await jusquA(async () => (await bulle(page, "m-3").getByTestId("message-quote").count()) === 1, "citation plus ancienne");
+    assert.match(await bulle(page, "m-3").getByTestId("message-quote").innerText(), /cours de piano/);
     assert.doesNotMatch(await page.locator("main").innerText(), /masqu/i, "un masquage n'est jamais affiché");
     await bulle(page, "m-1").waitFor();
 
@@ -262,6 +262,98 @@ try {
     assert.deepEqual(erreurs, []);
     await fermer();
     console.log("✓ Ancien serveur : ni action ni erreur, l'envoi fonctionne");
+  }
+
+  // ---- 4. Fil long (> 300 messages) : citations par lots, réactions filtrées, reprise sur coupure, invalid_reply_to ----
+  {
+    const s = creerServeur((t) => {
+      // 45 anciens messages hors des 300 plus récents, cités par 45 réponses récentes (2 lots de 40 + 5).
+      const anciens = Array.from({ length: 45 }, (_, i) =>
+        message(`m-vieux-${i}`, "parent", `Ancien sujet ${i}`, 2 * JOUR + (45 - i) * 1_000));
+      const milieu = Array.from({ length: 260 }, (_, i) =>
+        message(`m-mil-${i}`, i % 2 === 0 ? "parent" : "child", `Message ${i}`, 600_000 + (260 - i) * 1_000));
+      const reponses = Array.from({ length: 45 }, (_, i) =>
+        message(`m-rep-${i}`, "child", `Réponse au sujet ${i}`, (45 - i) * 1_000, { reply_to: `m-vieux-${i}` }));
+      t.messages = [...anciens, ...milieu, ...reponses];
+      // 1 050 réactions plus récentes sur les vieux messages (hors fenêtre 300) + 1 réaction sur un message affiché :
+      // un simple .limit(1000) sans filtre par message_id perdrait la réaction affichée.
+      t.message_reactions = [
+        ...Array.from({ length: 1050 }, (_, i) =>
+          reaction(`m-vieux-${i % 45}`, "parent", `parent-${i}`, "👍")),
+        { ...reaction("m-rep-0", "child", "telephone-de-lea", "❤️"), created_at: il(5 * JOUR) },
+      ];
+    });
+    s.rpc.message_react = ({ p_message, p_emoji }, tables) => {
+      tables.message_reactions = tables.message_reactions.filter((r) => !(r.message_id === p_message && r.user_id === USER.id));
+      if (p_emoji) tables.message_reactions.push(reaction(p_message, "parent", USER.id, p_emoji));
+      return null;
+    };
+    s.tempsReel = true;
+    // Coupure réseau passagère sur la 1re lecture des citations hors fenêtre et des réactions.
+    const panneCitations = s.refuser((r) => r.nom === "GET messages" && r.params.get("id")?.startsWith("in."), { statut: 503, fois: 1 });
+    const panneReactions = s.refuser("GET message_reactions", { statut: 503, fois: 1 });
+
+    const { page, erreurs, fermer } = await app.ouvrir(s, "messages", { taille: { width: 1280, height: 900 } });
+    await bulle(page, "m-rep-0").waitFor();
+
+    // Les 45 citations hors fenêtre sont relues par lots de 40 max, et la reprise après 503 aboutit.
+    await jusquA(async () => (await bulle(page, "m-rep-0").getByTestId("message-quote").textContent() ?? "").includes("Ancien sujet 0"),
+      "citation hors des 300 messages relue à part après reprise");
+    await jusquA(async () => (await bulle(page, "m-rep-44").getByTestId("message-quote").textContent() ?? "").includes("Ancien sujet 44"),
+      "second lot de citations hors des 300 messages");
+    // Message cité hors fenêtre : affiché en texte (span), pas en bouton de saut.
+    assert.equal(await bulle(page, "m-rep-0").locator("span.bubble-quote").count(), 1);
+    assert.equal(await bulle(page, "m-rep-0").locator("button.bubble-quote").count(), 0);
+    assert.equal(panneCitations.nombre, 1);
+
+    const reqCitations = s.recues("GET messages").filter((r) => r.params.get("id")?.startsWith("in."));
+    assert.ok(reqCitations.length >= 2, `citations découpées en lots (${reqCitations.length})`);
+    for (const r of reqCitations) {
+      const m = /^in\.\(([^)]+)\)$/.exec(r.params.get("id") ?? "");
+      assert.ok(m && m[1].split(",").length <= 40, `lot de citations ≤ 40 (${r.params.get("id")})`);
+    }
+
+    // Réactions : reprise après 503, filtrage par message_id par lots ≤ 40, réaction visible malgré 1 050 anciennes.
+    await jusquA(async () => (await bulle(page, "m-rep-0").getByTestId("message-reactions").textContent() ?? "").includes("❤️"),
+      "réaction sur message affiché visible malgré 1 050 réactions plus anciennes");
+    assert.equal(panneReactions.nombre, 1);
+    await jusquA(() => s.abonnes("message_reactions") > 0, "canal temps réel ouvert après reprise");
+    const reqReactions = s.recues("GET message_reactions");
+    assert.ok(reqReactions.every((r) => r.params.get("message_id")?.startsWith("in.")), "réactions filtrées sur les messages affichés");
+    for (const r of reqReactions) {
+      const m = /^in\.\(([^)]+)\)$/.exec(r.params.get("message_id") ?? "");
+      assert.ok(m && m[1].split(",").length <= 40, `lot de réactions ≤ 40 (${r.params.get("message_id")})`);
+    }
+
+    // Un clic sur une réaction ne déclenche qu'UNE lecture (sur ce seul message), sans relire les 8 lots.
+    const avantClic = s.recues("GET message_reactions").length;
+    await bulle(page, "m-rep-0").hover();
+    await actions(page, "m-rep-0").click();
+    await bulle(page, "m-rep-0").getByRole("button", { name: "Réagir avec 👍" }).click();
+    await bulle(page, "m-rep-0").getByRole("button", { name: /Retirer la vôtre/ }).waitFor();
+    const apresClic = s.recues("GET message_reactions").slice(avantClic);
+    assert.equal(apresClic.length, 1, `un clic sur une réaction ne doit relire qu'un message (${apresClic.length})`);
+    assert.equal(apresClic[0].params.get("message_id"), "eq.m-rep-0");
+    assert.match(await bulle(page, "m-rep-0").getByTestId("message-reactions").textContent(), /❤️[\s\S]*👍|👍[\s\S]*❤️/);
+
+    // Message cité effacé avant l'envoi : invalid_reply_to retire la citation et informe le parent.
+    await bulle(page, "m-rep-0").hover();
+    await actions(page, "m-rep-0").click();
+    await bulle(page, "m-rep-0").getByRole("button", { name: "Répondre" }).click();
+    const barre = page.getByTestId("composer-reply");
+    await barre.waitFor();
+    const champ = page.getByLabel("Écrire un message…");
+    await champ.fill("Trop tard");
+    const refusCitation = s.refuser("POST messages", { statut: 400, code: "22023", message: "invalid_reply_to", fois: 1 });
+    await champ.press("Enter");
+    await barre.waitFor({ state: "detached" });
+    await page.locator(".conversation [role='alert']").first().waitFor();
+    assert.equal(refusCitation.nombre, 1);
+    assert.equal(await champ.inputValue(), "Trop tard");
+
+    assert.deepEqual(erreurs, []);
+    await fermer();
+    console.log("✓ Fil long : citations/réactions par lots ≤ 40, reprise après 503, invalid_reply_to");
   }
 } finally {
   await app.arreter();

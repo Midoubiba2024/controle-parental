@@ -162,6 +162,8 @@ select t.ok(not exists (select 1 from public.message_attachments where id = :'at
 select t.ok(not exists (select 1 from storage.objects where name = :'chemin'), '59 E ni la pièce jointe (stockage)');
 select t.ok(not exists (select 1 from public.message_reactions where message_id in (:'m1', :'m4')), '59 E ni leurs réactions');
 select t.err(format('select public.message_react(%L, %L)', :'m4', :'coeur'), 'forbidden', '59 E plus de réaction sur un message masqué');
+select t.err(format('insert into public.messages (family_id, child_id, sender, body, reply_to) values (%L,%L,%L,%L,%L)',
+  :'f', :'lea', 'child', 'Réponse au masqué', :'m1'), 'invalid_reply_to', '59 E l''enfant ne répond pas à un message qu''il a masqué');
 -- UPDATE sans filtre : le message masqué, jamais lu, ne change pas d'état.
 update public.messages set read_at = now();
 reset role;
@@ -205,12 +207,24 @@ select t.ok((select r.reply_to is not null and not exists (select 1 from public.
   from public.messages r where r.id = :'m4'), '59 H message cité effacé : la réponse s''en souvient (« Message effacé »)');
 select public.history_erase('messages', :'lea', p_ids => array[:'m4']::uuid[]) \g /dev/null
 select t.ok(not exists (select 1 from public.message_reactions where message_id in (:'m3', :'m4')), '59 H réactions effacées avec le message');
-select t.ok(exists (select 1 from storage.objects where name = :'chemin'), '59 H le parent peut encore purger le fichier');
+select t.ok(exists (select 1 from storage.objects where name = :'chemin'), '59 H le parent voit encore le fichier en file');
 reset role;
 select t.act(:'L1', true); set role authenticated;
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'chemin';
 select t.ok(not exists (select 1 from storage.objects where name = :'chemin')
         and public.attachments_expired_paths(null, :'lea')::text not like '%' || :'chemin' || '%',
   '59 H en file d''effacement, la pièce masquée reste illisible à l''enfant');
+reset role;
+select t.ok(exists (select 1 from storage.objects where name = :'chemin'), '59 H l''enfant ne peut pas supprimer le fichier masqué');
+select t.act(:'P', false); set role authenticated;
+select (e ->> 'id')::uuid as qid
+  from jsonb_array_elements(public.attachments_expired_paths(:'f', :'lea')) e
+ where e ->> 'storage_path' = :'chemin' \gset
+select t.ok(public.attachments_mark_purged(array[:'qid']::uuid[]) = 0, '59 H tant que le fichier est là, la file ne se vide pas');
+delete from storage.objects where bucket_id = 'message-attachments' and name = :'chemin';
+select t.ok(public.attachments_mark_purged(array[:'qid']::uuid[]) = 1
+        and not exists (select 1 from storage.objects where name = :'chemin'),
+  '59 H le parent purge réellement le fichier masqué et vide la file');
 reset role;
 
 -- I — Export.
@@ -229,9 +243,10 @@ select t.err(format('select public.message_react(%L, %L)', :'m5', :'coeur'), 'fo
 select t.err(format('select public.messages_hide_for_child(array[%L]::uuid[])', :'m5'), 'forbidden', '59 J désappairé : aucun masquage');
 reset role;
 
--- K — Effacer l'enfant emporte tout, citations et réactions comprises.
-delete from storage.objects where name = :'chemin';
+-- K — Effacer l'enfant emporte tout, citations et réactions comprises (et le parent peut encore citer un message masqué).
 select t.act(:'P', false); set role authenticated;
+insert into public.messages (family_id, child_id, sender, body, reply_to) values (:'f', :'lea', 'parent', 'Suite du masqué', :'m1') returning reply_to = :'m1' as ok_parent_reply \gset
+select t.ok(:'ok_parent_reply'::boolean, '59 K le parent peut toujours répondre à un message masqué par l''enfant');
 insert into public.messages (family_id, child_id, sender, body, reply_to) values (:'f', :'lea', 'parent', 'Dernier', :'m5');
 select public.rgpd_delete_child(:'lea') \g /dev/null
 reset role;

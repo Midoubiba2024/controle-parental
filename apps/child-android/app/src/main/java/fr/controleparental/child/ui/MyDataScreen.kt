@@ -84,6 +84,12 @@ import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.ui.model.ChatUi
+import fr.controleparental.child.ui.model.Conversation
+import fr.controleparental.child.ui.model.HideMessages
+import fr.controleparental.child.data.SupabaseClient
+import fr.controleparental.child.data.MessageAttachments
+import fr.controleparental.child.NotificationGroups
+import fr.controleparental.child.attention.MessageReader
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
@@ -116,7 +122,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -295,7 +304,8 @@ fun MyDataScreen(
     // l'onglet « Messages » est affiché. Notifications coupées : la pastille de l'onglet prévient.
     val messageClient = remember { PolicyClient(store) }
     var chat by remember { mutableStateOf(ChatUi()) }
-    var unsent by remember { mutableStateOf<Pair<String, String>?>(null) }   // identifiant et texte pas encore partis
+    var unsentId by rememberSaveable { mutableStateOf<String?>(null) }   // identifiant et clé pas encore partis
+    var unsentKey by rememberSaveable { mutableStateOf<String?>(null) }
     var messagesOpenedAt by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(protectionsAskedAt) {
         if (protectionsAskedAt > 0) tab = ChildTab.SETTINGS
@@ -311,14 +321,77 @@ fun MyDataScreen(
         }
     }
     val chatLifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
-    suspend fun readMessages() {
-        val items = runCatching { messageClient.conversation() }.getOrNull()
-        if (items == null) { chat = chat.copy(offline = true); return }
-        chat = chat.copy(items = items, loaded = true, offline = false)
-        if (tab != ChildTab.MESSAGES) return
+    var legacy by remember { mutableStateOf(false) }
+    var lastOlderRevalidatedAtMs by remember { mutableLongStateOf(0L) }
+    var actionErrorAtMs by remember { mutableLongStateOf(0L) }
+    val chatLock = remember { Mutex() }
+    fun cancelRemovedNotifications(removed: List<fr.controleparental.child.ui.model.ChatMessageUi>) {
+        if (removed.isEmpty()) return
+        val nm = NotificationManagerCompat.from(context)
+        for (message in removed) {
+            nm.cancel(NotificationIds.parentMessage(message.id))
+            message.sourceCommandId?.let { command ->
+                nm.cancel(NotificationIds.parentMessage(command))
+                fr.controleparental.child.attention.AttentionCoordinator.forgetMessage(context, command)
+            }
+        }
+        nm.cancel(NotificationGroups.SUMMARY_TAG, NotificationIds.PARENT_MESSAGE_COMMAND)
+    }
+    suspend fun readMessages(older: Boolean = false, opening: Boolean = false) = chatLock.withLock {
+        val beforeItems = chat.items
+        val before = if (older) beforeItems.lastOrNull() else null
+        // Onglet quitté en pleine lecture : ce n'est pas une panne de réseau.
+        val page = try {
+            messageClient.conversation(before)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (page == null) {
+            chat = chat.copy(offline = true, loadingOlder = false)
+            return@withLock
+        }
+        // Remplacer toute la tranche relue, y compris les messages disparus du serveur.
+        // Au-delà des 50 plus récents : revalider par lots de 40 au plus une fois par minute.
+        val nowElapsed = BootClock.elapsedMs()
+        var revalidatedOlderIds: Set<String>? = null
+        val previous = if (older) {
+            lastOlderRevalidatedAtMs = nowElapsed
+            beforeItems
+        } else {
+            val slice = Conversation.olderSlice(beforeItems, page, opening)
+            if (Conversation.shouldRevalidateOlder(slice.size, lastOlderRevalidatedAtMs, nowElapsed)) {
+                val alive = runCatching { messageClient.existingMessageIds(slice.map { it.id }) }.getOrNull()
+                if (alive != null) {
+                    lastOlderRevalidatedAtMs = nowElapsed
+                    revalidatedOlderIds = alive
+                    slice.filter { it.id in alive }
+                } else slice
+            } else slice
+        }
+        val items = Conversation.combine(page.items, previous)
+        val disappeared = Conversation.disappeared(beforeItems, items, page, older, opening, revalidatedOlderIds)
+        cancelRemovedNotifications(disappeared)
+        legacy = Conversation.nextLegacy(legacy, page.modern)
         val unread = items.filter { !it.mine && !it.read }
-        if (unread.isEmpty() || !runCatching { messageClient.markMessagesRead(unread.map { it.id }) }.getOrDefault(false)) return
+        val opened = if (tab == ChildTab.MESSAGES) {
+            ((if (opening) emptySet() else chat.openedUnread) + unread.map { it.id }).intersect(items.map { it.id }.toSet())
+        } else emptySet()
+        val keptError = Conversation.actionErrorAfterRead(
+            chat.actionError, actionErrorAtMs, nowElapsed, disappeared.isNotEmpty(),
+        )
+        if (keptError == null) actionErrorAtMs = 0L
+        chat = chat.copy(
+            items = items, loaded = true, offline = false, loadingOlder = false,
+            modern = page.modern && !legacy,
+            more = if (!older && previous.isNotEmpty()) chat.more else page.more,
+            openedUnread = opened,
+            actionError = keptError,
+        )
+        if (tab != ChildTab.MESSAGES || unread.isEmpty()) return@withLock
         val ids = unread.map { it.id }.toSet()
+        if (!ids.chunked(50).all { messageClient.markMessagesRead(it) }) return@withLock
         chat = chat.copy(items = chat.items.map { if (it.id in ids) it.copy(read = true) else it })
         // Lus : ils ne seront plus notifiés (+ 1 ms : le serveur date au millionième), et leurs notifications s'en vont.
         val newest = unread.maxOf { it.sentAtMs }
@@ -328,8 +401,10 @@ fun MyDataScreen(
     }
     LaunchedEffect(chatLifecycle, tab) {
         chatLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var opening = true
             while (true) {
-                readMessages()
+                readMessages(opening = opening)
+                opening = false
                 delay(if (tab == ChildTab.MESSAGES) 5_000 else 15_000)
             }
         }
@@ -1018,41 +1093,91 @@ fun MyDataScreen(
 
         override fun openMessages() { tab = ChildTab.MESSAGES; compliance.close() }
 
-        override fun sendMessage(text: String) {
-            if (chat.sending) return
-            // Même texte après un échec : même identifiant, le serveur n'en garde qu'un.
-            val id = unsent?.takeIf { it.second == text }?.first ?: UUID.randomUUID().toString()
-            unsent = id to text
-            chat = chat.copy(sending = true, sendFailed = false)
+        override fun olderMessages() {
+            if (chat.loadingOlder || !chat.more) return
+            chat = chat.copy(loadingOlder = true)
+            scope.launch { readMessages(older = true) }
+        }
+
+        override fun sendMessage(text: String) = post(text, emptyList(), null)
+
+        override fun sendMessageWithAttachments(text: String, files: List<MessageAttachments.PendingFile>) =
+            post(text, files, null)
+
+        override fun post(text: String, files: List<MessageAttachments.PendingFile>, replyTo: String?) {
+            if (chat.sending || chat.changing || (replyTo != null && !chat.modern)) return
+            val retryKey = listOf(replyTo, files.map { it.id }, text).toString()
+            val id = unsentId?.takeIf { unsentKey == retryKey } ?: UUID.randomUUID().toString()
+            unsentId = id
+            unsentKey = retryKey
+            actionErrorAtMs = 0L
+            chat = chat.copy(sending = true, sendFailed = false, invalidReply = false, actionError = null)
             scope.launch {
-                val ok = runCatching { messageClient.sendMessage(id, text) }.getOrDefault(false)
-                if (ok) unsent = null
-                chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
-                else chat.copy(sending = false, sendFailed = true)
-                if (ok) readMessages()
+                val result = runCatching { messageClient.postMessage(context, id, text, files, replyTo) }.getOrNull()
+                if (result is SupabaseClient.Result.Ok) {
+                    unsentId = null
+                    unsentKey = null
+                    chat = chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
+                    readMessages()
+                    if (files.isNotEmpty()) runCatching { messageClient.purgeExpiredAttachments() }
+                } else {
+                    val code = (result as? SupabaseClient.Result.Error)?.code.orEmpty()
+                    if (Conversation.isMissingColumnError(code)) legacy = true
+                    chat = chat.copy(sending = false, sendFailed = true, modern = chat.modern && !legacy,
+                        invalidReply = replyTo != null && "22023" in code)
+                }
             }
         }
 
-        override fun sendMessageWithAttachments(
-            text: String,
-            files: List<fr.controleparental.child.data.MessageAttachments.PendingFile>,
-        ) {
-            if (chat.sending) return
-            // Point B10 : même texte + mêmes pièces après un échec d'envoi -> même identifiant
-            // de message (upsert idempotent : jamais de texte en double à la reprise).
-            val retryKey = text + "|" + files.joinToString(",") { it.id }
-            val id = unsent?.takeIf { it.second == retryKey }?.first ?: UUID.randomUUID().toString()
-            unsent = id to retryKey
-            chat = chat.copy(sending = true, sendFailed = false)
+        override fun react(id: String, emoji: String?) = change(null, id, emoji)
+
+        override fun hideMessages(target: HideMessages) = change(target, null, null)
+
+        private fun change(target: HideMessages?, id: String?, emoji: String?) {
+            if (!chat.modern || chat.changing || chat.sending) return
+            actionErrorAtMs = 0L
+            chat = chat.copy(changing = true, actionError = null)
             scope.launch {
-                val ok = runCatching { messageClient.sendMessageWithAttachments(context, id, text, files) }.getOrDefault(false)
-                if (ok) unsent = null
-                chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
-                else chat.copy(sending = false, sendFailed = true)
-                if (ok) {
-                    runCatching { messageClient.purgeExpiredAttachments() }
-                    readMessages()
+                chatLock.withLock {
+                    val result = runCatching {
+                        if (target != null) messageClient.hide(target)
+                        else messageClient.react(requireNotNull(id), emoji)
+                    }.getOrNull()
+                    if (result is SupabaseClient.GetResult.Ok &&
+                        (target == null || result.body.trim().toIntOrNull() != null)) {
+                        if (target != null) {
+                            val removed = chat.items.filter(target::includes)
+                            chat = chat.without(target)
+                            if (removed.any { it.id == unsentId }) {
+                                unsentId = null
+                                unsentKey = null
+                            }
+                            cancelRemovedNotifications(removed)
+                            MessageReader.stop()
+                            withContext(Dispatchers.IO) { MessageAttachments.cleanupCaptureDir(context) }
+                        } else {
+                            chat = chat.copy(items = chat.items.map { m ->
+                                if (m.id != id) m else m.copy(reactions = m.reactions.filterNot { it.mine } +
+                                    listOfNotNull(emoji?.let { fr.controleparental.child.ui.model.ChatReaction(it, true) }))
+                            })
+                        }
+                    } else {
+                        val code = (result as? SupabaseClient.GetResult.Error)?.code.orEmpty()
+                        val missingRpc = Conversation.isMissingRpcError(code)
+                        if (missingRpc) legacy = true
+                        actionErrorAtMs = BootClock.elapsedMs()
+                        chat = chat.copy(modern = chat.modern && !legacy, actionError = when {
+                            missingRpc -> R.string.chat_legacy
+                            "42501" in code -> R.string.chat_forbidden
+                            "22023" in code && target != null -> R.string.chat_bad_scope
+                            "22023" in code -> R.string.chat_bad_reaction
+                            target != null -> R.string.chat_hide_failed
+                            else -> R.string.chat_react_failed
+                        })
+                    }
+                    chat = chat.copy(changing = false)
                 }
+                readMessages()
             }
         }
 

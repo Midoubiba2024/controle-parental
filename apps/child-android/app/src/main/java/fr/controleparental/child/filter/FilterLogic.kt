@@ -332,7 +332,7 @@ object WatchdogPolicy {
 
     /**
      * LOT 23 — Le service de filtrage est en vie, mais sa veille de vivacité ne passe
-     * plus depuis [MONITOR_STALE_MS] ([lastTick], horloge depuis le démarrage) : la
+     * plus depuis [MONITOR_STALE_MS] ([lastTick], temps éveillé) : la
      * relancer, au plus une fois par [HEAL_EVERY_MS] ([lastHeal] = 0 : jamais).
      */
     fun shouldHealMonitor(now: Long, lastTick: Long, lastHeal: Long): Boolean =

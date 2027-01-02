@@ -1,13 +1,12 @@
 package fr.controleparental.child.data
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import fr.controleparental.child.R
+import fr.controleparental.child.location.SosPhotoSanitizer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -32,7 +31,6 @@ object MessageAttachments {
     const val MAX_DOC_BYTES = 10L * 1024 * 1024
     const val MAX_VIDEO_SEC = 30
     const val MAX_AUDIO_SEC = 60
-    const val MAX_IMAGE_DIM = 1600
 
     enum class Kind(val wire: String) {
         IMAGE("image"),
@@ -209,31 +207,12 @@ object MessageAttachments {
         }
     }
 
-    /** Réduit une image et retire ses métadonnées EXIF en la ré-encodant en JPEG ≤ 1600 px. */
-    fun compressImageFromUri(context: Context, uri: Uri): ByteArray? {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-        if (maxSide <= 0) return null
-        var sample = 1
-        while (maxSide / (sample * 2) >= MAX_IMAGE_DIM) sample *= 2
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return null
-        val scaled = if (maxOf(raw.width, raw.height) > MAX_IMAGE_DIM) {
-            val ratio = MAX_IMAGE_DIM.toFloat() / maxOf(raw.width, raw.height).toFloat()
-            Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
-                .also { if (it !== raw) raw.recycle() }
-        } else raw
-        return try {
-            ByteArrayOutputStream().use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
-                out.toByteArray()
-            }
-        } finally {
-            scaled.recycle()
-        }
-    }
+    /**
+     * Redresse, réduit et ré-encode une image, sans aucune métadonnée : la même préparation que
+     * pour les photos du SOS. Null si l'image est illisible.
+     */
+    fun compressImageFromUri(context: Context, uri: Uri): ByteArray? =
+        SosPhotoSanitizer.prepare(context, uri)?.jpeg
 
     /** Prépare un fichier issu d'un sélecteur système pour aperçu et envoi. */
     fun prepareFromUri(
@@ -338,6 +317,31 @@ object MessageAttachments {
         runCatching { File(context.cacheDir, "msg-capture").deleteRecursively() }
     }
 
+    /** Supprime les anciens fichiers temporaires de capture (antérieurs à [olderThanMs]) sans jamais supprimer le dossier. */
+    fun cleanupStaleCaptures(
+        context: Context,
+        activePath: String? = null,
+        olderThanMs: Long = Long.MAX_VALUE,
+    ) {
+        runCatching {
+            val dir = File(context.cacheDir, "msg-capture")
+            if (!dir.isDirectory) return@runCatching
+            val keep = activePath?.let { runCatching { File(it).canonicalPath }.getOrDefault(it) }
+            dir.listFiles()?.forEach { f ->
+                if (!f.isFile) return@forEach
+                val path = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+                if (path != keep && f.lastModified() < olderThanMs) f.delete()
+            }
+        }
+    }
+
+    /** Logique PURE : les pièces attendues sont-elles déjà rattachées à ce message côté serveur ? */
+    fun alreadyAttached(existingCount: Int, files: List<PendingFile>): Boolean {
+        if (files.isEmpty()) return true
+        if (existingCount <= 0) return false
+        return if (files.all { it.kind == Kind.IMAGE }) existingCount >= files.size else existingCount >= 1
+    }
+
     fun formatSize(context: Context, bytes: Long): String = when {
         bytes < 1024L * 1024L -> context.getString(R.string.messages_attach_size_kb, (bytes / 1024L).coerceAtLeast(1L))
         else -> context.getString(R.string.messages_attach_size_mb, bytes / (1024.0 * 1024.0))
@@ -352,6 +356,15 @@ object MessageAttachments {
         files: List<PendingFile>,
     ): Boolean {
         if (files.isEmpty()) return true
+        // Nouvel essai après coupure : si les pièces sont déjà rattachées à ce message,
+        // considérer l'envoi réussi sans retéléverser ni laisser de fichier orphelin.
+        val existing = client.get(
+            "message_attachments",
+            "child_id=eq.$childId&message_id=eq.$messageId&select=id",
+        )
+        if (existing !is SupabaseClient.GetResult.Ok) return false
+        val existingCount = runCatching { JSONArray(existing.body).length() }.getOrNull() ?: return false
+        if (alreadyAttached(existingCount, files)) return true
         val ids = JSONArray()
         for (f in files) {
             val payload = f.bytes ?: f.uri?.let { uri ->

@@ -24,6 +24,12 @@ interface ChildActions {
 
     /** Affiche l'onglet « Messages » (depuis la carte d'un message, sur l'accueil). */
     fun openMessages() {}
+    fun olderMessages() {}
+    fun hideMessages(target: fr.controleparental.child.ui.model.HideMessages) {}
+    fun react(id: String, emoji: String?) {}
+    fun post(text: String, files: List<MessageAttachments.PendingFile>, replyTo: String?) {
+        if (replyTo == null) sendMessageWithAttachments(text, files)
+    }
 
     /** Envoie [text] aux parents ; l'issue se lit dans ChatUi. */
     fun sendMessage(text: String) {}

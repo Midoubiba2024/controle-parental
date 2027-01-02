@@ -9,7 +9,8 @@ import android.net.Uri
 import java.io.ByteArrayOutputStream
 
 /**
- * LOT 20 — Prépare une photo choisie ou prise par l'enfant pour son SOS : lecture de
+ * LOT 20 — Prépare une photo choisie ou prise par l'enfant pour son SOS, ou pour un message à
+ * ses parents (MessageAttachments) : lecture de
  * l'image (l'adresse donnée par le sélecteur ou l'appareil photo du système, aucune
  * autorisation), redressement, réduction à SosPhotos.MAX_SIDE pixels, ré-encodage JPEG,
  * puis suppression de toute métadonnée (JpegMetadata). Rien n'est lu d'autre.
