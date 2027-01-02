@@ -890,6 +890,14 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
   const { t } = useI18n();
   const [removing, setRemoving] = useState(false);
   const remover = useReturnFocus<HTMLButtonElement>(removing);
+  // Créneau dont la suppression est à confirmer, et son bouton, qui reprend le focus ensuite.
+  const [removingWindow, setRemovingWindow] = useState<string | null>(null);
+  const windowButton = useRef<HTMLButtonElement | null>(null);
+  const asked = windows.find((x) => x.id === removingWindow);
+  const windowLabel = (x: (typeof windows)[number]) => t("views.rules.schedules.window", {
+    days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
+  });
+  const closeWindowQuestion = () => { setRemovingWindow(null); windowButton.current?.focus({ preventScroll: true }); };
   const spot = `schedules:${schedule.id}`;
   const [start, setStart] = useState(WINDOW_START);
   const [end, setEnd] = useState(WINDOW_END);
@@ -986,15 +994,27 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
         {windows.length === 0 && <span className="muted small">{t("views.rules.schedules.noWindows")}</span>}
         {windows.map((x) => (
           <span key={x.id} className="badge sand" style={{ paddingInlineEnd: 2 }}>
-            {t("views.rules.schedules.window", {
-              days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
-            })}
-            <button type="button" className="icon-btn sm" aria-busy={w.saving(`creneau-${x.id}`)}
+            {windowLabel(x)}
+            <button type="button" className="icon-btn sm" aria-busy={w.saving(`creneau-${x.id}`)} aria-expanded={removingWindow === x.id}
               aria-label={t("views.rules.schedules.removeWindow")} title={t("views.rules.schedules.removeWindow")}
-              onClick={() => { if (!w.saving(`creneau-${x.id}`)) void w.save({ spot: `${spot}:windows`, control: `creneau-${x.id}` }, () => delWindow(x.id)); }}><X {...ic} size={16} /></button>
+              onClick={(e) => { if (w.saving(`creneau-${x.id}`)) return; windowButton.current = e.currentTarget; setRemovingWindow(x.id); }}><X {...ic} size={16} /></button>
           </span>
         ))}
       </div>
+      {asked && (
+        // « key » : un autre créneau reprend la question depuis le début, avec le focus.
+        <ConfirmBox key={asked.id} style={{ marginTop: 10 }}
+          question={t("views.rules.schedules.removeWindowQuestion", { window: windowLabel(asked), name: schedule.name })}
+          actions={<>
+            <button type="button" className="btn-danger solid" onClick={() => {
+              closeWindowQuestion();
+              void w.save({ spot: `${spot}:windows`, control: `creneau-${asked.id}` }, () => delWindow(asked.id));
+            }}>{t("views.rules.schedules.removeWindowConfirm")}</button>
+            <button type="button" className="ghost" onClick={closeWindowQuestion}>{t("views.rules.schedules.removeCancel")}</button>
+          </>}>
+          {uses > 1 && <p style={{ margin: 0 }}>{t("views.rules.schedules.removeWindowShared", { count: uses })}</p>}
+        </ConfirmBox>
+      )}
       {windows.length > 0 && <p className="muted small" style={{ margin: "6px 0 0" }}>{t(`views.rules.schedules.effect.${schedule.kind}`)}</p>}
       <SettingNotes w={w} spot={`${spot}:windows`} />
     </div>
