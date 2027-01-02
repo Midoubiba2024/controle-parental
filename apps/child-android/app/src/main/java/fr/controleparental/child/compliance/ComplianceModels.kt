@@ -94,8 +94,12 @@ object ComplianceModels {
             (epochMs(server.createdAt) ?: Long.MAX_VALUE) < consentSinceMs &&
             (pendingAnsweredAtMs == null || pendingAnsweredAtMs < consentSinceMs)
         ) return true
-        if (localAnsweredVersion != null && localAnsweredVersion >= appVersion) return false
-        return !(server != null && server.version >= appVersion)
+        // AP-3 : le partage de la photo reste facultatif et confirmé séparément.
+        // La mise à jour ne réouvre pas la question de décembre (y compris un refus).
+        // Le passage aux 15 ans ci-dessus et les futures notices restent indépendants.
+        val required = if (appVersion == "2027-01-02") "2026-12-29" else appVersion
+        if (localAnsweredVersion != null && localAnsweredVersion >= required) return false
+        return !(server != null && server.version >= required)
     }
 
     const val BASIS_ASSENT = "child_assent"

@@ -102,7 +102,7 @@ Après ajustement et confirmation, seul le carré JPEG de 320 pixels sans métad
 lieu est envoyé. Les parents de la famille et les appareils appairés à cet enfant y ont
 accès. Chacun peut la retirer. La base ne conserve qu'une image, remplacée ou effacée
 avec le profil. Le dessin reste disponible sans photo. Les seuils des appels et des SOS
-restent inchangés. Vérifications dans SosPhotosTest et 60_identite_test.sql.
+restent inchangés. La notice 2027-01-02 conserve les réponses du 29 décembre, y compris les refus, sans rouvrir l’écran (le passage à 15 ans reste indépendant). Vérifications dans SosPhotosTest et 60_identite_test.sql.
 
 ## 2 ter. SMS du SOS par l'opérateur du parent (LOT 26, Free Mobile)
 

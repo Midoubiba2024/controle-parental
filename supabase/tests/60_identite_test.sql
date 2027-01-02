@@ -11,16 +11,29 @@ select public.create_family('DURAND 60')->>'id' as f \gset
 insert into public.children(family_id,display_name) values (:'f','Léa') returning id as lea \gset
 insert into public.children(family_id,display_name) values (:'f','Hugo') returning id as hugo \gset
 select t.ok(public.child_identity(:'lea')->>'color'<>public.child_identity(:'hugo')->>'color','60 couleurs distinctes');
+-- Appareil avec les accords précédents, sans attestation du 2 janvier.
+reset role;
+update public.consents set version='2026-12-29' where child_id=:'lea';
+select t.ok(app.legal_version()='2027-01-02' and app.has_parental_attestation(:'lea') and app.calls_terms_ok(:'lea')
+  and app.has_current_attestation(:'lea') and app.has_telegram_attestation(:'lea'),'60 accords de décembre toujours valides');
+set role authenticated;
 select public.pairing_start(:'f',:'lea','standard')->>'code' as code \gset
 select t.ok(public.child_identity(:'lea','OCEAN',null,:'photo')->>'jpeg_base64'=:'photo','60 parent dépose');
+select t.ok(public.export_child_data(:'lea')->'identity' =
+  jsonb_build_object('color','OCEAN','avatar','UNICORN','jpeg_base64',:'photo'),'60 export du parent complet');
 reset role;
 select t.act(:'X',false); set role authenticated;
 select public.create_family('MARTIN 60');
+select t.errstate(format('select app.export_identity(%L)',:'lea'),'42501','60 rubrique inaccessible à un tiers');
+select t.err(format('select public.export_child_data(%L)',:'lea'),'introuvable|refusé','60 export étranger refusé');
 select t.errstate(format('select public.child_identity(%L)',:'lea'),'42501','60 autre famille refusée');
 select t.errstate(format('select public.child_identity(%L,p_remove=>true)',:'lea'),'42501','60 suppression interdite');
 reset role;
 select t.act(:'L',true); set role authenticated;
 select public.pairing_complete(:'code','{"platform":"android","model":"Téléphone de Léa"}');
+select public.child_record_assent(true,'2026-12-29');
+select t.ok(app.current_child_id()=:'lea' and exists(select from public.consents where child_id=:'lea'
+  and purpose='supervision' and granted and version='2026-12-29'),'60 supervision conservée avec la notice précédente');
 select t.errstate(format('select public.child_identity(%L)',:'hugo'),'42501','60 autre enfant invisible');
 select t.errstate(format('select public.child_identity(%L,p_jpeg_base64=>%L)',:'hugo',:'photo'),'42501','60 autre enfant en écriture');
 select t.errstate('select * from app.child_identity','42501','60 octets privés');

@@ -48,6 +48,19 @@ class ComplianceModelsTest {
         assertTrue(ComplianceModels.alreadyRecorded(consentement, true, v, asConsent = true))
     }
 
+    @Test fun profilFacultatifSansInterruptionDeLaSupervision() {
+        for (answer in listOf(true, false)) {
+            val rows = listOf(row("child_assent", answer, "2026-12-29", "2026-12-30T10:00:00Z"))
+            val needed = ComplianceModels.assentNeeded("2027-01-02", rows, null)
+            assertFalse(needed)
+            assertFalse(ComplianceModels.shouldAutoOpen(rows, needed, false))
+            assertTrue(ComplianceModels.assentNeeded("2027-01-02", rows, null,
+                ComplianceModels.epochMs("2027-01-01T10:00:00Z")))
+        }
+        assertFalse(ComplianceModels.assentNeeded("2027-01-02", null, "2026-12-29"))
+        assertTrue(ComplianceModels.assentNeeded("2027-01-02", emptyList(), null))
+    }
+
     @Test fun ouvertureAutomatiqueSeulementApresLectureDuServeur() {
         // Constat 11 : hors ligne (lecture null), l'écran ne s'ouvre pas de lui-même…
         assertFalse(ComplianceModels.shouldAutoOpen(null, needed = true, alreadyShown = false))

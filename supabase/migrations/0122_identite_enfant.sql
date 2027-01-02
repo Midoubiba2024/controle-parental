@@ -106,3 +106,14 @@ begin
 end $$;
 revoke execute on function public.child_identity(uuid,text,text,text,boolean,uuid) from public, anon;
 grant execute on function public.child_identity(uuid,text,text,text,boolean,uuid) to authenticated;
+
+-- 0061 : lecture seule via la branche sans modification de la RPC contrôlée.
+create or replace function app.export_identity(p_child uuid) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select public.child_identity(p_child) - 'revision' - 'child_id';
+$$;
+revoke execute on function app.export_identity(uuid) from public, anon;
+grant execute on function app.export_identity(uuid) to authenticated;
+insert into app.rgpd_export_parts(key,fn,note) values
+ ('identity','app.export_identity','Couleur, dessin et photo de profil privée en base64')
+on conflict (key) do update set fn=excluded.fn,note=excluded.note;
