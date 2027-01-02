@@ -9,7 +9,7 @@ import { texteAppli as T, motifAppli as M, motifParmi, estTexte } from "../lib/t
  * supposent un parent prévenu sont acceptés ici et jugés en S10.2 (sur le banc, aucun
  * téléphone de parent ne peut recevoir l'alerte : les afficher serait mentir).
  */
-export const SOS_PARTI = ["sos_stage_checking", "sos_stage_recorded", "sos_stage_recorded_sending", "sos_stage_notified", "sos_stage_seen", "sos_stage_help"];
+export const SOS_PARTI = ["sos_stage_checking", "sos_stage_recorded", "sos_stage_recorded_sending", "sos_stage_notified", "sos_stage_seen", "sos_notif_help_title"];
 
 /** L'enfant ouvre l'appli et appuie sur « Envoyer un SOS » (aucune confirmation n'est demandée). Rend le texte affiché. */
 export async function declencherSos(tel) {
@@ -41,7 +41,7 @@ export async function declencherSos(tel) {
  */
 export async function aucunParentPretendu(tel) {
   const conseil = await tel.attendreTexte(M("sos_advice_no_device"), { paquet: APPLI, delai: 45_000 }).catch(() => null);
-  const lu = await tel.chercher(motifParmi("sos_stage_notified", "sos_stage_seen", "sos_stage_help"), { paquet: APPLI });
+  const lu = await tel.chercher(motifParmi("sos_stage_notified", "sos_stage_seen", "sos_notif_help_title"), { paquet: APPLI });
   exiger(!lu.length, `L'appli affirme « ${lu[0]?.texte} » alors qu'aucun téléphone de parent ne peut recevoir l'alerte.`);
   exiger(conseil, `Aucun téléphone de parent ne peut recevoir l'alerte, et l'appli ne conseille pas d'appeler (« ${T("sos_advice_no_device", "112")} » absent).`);
   return conseil.texte;

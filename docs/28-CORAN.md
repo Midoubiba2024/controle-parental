@@ -92,3 +92,10 @@ l'éditeur. À vérifier auprès d'eux avant une diffusion plus large que la fam
 plus = des fichiers et une ligne ; les écrans et les réglages de l'enfant ne changent pas. Une
 autre lecture peut découper les ayas autrement : elle aura aussi son propre `sourates.txt`.
 Aucun choix n'est affiché tant qu'il n'y en a qu'un.
+
+## Suite de « Mon Coran » sans micro (temps 2)
+
+- Tajwid : distinguer les 18 règles de la source, avec une légende par familles puis « Tous les détails ». Citer le mushaf de référence pour les couleurs. Étudier les écarts un à un, sans deviner de règle.
+- Sélection : par appui long puis glissement, avec poignées et défilement au bord. Garder l'appui simple, le glissé rapide et les boutons TalkBack. Repérer les mots pour une révélation ultérieure.
+- Compteur de lecture : local, facultatif, éteint par défaut ; il ne compte que sourate ouverte et écran allumé.
+- « Défiler » par défaut ou « Comme un livre », choix local. Tourner de gauche à droite avec un effet léger, désactivable par le système. Faire défiler la page en cas de zoom.

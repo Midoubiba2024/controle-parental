@@ -7,6 +7,7 @@ export default {
   id: "S04",
   titre: "Limite de temps d'une application",
   fonctions: {
+    "S04.5": "Avertissement avant la fin puis invitation à faire une pause",
     "S04.1": "Limite d'une minute : l'écran de pause apparaît pendant que l'enfant regarde, sans changer d'appli",
     "S04.2": "Limite atteinte : l'écran de pause s'affiche quand l'enfant rouvre l'appli",
     "S04.3": "Un bonus de temps accordé par le parent lève la pause",
@@ -16,7 +17,7 @@ export default {
   async executer({ tel, verifier, etat, etape }) {
     const cible = { ...etat.lea, paquet: VIDEO };
     await etat.parent.regleAppli(cible, "limit", 1);
-    let apparu = null;
+    let apparu = null, averti = false;
     try {
       await relireLesRegles(tel);
 
@@ -27,6 +28,7 @@ export default {
         while (Date.now() - debut < 170_000) {
           await dormir(2_000);
           if (await tel.ecranPause()) { apparu = Math.round((Date.now() - debut) / 1000); break; }
+          if (!averti) averti = (await tel.notifications()).some((n) => egal(n.titre, "warning_title") && n.texte);
         }
         if (apparu === null) {
           await tel.capture("limite-non-appliquee", "Près de 3 minutes de vidéo malgré la limite d'une minute : aucun écran de pause");
@@ -34,6 +36,13 @@ export default {
         }
         await tel.capture("limite-atteinte", "Limite d'une minute atteinte pendant l'utilisation : l'écran de pause apparaît");
         return `Écran de pause apparu après environ ${apparu} s d'utilisation continue, sans changer d'appli.`;
+      });
+
+      await verifier("S04.5", async () => {
+        exiger(averti, "Aucun avertissement visible avant la fin du temps.");
+        const pause = await tel.ecranPause();
+        exiger(pause?.textes.some(t => egal(t, "pause_breathe_young")), "Invitation à souffler absente de la pause.");
+        return "Avertissement avant le blocage, puis invitation à souffler à 6 ans.";
       });
 
       // La « Vidéo fictive » a été regardée ~26 s AVANT l'appairage (S01) : si ce temps était

@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui.model
 
 import fr.controleparental.child.R
+import fr.controleparental.child.enforce.TodayStatus
 
 import androidx.annotation.StringRes
 import fr.controleparental.child.enforce.ReinforcedEnforcer
@@ -72,6 +73,8 @@ data class SosUi(
     /** LOT 24 — phrase de l'appui répété (prévenus à nouveau / déjà prévenus / compté). */
     @StringRes val alreadySentText: Int = R.string.sos_already_sent,
 ) {
+    val helpComing: Boolean get() = stage == R.string.sos_notif_help_title && !busy && !failed
+
     /** SOS clos par le parent, sans nouvel appui en cours : sa carte n'est plus urgente. */
     val ended: Boolean get() = stage == R.string.sos_stage_resolved && !busy && !failed && !alreadySent
 }
@@ -93,6 +96,12 @@ data class TodayUi(
     val nextPauseMinuteOfDay: Int? = null,
     val otherDevicesMinutes: Int? = null,
     val earlierMinutes: Int? = null,
+    val apps: List<TodayStatus.App> = emptyList(),
+    val play: TodayStatus.Play? = null,
+    val arrivals: List<ExpectedArrival> = emptyList(),
+    val needsChoice: Boolean = false,
+    /** Le parent laisse-t-il « J'ai fini » et sa félicitation ? */
+    val finishPraise: Boolean = true,
 )
 
 data class ParentMessageUi(
@@ -122,9 +131,10 @@ data class RulesUi(
     val screenTimeNotes: List<UiText> = emptyList(),
     val schedules: List<RuleRow> = emptyList(),
     val apps: List<RuleRow> = emptyList(),
-    val alwaysAllowed: List<UiText> = emptyList(),
+    val alwaysAllowed: List<RuleRow> = emptyList(),
     val others: List<UiText> = emptyList(),
     val filter: FilterUi? = null,
+    val reading: List<UiText> = emptyList(),
 ) {
     val empty: Boolean
         get() = screenTime.isEmpty() && schedules.isEmpty() && apps.isEmpty() && alwaysAllowed.isEmpty() && others.isEmpty()

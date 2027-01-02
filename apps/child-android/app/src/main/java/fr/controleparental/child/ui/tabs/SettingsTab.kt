@@ -172,6 +172,7 @@ fun SettingsTab(settings: SettingsUi, reinforced: Boolean, actions: ChildActions
                 val reasonRes = when (settings.wakeStatus.reason) {
                     DeviceWakeClient.UnavailableReason.SERVER_NOT_READY -> R.string.settings_wake_reason_server
                     DeviceWakeClient.UnavailableReason.NO_GOOGLE_PLAY_SERVICES -> R.string.settings_wake_reason_gms
+                    DeviceWakeClient.UnavailableReason.GOOGLE_TIMEOUT -> R.string.settings_wake_reason_google_timeout
                     DeviceWakeClient.UnavailableReason.NO_DISTRIBUTOR -> R.string.settings_wake_reason_distributor
                     DeviceWakeClient.UnavailableReason.ENDPOINT_REJECTED -> R.string.settings_wake_reason_rejected
                     DeviceWakeClient.UnavailableReason.NETWORK -> R.string.settings_wake_reason_network

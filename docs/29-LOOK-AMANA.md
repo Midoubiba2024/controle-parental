@@ -69,6 +69,10 @@ les enfants côte à côte.
   palette, même à 200 %, sur 320 dp et en paysage. Ils mesurent au moins 60 dp de haut.
   Au moins 12 dp vides les séparent des onglets. L’état et les compléments du SOS restent en haut
   de la page, qui remonte après l’appui. Voir [la règle détaillée](maquettes/look-amana/3-look-principal.md).
+- Dès la réponse du parent, « Aide en route » reste en haut de tous les onglets jusqu’à la
+  clôture. Le bandeau vert garde son titre et sa coche même si la phrase ne tient pas.
+  Le lecteur d’écran annonce le message complet. Une seule vibration de notification par SOS,
+  sans son supplémentaire, selon les réglages du téléphone.
 - Supervision toujours visible et nommée comme telle. Aucune autorisation ajoutée. Aucun texte en dur.
 - Contrastes AA pour CHAQUE palette, chaque ciel et chaque âge (`PaletteContrastTest` étendu).
 - Aucun essai retiré, ignoré ni affaibli ; les captures Roborazzi couvrent chaque palette, chaque âge,

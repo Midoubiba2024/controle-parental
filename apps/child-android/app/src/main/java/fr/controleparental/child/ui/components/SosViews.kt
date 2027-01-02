@@ -193,11 +193,64 @@ private fun RescueLabel(stacked: Boolean, modifier: Modifier, title: @Composable
     }
 }
 
-/**
- * Suivi de la visibilité RÉELLE de la carte SOS (au moins 60 % à l'écran, pas sortie par
- * le défilement) : « Aide en route » n'est confirmée au serveur que si l'enfant peut la
- * lire.
- */
+/** Au-dessus de la page, dans la place laissée par les barres système et les onglets. */
+@Composable
+internal fun SosHelpBanner(sosId: String?, onVisible: (String?) -> Unit) {
+    val colors = ChildThemeColors.current
+    val title = stringResource(R.string.sos_notif_help_title)
+    val detail = stringResource(R.string.sos_notif_help_text)
+    val spoken = stringResource(R.string.sos_help_spoken, title, detail)
+    val callback = rememberUpdatedState(onVisible)
+    DisposableEffect(sosId) { onDispose { callback.value(null) } }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(colors.success).testTag("aide-en-route")
+            .clearAndSetSemantics {
+                liveRegion = LiveRegionMode.Assertive
+                text = AnnotatedString(spoken)
+            }.readableWidth(),
+    ) {
+        val density = LocalDensity.current
+        val measure = rememberTextMeasurer()
+        val compact = maxHeight < 300.dp
+        val inset = if (compact) 4.dp else 12.dp
+        val icon = if (compact) 32.dp else 48.dp
+        // Réserver d'abord les secours et une partie défilable de l'accueil.
+        val reserve = if (compact) 112.dp else 200.dp
+        val budget = minOf(maxHeight * 0.45f, maxHeight - reserve)
+        val height = with(density) { budget.roundToPx() - 2 * inset.roundToPx() }
+        val width = with(density) { constraints.maxWidth - 2 * 12.dp.roundToPx() - icon.roundToPx() - 8.dp.roundToPx() }
+        val limits = Constraints(maxWidth = width.coerceAtLeast(1))
+        val typography = MaterialTheme.typography
+        var heading = if (colors.young) typography.displaySmall else typography.headlineLarge
+        var measured = measure.measure(title, heading, constraints = limits)
+        // Conserver le titre entier, même agrandi. Ne le réduire que si lui seul ne tient pas.
+        while ((measured.size.height > height || measured.lineCount > 2) && heading.fontSize.value > 14f) {
+            val size = heading.fontSize.value - 1f
+            heading = heading.copy(fontSize = size.sp, lineHeight = (size * 1.18f).sp)
+            measured = measure.measure(title, heading, constraints = limits)
+        }
+        val body = typography.labelMedium
+        val showDetail = measured.size.height + measure.measure(detail, body, constraints = limits).size.height <= height
+        Row(
+            Modifier.fillMaxWidth().onGloballyPositioned { node ->
+                val bounds = node.boundsInWindow()
+                val visible = node.size.height > 0 && bounds.height >= node.size.height - 1f &&
+                    bounds.width >= node.size.width - 1f && measured.size.height <= height && !measured.hasVisualOverflow
+                callback.value(if (visible) sosId else null)
+            }.padding(horizontal = 12.dp, vertical = inset),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(ChildIcons.CheckCircle, contentDescription = null, tint = colors.onSuccess, modifier = Modifier.size(icon))
+            Column(Modifier.weight(1f)) {
+                Text(title, Modifier.testTag("titre-aide"), color = colors.onSuccess, style = heading)
+                if (showDetail) Text(detail, Modifier.testTag("phrase-aide"), color = colors.onSuccess, style = body)
+            }
+        }
+    }
+}
+
+/** Carte défilante pour les autres étapes, dont « vu ». Elle ne prouve jamais la lecture du bandeau. */
 @Composable
 private fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
     val callback = rememberUpdatedState(onVisible)
@@ -209,10 +262,11 @@ private fun Modifier.trackSosCard(onVisible: (Float?) -> Unit): Modifier {
     }
 }
 
-/** Seule la carte d'état contribue à l'accusé de lecture, jamais les boutons ni les compléments. */
+/** Le bandeau porte déjà la réponse du parent. Ne garder que les autres informations. */
 @Composable
 internal fun SosDetails(sos: SosUi, actions: ChildActions, onVisible: (Float?) -> Unit) {
-    if (sos.failed || sos.stage != null || sos.alreadySent || sos.showCallSomeone || sos.noPhone != SosCard.NoPhone.NONE) {
+    val hasStatus = sos.stage != null && (!sos.helpComing || sos.advice != null)
+    if (sos.failed || hasStatus || sos.alreadySent || sos.showCallSomeone || sos.noPhone != SosCard.NoPhone.NONE) {
         ChildCard(Modifier.testTag("etat-sos").trackSosCard(onVisible)) { SosStatus(sos, actions) }
     }
     if (sos.extrasSosId != null) {
@@ -240,7 +294,7 @@ private fun SosStatus(sos: SosUi, actions: ChildActions) {
             modifier = live,
         )
     } else if (sos.stage != null) {
-        Text(stringResource(sos.stage), style = MaterialTheme.typography.bodyMedium, modifier = live)
+        if (!sos.helpComing) Text(stringResource(sos.stage), style = MaterialTheme.typography.bodyMedium, modifier = live)
         if (sos.advice != null) {
             Text(
                 stringResource(sos.advice, Config.EMERGENCY_NUMBER),

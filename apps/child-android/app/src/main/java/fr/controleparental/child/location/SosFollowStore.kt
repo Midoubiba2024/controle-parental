@@ -9,6 +9,7 @@ import android.content.SharedPreferences
  *  - heure murale du déclenchement de chaque SOS local : borne de repli de son
  *    âge après un redémarrage (SosFollow.localAge) ;
  *  - « Aide en route » postée, en attente que l'enfant puisse la voir ;
+ *  - première réponse déjà signalée par vibration (indépendante de la lecture) ;
  *  - « Aide en route » vue par l'enfant, à confirmer au serveur (`sos_ack_shown`) ;
  *  - refus CERTAIN de l'envoi d'un SOS (4xx, SosCard.certainRefusal) : id tenté,
  *    relu par l'écran « Mes données » à son (re)démarrage (SosCard.failureAtStart).
@@ -28,6 +29,18 @@ class SosFollowStore(context: Context) {
 
     fun startOf(sosId: String, nowWallMs: Long): Long? = section(START, nowWallMs)[sosId]
 
+    /** L'écran et le service peuvent lire la même réponse simultanément. Réserver le
+     * premier signal avant de vibrer, même si les réglages du téléphone le taisent. */
+    fun signalHelpOnce(sosId: String, snapshot: SosDelivery.Snapshot, vibrate: () -> Unit) {
+        if (SosDelivery.stage(snapshot) != SosDelivery.Stage.HELP_COMING || snapshot.ackShown) return
+        synchronized(vibrationLock) {
+            val now = System.currentTimeMillis()
+            if (sosId in section(VIBRATED, now)) return
+            put(VIBRATED, sosId, now)
+        }
+        vibrate()
+    }
+
     fun markWaiting(sosId: String, atWallMs: Long) = put(WAITING, sosId, atWallMs)
 
     fun waiting(nowWallMs: Long): Map<String, Long> = section(WAITING, nowWallMs)
@@ -46,6 +59,23 @@ class SosFollowStore(context: Context) {
     fun hasSeen(sosId: String): Boolean = prefs.contains(SEEN + sosId)
 
     fun removeSeen(sosId: String) = remove(SEEN, sosId)
+
+    /** Seul le bandeau mesuré pour ce SOS peut confirmer la lecture depuis l’application. */
+    suspend fun confirmHelpBanner(
+        sosId: String,
+        visibleId: String?,
+        readable: Boolean,
+        send: suspend (String) -> Boolean,
+    ): Boolean {
+        if (visibleId != sosId || !readable) return false
+        SosNotifier.markShown(sosId, SosDelivery.Stage.HELP_COMING)
+        // En cas d’échec ou de rotation, le service reprend l’envoi même hors connexion.
+        markSeen(sosId, System.currentTimeMillis())
+        removeWaiting(sosId)
+        val sent = runCatching { send(sosId) }.getOrDefault(false)
+        if (sent) removeSeen(sosId)
+        return sent
+    }
 
     /** Refus CERTAIN de l'envoi du SOS [sosId] (écrit par LocationRepository.startSos). */
     fun recordFailure(sosId: String, atWallMs: Long) = put(FAILED, sosId, atWallMs)
@@ -89,6 +119,8 @@ class SosFollowStore(context: Context) {
     private companion object {
         const val PREFS = "sos_follow"
         const val START = "start:"
+        const val VIBRATED = "vibration:"
+        val vibrationLock = Any()
         const val WAITING = "wait:"
         const val SEEN = "seen:"
         const val FAILED = "failed:"

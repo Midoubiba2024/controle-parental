@@ -1,12 +1,18 @@
 package fr.controleparental.child.ui
 
 import fr.controleparental.child.enforce.AccessPolicyData
+import fr.controleparental.child.enforce.BlockReason
+import fr.controleparental.child.enforce.Decision
 import fr.controleparental.child.enforce.RuleSet
 import fr.controleparental.child.enforce.ScheduleData
 import fr.controleparental.child.enforce.ScheduleWindowData
 import fr.controleparental.child.enforce.TimeGrantData
 import fr.controleparental.child.enforce.TodayStatus
+import fr.controleparental.child.ui.model.ExpectedArrival
 import fr.controleparental.child.ui.model.TodaySummary
+import fr.controleparental.child.ui.model.RulesSummary
+import fr.controleparental.child.ui.model.UiText
+import fr.controleparental.child.R
 import fr.controleparental.child.ui.theme.HomeSky
 import fr.controleparental.child.ui.components.litPetals
 import org.junit.Assert.assertEquals
@@ -41,6 +47,112 @@ class TodaySummaryTest {
 
     private fun snapshot(usedMinutes: Int, limit: Int?, at: Long = now - 60_000L, day: Long = dayStart) =
         TodayStatus.Snapshot(usedMs = usedMinutes * 60_000L, limitMinutes = limit, atWallMs = at, dayStartMs = day)
+
+    @Test fun seulUnVerdictRecentDuMoteurPourLeJourEstAffiche() {
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        val play = TodayStatus.Play(app, fr.controleparental.child.enforce.Decision.ALLOW)
+        val snap = snapshot(0, 60, now).copy(play = play)
+        assertEquals(play, TodaySummary.of(rules(60), snap, now, zone).play)
+        assertNull(TodaySummary.of(null, snap, now, zone).play)
+        assertNull(TodaySummary.of(rules(60), snap, now + 60_000, zone).play)
+        assertNull(TodaySummary.of(rules(60), snap.copy(dayStartMs = 0), now, zone).play)
+        assertNull(TodaySummary.of(rules(60), null, now, zone).play)
+    }
+
+    @Test fun verdictStableChaqueSecondePendantCinqMinutes() {
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        val rules = rules(60)
+        for (decision in listOf(Decision.ALLOW, Decision(true, BlockReason.BLOCK_APP))) {
+            val play = TodayStatus.Play(app, decision)
+            // Écran toutes les 20 s, moteur toutes les 15 s, dans les deux ordres à chaque minute.
+            for (retardEcran in listOf(0, 1)) {
+                var ecran = now
+                var moteur = now
+                for (seconde in 0..300) {
+                    if (seconde % 20 == retardEcran) ecran = now + seconde * 1000L
+                    if (seconde % 15 == 1 - retardEcran) moteur = now + seconde * 1000L
+                    val snap = snapshot(0, 60, moteur).copy(play = play)
+                    assertEquals("seconde $seconde, retard écran $retardEcran", play,
+                        TodaySummary.of(rules, snap, ecran, zone).play)
+                }
+            }
+        }
+    }
+
+    @Test fun uneDecisionExpireAuChangementAnnonceOuSiLeMoteurNePubliePlus() {
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        fun verdict(d: Decision, moteur: Long, ecran: Long) =
+            TodaySummary.of(rules(60), snapshot(0, 60, moteur).copy(play = TodayStatus.Play(app, d)), ecran, zone).play
+        val limite = 18 * 60
+        val avant = now - 1_000
+        for (d in listOf(
+            Decision.ALLOW.copy(scheduleInMinutes = 1, scheduleStartMinuteOfDay = limite),
+            Decision(true, BlockReason.SCHEDULE_DOWNTIME, untilMinuteOfDay = limite),
+            Decision(true, BlockReason.PAUSED, pauseEndMinute = limite),
+        )) {
+            assertEquals(d, verdict(d, avant, avant)?.decision)
+            assertNull(verdict(d, avant, now))
+        }
+        val pause = Decision(true, BlockReason.PAUSED, pauseEndMinute = limite, pauseEndMs = now + 5_000)
+        assertEquals(pause, verdict(pause, avant, now)?.decision)
+        assertNull(verdict(pause, now, now + 5_000))
+        assertEquals(Decision.ALLOW, verdict(Decision.ALLOW, now, avant)?.decision)
+        assertNull(verdict(Decision.ALLOW, now, now + 30_000))
+        assertNull(verdict(Decision.ALLOW, now + 30_000, now))
+    }
+
+    @Test fun uneLongueLectureNePerdAucuneRegle() {
+        val text = "Jeux. Limite de 30 minutes. ".repeat(200)
+        val parts = fr.controleparental.child.attention.MessageReader.pieces(text, 4000)
+        assertEquals(text, parts.joinToString(""))
+        assertEquals(true, parts.all { it.length <= 4000 })
+    }
+
+    @Test fun laVoixNeLitQueLeJourChoisiEtLaFinDeLaNuitPrecedente() {
+        val date = java.time.LocalDate.of(2026, 12, 8)
+        val r = rules(60, ScheduleWindowData(2, 1200, 420), ScheduleWindowData(8, 600, 660))
+            .copy(weekdayLimits = mapOf(2 to 30))
+        val reading = RulesSummary.of(r, { null }, null, date).reading
+        val days = reading.filterIsInstance<UiText.Joined>().flatMap { it.parts }.filterIsInstance<UiText.DayName>()
+        assertEquals(listOf(UiText.DayName(2)), days)
+        assertEquals(1, reading.count { it is UiText.Res && it.id == R.string.rules_read_end })
+        assertEquals(0, reading.count { it is UiText.Res && it.id == R.string.rules_read_window })
+        assertEquals(true, RulesSummary.of(null, { null }, null, date).reading.isEmpty())
+    }
+
+    @Test fun finirSeulementSiLeTempsRestantEstConnuEtPositif() {
+        val today = TodaySummary.of(rules(60), snapshot(30, 60), now, zone)
+        assertEquals(true, TodaySummary.canFinish(today))
+        assertEquals(false, TodaySummary.canFinish(today.copy(remainingMinutes = 0)))
+        assertEquals(false, TodaySummary.canFinish(today.copy(remainingMinutes = null)))
+        val app = TodayStatus.App("fr.exemple.jeu", "Jeu fictif", true)
+        val blocked = fr.controleparental.child.enforce.Decision(true, fr.controleparental.child.enforce.BlockReason.BLOCK_APP)
+        assertEquals(false, TodaySummary.canFinish(today.copy(play = TodayStatus.Play(app, blocked))))
+    }
+
+    @Test fun attentesDeParisDuJourSansSupposerLaPosition() {
+        val school = ExpectedArrival("École", 8 * 60, 62)
+        val home = ExpectedArrival("Maison", 17 * 60, 4)
+        val items = listOf(home, school, home.copy(days = null), home.copy(days = 1))
+        assertEquals(listOf(school, home), ExpectedArrival.upcoming(items, dayStart, true, null, zone))
+        assertEquals(listOf(home), ExpectedArrival.upcoming(items, now - 3_600_000L, true, null, zone))
+        assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, now, true, null))
+        assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, dayStart, false, null))
+        val vacation = policy(null).copy(vacationFrom = "2026-12-01", vacationUntil = "2026-12-08")
+        assertEquals(emptyList<ExpectedArrival>(), ExpectedArrival.upcoming(items, dayStart, true, vacation))
+    }
+
+    @Test fun precisionDeParisSeulementSiLHeureDiffereAuRendezVous() {
+        val home = ExpectedArrival("Maison", 17 * 60, 127)
+        fun affiche(zoneId: String, debut: Long = dayStart) =
+            ExpectedArrival.upcoming(listOf(home), debut, true, null, ZoneId.of(zoneId)).single().showParisTime
+        assertEquals(false, affiche("Europe/Paris"))
+        assertEquals(false, affiche("Europe/Brussels"))
+        assertEquals(true, affiche("Europe/London"))
+        // À minuit le décalage est encore +01, mais à 17 h Paris est passé à +02.
+        val printemps = java.time.LocalDate.of(2026, 3, 29).atStartOfDay(zone).toInstant().toEpochMilli()
+        assertEquals(true, affiche("+01:00", printemps))
+    }
 
     @Test fun quatreCielsEtCoucherDuParent() {
         val early = rules(null, ScheduleWindowData(tousLesJours, 20 * 60, 23 * 60))

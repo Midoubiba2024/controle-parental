@@ -5,6 +5,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import fr.controleparental.child.MainActivity
@@ -30,7 +33,7 @@ object SosNotifier {
 
     /**
      * Étape la plus avancée déjà MONTRÉE à l'enfant, par SOS, pour ce processus :
-     * par la carte SOS (écran au premier plan) ou par une notification. Partagé
+     * par la carte, le bandeau (écran au premier plan) ou une notification. Partagé
      * entre l'écran et la boucle du service (même processus) : pas de seconde
      * notification pour ce que l'enfant a déjà vu à l'écran.
      */
@@ -41,6 +44,19 @@ object SosNotifier {
 
     fun markShown(sosId: String, stage: SosDelivery.Stage) {
         shown.merge(sosId, stage) { a, b -> if (a >= b) a else b }
+    }
+
+    /** Trois impulsions longues, sans répétition ni son. Android applique les réglages
+     * de vibration des notifications, y compris lorsque le service est seul actif. */
+    @Suppress("DEPRECATION")
+    fun vibrateHelp(context: Context, screen: SosScreen) {
+        if (!screen.canVibrate() || !canNotify(context)) return
+        runCatching {
+            val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+            val pattern = VibrationEffect.createWaveform(longArrayOf(0, 450, 200, 450, 200, 450), -1)
+            val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+            vibrator.vibrate(pattern, attributes)
+        }
     }
 
     /**
