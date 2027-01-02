@@ -38,6 +38,7 @@ try {
   // 1. Internet & sites : journal des sites
   {
     const { page, erreurs, fermer } = await app.ouvrir(creerServeur(), "filter", { taille: { width: 1280, height: 900 } });
+    await page.locator("#filter-journal > summary").click();
     const grp = page.getByRole("group", { name: "Période du journal des sites" });
     await verifierSelecteur(page, grp, true);
     for (const width of [1280, 390]) {

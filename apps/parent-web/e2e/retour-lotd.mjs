@@ -60,6 +60,7 @@ try {
       }));
     });
     const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: 1280, height: 900 } });
+    await page.locator("#filter-lists > summary").click();
     const carteBlanche = page.getByTestId("site-list-allow");
     const toutAfficher = carteBlanche.getByRole("button", { name: "Tout afficher" });
     await toutAfficher.waitFor();

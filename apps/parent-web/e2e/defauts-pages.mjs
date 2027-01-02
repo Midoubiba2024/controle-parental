@@ -57,6 +57,13 @@ async function jouer({ nom, vue, preparer, essai, options }) {
   let ouverte = null;
   try {
     ouverte = await app.ouvrir(serveur, vue, { style: STYLE, ...options });
+    // Page « Internet & sites » repliée en tiroirs par défaut (Audit #4) : déplier pour les essais de contenu.
+    if (vue === "filter") {
+      for (const id of ["filter-categories", "filter-lists", "filter-safesearch", "filter-journal"]) {
+        const s = ouverte.page.locator(`#${id}:not([open]) > summary`);
+        if (await s.count()) await s.click();
+      }
+    }
     await essai({ s: serveur, page: ouverte.page });
     egal(ouverte.erreurs.join(" | "), "", "aucune erreur dans la page");
     console.log(`✓ ${nom}`);
@@ -540,7 +547,7 @@ const demandeSite = (t) => {
   t.requests.push({ id: "req-site", family_id: FAM, child_id: CHILD, device_id: DEV, kind: "browse", payload: { domain: "exemple.fr" },
     status: "pending", child_note: null, parent_note: null, decided_by: null, decided_at: null, created_at: il(5 * MIN) });
 };
-const demandesAcces = (page) => page.locator(".card", { has: page.getByRole("heading", { name: /Demandes d’accès/ }) });
+const demandesAcces = (page) => page.locator("#filter-requests");
 
 cas("Filtrage : demande d'accès changée entre-temps → message gardé, journal inchangé", "filter", demandeSite, async ({ s, page }) => {
   await deuxPages(page);

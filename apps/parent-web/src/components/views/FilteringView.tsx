@@ -28,7 +28,7 @@ import { periodRange, type PeriodChoice } from "../../lib/periods";
 import { useStepValue } from "../../lib/navigationSteps";
 import type { CSSProperties, RefObject } from "react";
 import {
-  Ban, BellRing, CircleCheck, CirclePause, FolderOpen, Hand, Info, Plus, Search, ShieldAlert, ShieldCheck,
+  Ban, BellRing, ChevronDown, CircleCheck, CirclePause, Clock3, Eye, FolderOpen, Hand, Inbox, Info, List, Plus, Search, ShieldAlert, ShieldCheck,
   ShieldOff, ShieldX, TriangleAlert, Video, X,
 } from "lucide-react";
 import { EmptyState, ViewSkeleton, useShowMore } from "../Ui";
@@ -68,6 +68,11 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
 
   const [lastRemoval, setLastRemoval] = useState<(() => void) | null>(null);
   const removalOpener = useReturnFocus<HTMLElement>(!!lastRemoval);
+  const requestsDrawerRef = useRef<HTMLDetailsElement>(null);
+  const hasRequests = f.browseRequests.length > 0;
+  useEffect(() => {
+    if (hasRequests && requestsDrawerRef.current) requestsDrawerRef.current.open = true;
+  }, [hasRequests, f.loading]);
 
   // La liste noire et le journal peuvent aussi retirer plusieurs autorisations à la fois.
   const guardRemoval: GuardRemoval = (removed, apply) => {
@@ -101,17 +106,50 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
     return { error: error ? errorMessage(error) : null };
   }
 
-  const jumpTo = (id: string) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-  };
-  const hasRequests = f.browseRequests.length > 0;
-  const blockedCount = effectivePolicy(f.policy).blocked_categories.length;
+  const policy = effectivePolicy(f.policy);
+  const blockedCats = policy.blocked_categories;
+  const blockedLabels = FILTER_CATEGORIES.filter((c) => blockedCats.includes(c.key)).map((c) => c.label);
+  const categoriesSummary = blockedCats.length === 0
+    ? t("views.filtering.drawers.categoriesNone")
+    : t("views.filtering.drawers.categoriesCount", {
+      count: blockedCats.length,
+      list: blockedLabels.slice(0, 6).join(", "),
+    });
+
+  const allowRules = f.rules.filter((r) => r.action === "allow");
+  const blockRules = f.rules.filter((r) => r.action === "block");
+  const conflictCount = allowRules.filter((r) => rulesBlockingAllow(r.domain, blockRules).length > 0).length;
+  const listsSummary = f.rules.length === 0
+    ? t("views.filtering.drawers.listsEmpty")
+    : [
+      `${t("views.filtering.drawers.listsAllow", { count: allowRules.length })}${allowRules.length > 0 ? ` (${allowRules.slice(0, 2).map((r) => r.domain).join(", ")})` : ""}`,
+      t("views.filtering.drawers.listsBlock", { count: blockRules.length }),
+      ...(conflictCount > 0 ? [t("views.filtering.drawers.listsConflict", { count: conflictCount })] : []),
+    ].join(" · ");
+
+  const safeSearchSummary = [
+    t(policy.safe_search ? "views.filtering.drawers.safeOn" : "views.filtering.drawers.safeOff"),
+    t("views.filtering.drawers.youtubeMode", { mode: YOUTUBE_MODE_LABEL[policy.youtube_restriction] }),
+    t(policy.ask_to_browse ? "views.filtering.drawers.askOn" : "views.filtering.drawers.askOff"),
+  ].join(" · ");
+
+  const today = dayKey(0);
+  const todaySitesSet = new Set<string>();
+  for (const e of f.events) {
+    if (localDayKey(e.occurred_at) === today) todaySitesSet.add(ruleDomain(e.domain));
+  }
+  const todaySitesCount = todaySitesSet.size;
+
+  const journalTitle = todaySitesCount > 0
+    ? t("views.filtering.drawers.journalTitleCount", { count: todaySitesCount })
+    : t("views.filtering.drawers.journalTitle");
+  const journalSummary = t("views.filtering.drawers.journalSummary", { days: policy.retention_days });
+  const requestsSummary = hasRequests
+    ? t("views.filtering.drawers.requestsPending", { count: f.browseRequests.length })
+    : t("views.filtering.drawers.requestsEmpty");
 
   return (
-    <div className="stack filter-page" style={{ gap: 18 }} {...page}>
+    <div className="stack filter-page" style={{ gap: 14 }} {...page}>
       {f.policy?.enabled && f.policy.whitelist_only && (
         <StrictWarning name={child.display_name} count={f.allowedCount} busy={f.busy("whitelist_only")}
           error={f.errorOf("whitelist_only")} reopen={() => f.save("whitelist_only", { whitelist_only: false })} />
@@ -122,64 +160,85 @@ export function FilteringView({ familyId, child }: { familyId: string; child: Ch
       )}
       {f.error && <p className="msg error">{f.error}</p>}
 
-      {/* Accès rapide aux sections : un geste mène directement au bloc voulu (PC et mobile). */}
-      <nav className="filter-jump" aria-label={t("views.filtering.jumpLabel")}>
-        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-status")}>
-          {t("views.filtering.jump.status")}
-        </button>
-        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-lists")}>
-          {t("views.filtering.jump.lists")}
-          {f.rules.length > 0 && <span className="filter-jump-count">{f.rules.length}</span>}
-        </button>
-        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-categories")}>
-          {t("views.filtering.jump.categories")}
-          {blockedCount > 0 && <span className="filter-jump-count">{blockedCount}</span>}
-        </button>
-        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-safesearch")}>
-          {t("views.filtering.jump.safeSearch")}
-        </button>
-        {hasRequests && (
-          <button type="button" className="soft filter-jump-btn" onClick={() => jumpTo("filter-requests")}>
-            {t("views.filtering.jump.requests", { count: f.browseRequests.length })}
-          </button>
-        )}
-        <button type="button" className="ghost filter-jump-btn" onClick={() => jumpTo("filter-journal")}>
-          {t("views.filtering.jump.journal")}
-        </button>
-      </nav>
+      {/* Bloc principal toujours ouvert : état de protection et niveaux rapides (Audit #4, r04). */}
+      <div id="filter-status" className="scroll-anchor">
+        <StatusCard f={f} child={child} />
+      </div>
 
-      {/* Bande 1 : état + réglages de recherche & YouTube côte à côte sur PC. */}
-      <div className="grid dash filter-top-grid">
-        <div id="filter-status" className="scroll-anchor">
-          <StatusCard f={f} child={child} />
+      {/* 5 tiroirs repliables (même rythme que « Règles & pauses ») — demandes ouvertes et en tête si en attente. */}
+      <details id="filter-categories" className="card filter-drawer scroll-anchor" data-testid="filter-drawer-categories">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><ShieldCheck {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.filtering.drawers.categoriesTitle")}</strong>
+            <span className="small muted">{categoriesSummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body">
+          <CategoriesCard f={f} />
         </div>
-        <div id="filter-safesearch" className="scroll-anchor">
+      </details>
+
+      <details id="filter-lists" className="card filter-drawer scroll-anchor" data-testid="filter-drawer-lists">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><List {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.filtering.drawers.listsTitle")}</strong>
+            <span className="small muted">{listsSummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body">
+          <ListsCard guardRemoval={guardRemoval} f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
+        </div>
+      </details>
+
+      <details id="filter-safesearch" className="card filter-drawer scroll-anchor" data-testid="filter-drawer-safesearch">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><Eye {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.filtering.drawers.safeSearchTitle")}</strong>
+            <span className="small muted">{safeSearchSummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body">
           <SafeSearchCard f={f} name={child.display_name} />
         </div>
-      </div>
+      </details>
 
-      {/* Bande 2 : bloquer ou autoriser un site précis, directement accessible. */}
-      <div id="filter-lists" className="scroll-anchor">
-        <ListsCard guardRemoval={guardRemoval} f={f} familyId={familyId} childId={childId} allowSite={allowSite} />
-      </div>
+      <details id="filter-journal" className="card filter-drawer scroll-anchor" data-testid="filter-drawer-journal">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><Clock3 {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{journalTitle}</strong>
+            <span className="small muted">{journalSummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body">
+          {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
+          <JournalCard guardRemoval={guardRemoval} key={childId} f={f} familyId={familyId} child={child} childId={childId} allowSite={allowSite}
+            erased={erased} onErased={onErased} kept={kept} />
+        </div>
+      </details>
 
-      {/* Bande 3 : catégories bloquées en grille lisible. */}
-      <div id="filter-categories" className="scroll-anchor">
-        <CategoriesCard f={f} />
-      </div>
-
-      {/* Bande 4 : journal des sites consultés / bloqués. */}
-      <div id="filter-journal" className="scroll-anchor">
-        {/* key : recherche et vue repartent de zéro quand on change d'enfant. */}
-        <JournalCard guardRemoval={guardRemoval} key={childId} f={f} familyId={familyId} child={child} childId={childId} allowSite={allowSite}
-          erased={erased} onErased={onErased} kept={kept} />
-      </div>
-
-      {/* Demandes d'accès : un seul emplacement DOM (jamais démonté quand la liste se vide),
-          remonté visuellement tout en haut par CSS order dès qu'une demande est en attente. */}
-      <div id="filter-requests" className={`scroll-anchor${hasRequests ? " is-priority" : ""}`}>
-        <AskToBrowseCard f={f} />
-      </div>
+      {/* Demandes d'accès : un seul emplacement DOM, ouvert et remonté en tête par CSS order dès qu'il y a une demande. */}
+      <details ref={requestsDrawerRef} id="filter-requests" className={`card filter-drawer scroll-anchor${hasRequests ? " is-priority" : ""}`}
+        data-testid="filter-drawer-requests">
+        <summary className="filter-drawer-summary">
+          <span className={`tile-ic ${hasRequests ? "tone-warn" : "tone-accent"}`} aria-hidden="true"><Inbox {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.filtering.drawers.requestsTitle")}</strong>
+            <span className="small muted">{requestsSummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body">
+          <AskToBrowseCard f={f} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -257,13 +316,28 @@ function StatusCard({ f, child }: Base & { child: Child }) {
   }
 
   return (
-    <div className="card">
-      <h2>{t("views.filtering.status.title")}</h2>
-      <p className="muted small" style={{ marginTop: -8 }}>
-        <Trans k="views.filtering.status.intro" tags={{ b: (c) => <b>{c}</b> }} />
-      </p>
+    <div className="card filter-hero-card">
+      <div className="row between" style={{ gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
+          <h2 style={{ margin: 0 }}>{t("views.filtering.drawers.headerTitle", { name: child.display_name })}</h2>
+          {f.status.length === 0 && (
+            <p className="muted small" style={{ margin: "4px 0 0" }}>{t("views.filtering.status.noDevice")}</p>
+          )}
+        </div>
+      </div>
 
-      <FilterSwitch f={f} column="enabled" name={child.display_name} />
+      {f.status.length > 0 && (
+        <ul className="filter-device-list" style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+          {f.status.map((d) => (
+            <DeviceStatusRow key={d.status.id} f={f} device={d} enabled={enabled}
+              episode={history?.find((e) => e.device_id === d.status.device_id && e.duration_seconds === null)} />
+          ))}
+        </ul>
+      )}
+
+      <div style={{ marginTop: 10 }}>
+        <FilterSwitch f={f} column="enabled" name={child.display_name} />
+      </div>
       {!policy && (
         <p className="note" style={{ marginTop: 10 }}>
           <Info {...icSm} size={16} />
@@ -271,30 +345,11 @@ function StatusCard({ f, child }: Base & { child: Child }) {
         </p>
       )}
 
-      <h3 style={{ marginTop: 18 }}>{t("views.filtering.status.protectionTitle")}</h3>
-      {f.status.length === 0 ? (
-        <p className="muted small">
-          {t("views.filtering.status.noDevice")}
-        </p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {f.status.map((d) => (
-            <DeviceStatusRow key={d.status.id} f={f} device={d} enabled={enabled}
-              episode={history?.find((e) => e.device_id === d.status.device_id && e.duration_seconds === null)} />
-          ))}
-        </ul>
-      )}
-      <p className="muted small" style={{ marginTop: 6 }}>
-        <Trans k="views.filtering.status.antiBypass" tags={{ b: (c) => <b>{c}</b> }} />
-      </p>
-
-      <FilterHistory rows={history} children={[child]} />
-      <h3 style={{ marginTop: 18 }}>{t("views.filtering.status.presetsTitle")}</h3>
       {/* Un niveau est TOUJOURS montré (demande du parent du 25/12/2026). LOT 15 (W1) : enfoncé
           seulement si les réglages réels correspondent ; sinon, c'est « Personnalisé » qui l'est. */}
-      <div className="row presets" style={{ gap: 8 }}>
+      <div className="row presets" style={{ gap: 8, marginTop: 14 }}>
         {(Object.keys(FILTER_PRESETS) as AgeProfile[]).map((k) => (
-          <button key={k} type="button" className={inForce === k ? "" : "ghost"} aria-pressed={inForce === k}
+          <button key={k} type="button" className={inForce === k ? "primary" : "ghost"} aria-pressed={inForce === k}
             disabled={FILTER_PRESETS[k].whitelist_only && f.allowedCount === null}
             ref={FILTER_PRESETS[k].whitelist_only ? opener : undefined} aria-expanded={FILTER_PRESETS[k].whitelist_only ? asking === k : undefined}
             aria-busy={inForce === k ? f.busy("preset") : undefined} onClick={() => choose(k)}>
@@ -325,9 +380,23 @@ function StatusCard({ f, child }: Base & { child: Child }) {
           })}</span>
         </p>
       )}
-      <p className="muted small" style={{ marginTop: 6 }}>
-        {t("views.filtering.status.presetsHint")}
-      </p>
+
+      <FilterHistory rows={history} children={[child]} />
+
+      <details className="family-more-note" style={{ marginTop: 6 }}>
+        <summary>{t("views.filtering.drawers.moreInfo")}</summary>
+        <div className="stack" style={{ gap: 6, marginTop: 6 }}>
+          <p className="muted small" style={{ margin: 0 }}>
+            <Trans k="views.filtering.status.intro" tags={{ b: (c) => <b>{c}</b> }} />
+          </p>
+          <p className="muted small" style={{ margin: 0 }}>
+            <Trans k="views.filtering.status.antiBypass" tags={{ b: (c) => <b>{c}</b> }} />
+          </p>
+          <p className="muted small" style={{ margin: 0 }}>
+            {t("views.filtering.status.presetsHint")}
+          </p>
+        </div>
+      </details>
     </div>
   );
 }

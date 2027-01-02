@@ -53,6 +53,7 @@ try {
 
   const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: 1280, height: 900 } });
   const journal = page.locator("#filter-journal");
+  await journal.locator("> summary").click();
   const ligne = (site) => journal.locator("tbody tr", { has: page.locator("code", { hasText: site }) }).first();
 
   await ligne("lumni.fr").waitFor();
@@ -168,6 +169,7 @@ try {
       ];
     });
     const { page: p15, erreurs: err15, fermer: fermer15 } = await app.ouvrir(s15, "filter", { taille: { width: 1280, height: 900 } });
+    await p15.locator("#filter-lists > summary").click();
     const allowCard = p15.getByTestId("site-list-allow");
     const blockCard = p15.getByTestId("site-list-block");
     await allowCard.waitFor();
@@ -258,6 +260,7 @@ try {
     });
     const { page: pD01, erreurs: errD01, fermer: fermerD01 } = await app.ouvrir(sD01, "filter", { taille: { width: 1280, height: 900 } });
     const jD01 = pD01.locator("#filter-journal");
+    await jD01.locator("> summary").click();
     const rowOf = (site) => jD01.locator("tbody tr", { has: pD01.locator("code", { hasText: site }) }).first();
 
     // 1) Autre parent change lumni.fr de allow -> block (même id via upsert) avant clic sur « Retirer de la liste blanche »
@@ -298,6 +301,7 @@ try {
     });
     const { page: pD02, erreurs: errD02, fermer: fermerD02 } = await app.ouvrir(sD02, "filter", { taille: { width: 1280, height: 900 } });
     const jD02 = pD02.locator("#filter-journal");
+    await jD02.locator("> summary").click();
     const rowEx = jD02.locator("tbody tr", { has: pD02.locator("code", { hasText: "exemple.fr" }) }).first();
     await rowEx.getByRole("button", { name: "Bloquer exemple.fr" }).click();
     // Les deux autorisations d'hôtes contradictoires sont nommées DANS la confirmation, et « Retirer de la liste blanche » est proposé.
@@ -325,6 +329,7 @@ try {
       ];
     });
     const { page: pSub, erreurs: errSub, fermer: fermerSub } = await app.ouvrir(sD02Sub, "filter", { taille: { width: 1280, height: 900 } });
+    await pSub.locator("#filter-lists > summary").click();
     const blocNoire = pSub.getByTestId("site-list-block");
     await blocNoire.getByRole("textbox").fill("chat.exemple.fr");
     await blocNoire.getByRole("button", { name: "Bloquer", exact: true }).click();

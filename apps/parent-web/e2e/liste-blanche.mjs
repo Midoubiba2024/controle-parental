@@ -33,6 +33,7 @@ try {
   for (const nombre of [0, 1, 3]) {
     const s = serveur(nombre);
     const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: nombre === 3 ? 1440 : 320, height: 844 } });
+    await page.locator("#filter-safesearch > summary").click();
     const caseStricte = page.getByRole("checkbox", { name: /N’autoriser que les sites/ });
     const question = page.getByRole("group", { name: /Limiter Internet/ });
     await caseStricte.press("Space");
@@ -62,6 +63,7 @@ try {
   {
     const s = serveur(1, true);
     const { page, fermer } = await app.ouvrir(s, "filter");
+    await page.locator("#filter-lists > summary").click();
     const retirer = bouton(page, "Retirer site0.example");
     await retirer.click();
     const question = page.getByRole("group", { name: /Retirer le dernier/ });
@@ -71,6 +73,7 @@ try {
     await retirer.click();
     await bouton(question, "Retirer quand même").click();
     await page.locator(".strict-warning.empty").waitFor();
+    await page.locator("#filter-safesearch > summary").click();
     await page.getByRole("checkbox", { name: /N’autoriser que les sites/ }).uncheck();
     await jusquA(() => !s.tables.filter_policy[0].whitelist_only, "décochage immédiat");
     await fermer();

@@ -239,6 +239,83 @@ try {
     console.log("✓ Page 1 Famille & appareils : sans anomalie (filtre allégé) et SOS toujours tout en haut");
     await fermer();
   }
+
+  // === PAGE 2 : Internet & sites (Audit #4, r04) — tiroirs repliés, hauteur mobile compacte, captures ===
+  {
+    const s = creerServeur((t) => familleLot2(t));
+    const { page, erreurs, fermer } = await app.ouvrir(s, "filter", { taille: { width: 1440, height: 900 } });
+    await page.getByTestId("filter-drawer-categories").waitFor();
+
+    // Les 4 tiroirs de contenu sont repliés par défaut (sauf Demandes si en attente).
+    for (const id of ["filter-drawer-categories", "filter-drawer-lists", "filter-drawer-safesearch", "filter-drawer-journal", "filter-drawer-requests"]) {
+      assert.equal(await page.getByTestId(id).getAttribute("open"), null, `tiroir ${id} replié par défaut`);
+    }
+    // Résumés vivants lisibles dans chaque en-tête replié.
+    assert.match(propre(await page.getByTestId("filter-drawer-categories").innerText()), /6 catégories bloquées/);
+    assert.match(propre(await page.getByTestId("filter-drawer-lists").innerText()), /2 sites autorisés.*2 sites interdits.*1 conflit à vérifier/);
+    assert.match(propre(await page.getByTestId("filter-drawer-safesearch").innerText()), /Recherche sécurisée activée.*YouTube/);
+
+    // Captures 1440 px clair & sombre.
+    if (capturesLot2) {
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+      await page.waitForTimeout(120);
+      await capturerPage(page, join(capturesLot2, "reel-internet-1440-clair.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      await page.waitForTimeout(120);
+      await capturerPage(page, join(capturesLot2, "reel-internet-1440-sombre.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    }
+
+    // Hauteur drastiquement réduite sur téléphone (avant : 8 565 px ; avec tiroirs : < 1 500 px).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(100);
+    const hauteurMobile = await page.evaluate(() => document.documentElement.scrollHeight);
+    assert.ok(hauteurMobile < 1600, `Internet 390 px trop haut : ${hauteurMobile} px`);
+
+    if (capturesLot2) {
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+      await page.waitForTimeout(120);
+      await capturerPage(page, join(capturesLot2, "reel-internet-390-clair.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+      await page.waitForTimeout(120);
+      await capturerPage(page, join(capturesLot2, "reel-internet-390-sombre.png"));
+      await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+    }
+
+    // Contraste AA clair & sombre des en-têtes de tiroirs + cibles ≥ 44 px + responsive 320→1440 + 200 %.
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+      await page.waitForTimeout(80);
+      const ratio = await mesurerContraste(page.locator(".filter-drawer-txt strong").first());
+      assert.ok(ratio >= 4.5, `Internet titre tiroir (${theme}) contraste ${ratio.toFixed(2)} < 4.5`);
+    }
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.waitForTimeout(80);
+      const deborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(deborde, 0, `Internet ${width} px : débordement de ${deborde} px`);
+      const petites = await page.locator(".filter-drawer-summary, .filter-hero-card .presets > button").evaluateAll((els) =>
+        els.filter((e) => e.offsetWidth > 0).map((e) => {
+          const r = e.getBoundingClientRect();
+          return { txt: e.textContent.trim().slice(0, 30), h: r.height };
+        }).filter((x) => x.h < 43.5),
+      );
+      assert.deepEqual(petites, [], `Internet ${width} px : cibles < 44 px : ${JSON.stringify(petites)}`);
+    }
+
+    await page.setViewportSize({ width: 720, height: 450 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.waitForTimeout(80);
+    const deborde200 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.equal(deborde200, 0, `Internet 200 % : débordement de ${deborde200} px`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+    assert.deepEqual(erreurs, []);
+    console.log(`✓ Page 2 Internet & sites : tiroirs repliés (${hauteurMobile} px à 390 px), AA clair/sombre, 320→1440 px & 200 %`);
+    await fermer();
+  }
 } finally {
   await app.arreter();
 }
