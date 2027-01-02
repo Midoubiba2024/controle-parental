@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amana · Le temps d’écran gagné par Léa · parent</title>
+<style>
+@font-face{font-family:Nunito;font-weight:400;src:url(../../../apps/child-android/app/src/main/res/font/nunito_regular.ttf)}
+@font-face{font-family:Nunito;font-weight:600;src:url(../../../apps/child-android/app/src/main/res/font/nunito_semibold.ttf)}
+@font-face{font-family:Nunito;font-weight:700;src:url(../../../apps/child-android/app/src/main/res/font/nunito_bold.ttf)}
+@font-face{font-family:Nunito;font-weight:800;src:url(../../../apps/child-android/app/src/main/res/font/nunito_extrabold.ttf)}
+@font-face{font-family:Hafs;src:url(../../../apps/child-android/app/src/main/res/font/coran_hafs.ttf)}
+
+*{box-sizing:border-box}
+:root{--ink:#22343e;--blue:#2d4956;--red:#a54d35;--muted:#4c5b63;--paper:#fffaf0;--cream:#fbf3e6;--line:#e5d3b8;--gold:#f3cd84;--honey:#4a2f06}
+body{margin:0;background:#f1e9db;color:var(--ink);font:700 16px/1.32 Nunito,sans-serif}
+main{width:1660px;padding:34px 42px 44px;margin:auto}
+h1,h2,h3,p{margin:0}
+h1{font-size:38px;letter-spacing:-.8px}
+h2{font-size:23px}
+h3{font-size:20px}
+b,strong{font-weight:800}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+button:focus-visible,select:focus-visible{outline:3px solid #087084;outline-offset:2px}
+button:disabled{cursor:default}
+.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.logo{width:72px;height:72px;display:block}
+header,.row,.between,.center,.mast,.status,.title,button{display:flex;align-items:center;gap:10px}
+header,.between,.mast,.status{justify-content:space-between}
+.center,button{justify-content:center}
+header{margin-bottom:20px}
+.title{gap:20px}
+header p,.kicker{color:var(--red);font-weight:800;letter-spacing:1.6px;font-size:14px;text-transform:uppercase}
+.family{text-align:right;font-size:20px}
+small,.small{font-size:14px;color:var(--muted);font-weight:700}
+.phone,.desktop{border:8px solid var(--ink);border-radius:44px;background:var(--cream);overflow:hidden;position:relative;box-shadow:0 6px 0 #22343e12}
+.status{font-size:13px;padding:9px 23px 4px;line-height:18px;font-weight:800}
+.battery{display:inline-block;width:19px;height:10px;border:1.5px solid;border-radius:3px;padding:1px;position:relative;margin-left:4px}
+.battery:before{content:'';display:block;background:currentColor;width:87%;height:100%;border-radius:1px}
+.battery:after{content:'';position:absolute;right:-3px;top:2px;height:4px;width:2px;background:currentColor}
+[lang=ar]{font-family:Hafs;font-weight:400}
+.soft{color:var(--muted)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:20px}
+.art{display:block;width:100%;height:100%}
+
+.layouts{display:grid;grid-template-columns:422px 1fr;gap:40px}
+.layouts h2{margin:0 0 12px 4px}
+.mast{padding:7px 17px 14px;font-weight:800;font-size:19px}
+.avatar,.badge{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:#f7d8c6;color:#783125;flex:none}
+.avatar{border-radius:50%;background:#f3cd84;color:var(--honey)}
+.phone{padding:0 12px 14px}
+.phone .status{padding-inline:10px}
+.phone .mast{padding-inline:6px}
+.phone .avatar{width:34px;height:34px;font-size:16px}
+.phone .card{padding:15px}
+.phone h3{font-size:23px}
+.phone .intro{margin:4px 0 11px;font-size:14px}
+.intro{color:var(--muted)}
+.example{background:var(--blue);border-radius:13px;padding:12px 16px;color:white;font-size:18px;font-weight:800}
+.example span{color:#ffdc9a}
+.phone .example{font-size:15px;padding:10px 6px;text-align:center}
+.rate{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:17px 0;border-bottom:1px solid var(--line);font-size:18px}
+.rate .small{margin-top:4px;font-size:15px}
+.rate.active .label,.rate.active .small{color:var(--red)}
+.rate.active .badge{color:white;background:var(--red)}
+.step{display:flex;align-items:center;border:1px solid #977d5c;border-radius:13px;background:#fffdf8;flex:none;overflow:hidden}
+.step button{width:42px;height:46px;color:var(--blue);background:#f7ecdb}
+.step button:focus-visible{outline-offset:-3px}.step button:hover{background:#f0d6b0}
+.step output{text-align:center;width:82px;font-size:19px;font-weight:800}
+.phone .step button{width:34px;height:41px}
+.phone .step output{width:72px;font-size:16px}
+.phone .step .icon{width:18px}
+.phone .rate{font-size:15px;padding:10px 0}
+.phone .rate .small{font-size:13px;margin-top:1px}
+.rules{display:grid;gap:14px;margin-top:18px;font-size:16px}
+.rules .row{align-items:flex-start;gap:12px}
+.rules .icon{color:var(--red)}
+.phone .rules{font-size:13.5px;gap:6px;margin:12px 0}
+.phone .rules .icon{display:none}
+.week{position:relative;background:linear-gradient(125deg,#fbeedc,#fae1b5);overflow:hidden}
+.week .art{position:absolute;width:135px;height:98px;right:17px;top:13px;transform:rotate(-8deg)}
+.select{display:flex;position:relative;align-items:center;margin-top:16px}
+select{font-family:Nunito,Hafs,sans-serif;appearance:none;width:100%;padding:11px 40px 11px 15px;border:1px solid #947852;border-radius:12px;background:var(--paper)}
+.select .icon{pointer-events:none;position:absolute;right:12px}
+.week h3{margin:4px 0}.week .kicker{color:#8e402b}
+.week p{font-size:15px;color:#693722}
+.phone .week{display:flex;align-items:center;justify-content:space-between}
+.phone .week{background:none;margin:11px 0}
+.phone .select{width:177px;margin:0;font-size:15px}
+.phone select{padding:8px 10px}.phone .week{gap:7px}.phone .week b{max-width:155px}.phone .select .icon{right:7px;width:17px}
+.phone .week,.phone .cap{font-size:15px}
+.switch{background:#58676e;border-radius:99px;width:50px;height:29px;display:flex;justify-content:flex-start;padding:4px}
+.switch:before{content:'';border-radius:50%;background:white;width:21px;height:21px}
+.switch[aria-checked=true]{background:var(--blue);justify-content:flex-end}
+.cap select{width:auto;padding:6px 12px;appearance:auto}
+.cap p{margin-top:6px;color:var(--red);font-weight:800}.phone .cap{padding:10px 12px;border-radius:13px;background:#fbeedc}.phone .cap p{font-size:14px}.phone .hold{background:none}.cap b{font-size:19px}.phone .cap b{font-size:16px}
+.hold{background:#fbeedc;border-radius:14px;padding:15px;font-size:16px;align-items:flex-start}
+.phone .hold{margin-top:12px;padding:10px;font-size:13.5px}
+.hold .icon{color:var(--red)}
+.report{margin-top:20px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0 0}
+.metric{border-left:1px solid var(--line);padding-left:22px}
+.metric:first-child{border:0;padding:0}
+.metric .row{font-size:16px;color:var(--muted)}
+.metric .icon{color:var(--red)}
+.metric b{display:block;font-size:25px;margin:9px 0 2px}
+.metric [lang=ar]{font-size:1.16em;line-height:1}.metric:last-child b{color:var(--red)}
+.phone .report{margin-top:12px}
+.phone .report h3{font-size:19px}
+.phone .metrics{grid-template-columns:1fr 1fr;gap:12px 18px;margin-top:12px}
+.phone .metric{border:0;padding:0}
+.phone .metric .row{font-size:13px;gap:5px}
+.phone .metric b{font-size:17px;margin:2px 0 0}
+.phone .metric .icon{width:16px;height:16px}
+.phone .metric small{font-size:13px}
+.desktop{border-radius:26px}
+.desktop .mast{background:var(--paper);border-bottom:1px solid var(--line);padding:10px 28px}
+.desktop .logo{width:55px;height:55px}
+.nav{gap:28px;font-size:16px;color:var(--muted)}
+.nav b{padding:10px 17px;background:#f0d6b0;border-radius:99px;color:var(--ink)}
+.inner{padding:24px 28px 28px}
+.inner h2{font-size:31px;margin:0}
+.inner>.row{margin-bottom:20px;gap:15px}
+.inner>.row .badge{width:56px;height:56px;background:var(--red);color:white;border-radius:18px}
+.inner>.row .icon{width:30px;height:30px}
+.split{display:grid;grid-template-columns:1.35fr 1fr;gap:20px}
+.desktop .card{padding:22px 24px}
+.desktop h3{font-size:21px}
+.desktop .example{margin-top:16px}
+.best{background:#fbeedc;border-radius:14px;padding:14px 16px;margin-top:18px;font-size:16px}.best b{color:var(--red)}.best p{margin-top:5px}
+.aside{display:flex;flex-direction:column;gap:16px}
+.aside .card:last-child{flex:1}
+.desktop .hold{margin-top:16px;font-size:15px}
+.desktop .report{padding-bottom:26px}
+.mistakes{padding-top:14px;font-size:15px}
+.mistakes p{margin-top:5px}.mistakes small{display:block;margin-top:5px}
+.desktop .mistakes{font-size:18px;padding-top:20px}
+.desktop .mistakes p{font-size:16px;margin-top:10px}
+.desktop .aside .card:last-child{display:flex;flex-direction:column;justify-content:center}
+.desktop .aside .rules{gap:20px}
+.desktop .hold{padding:18px;font-size:16px}
+.desktop .card .cap{padding-block:5px}
+.phone .mistakes .step output{width:42px}
+.phone .hold{padding-inline:0}
+
+</style>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M3 10L12 3 21 10V21H15V14H9V21H3Z"/></symbol>
+<symbol id="chat" viewBox="0 0 24 24"><path d="M3 4H21V17H9L3 21Z"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M4 5H5M4 12H5M4 19H5M10 5H21M10 12H21M10 19H21"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/></symbol>
+<symbol id="hide" viewBox="0 0 24 24"><path d="M3 3L21 21M9 5Q17 3 22 12L19 16M5 8L2 12Q8 21 16 18M10 10Q8 15 14 14"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3A9.2 9.2 0 1 0 21 14Z"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="M12 2L15.2 8.6 22 9.5 17 14.5 18.3 21 12 17.8 5.7 21 7 14.5 2 9.5 8.8 8.6Z"/></symbol>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17 6 21Z"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M4 12L10 18 20 6"/></symbol>
+<symbol id="forward" viewBox="0 0 24 24"><path d="M9 5L16 12 9 19"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M5 9L12 16 19 9"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M19 12H4M11 5L4 12 11 19"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12H21M14 5L21 12 14 19"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M10 9V15M14 9V15"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><path d="M9 6A3 3 0 0 1 15 6V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></symbol>
+<symbol id="screen" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M8 21H16"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12H19"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="M5 6H18Q21 6 21 10V12M8 3L5 6 8 9M19 18H6Q3 18 3 14V12M16 15L19 18 16 21"/></symbol>
+<symbol id="path" viewBox="0 0 24 24"><path d="M4 19H15A3.5 3.5 0 0 0 15 12H9A3.5 3.5 0 0 1 9 5H20M17 2L20 5 17 8"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21L3.5 12Q-1 5 6 3.5Q10 3 12 7Q14 3 18 3.5Q25 5 20.5 12Z"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 11V16M12 8V8.1"/></symbol>
+
+<symbol id="openbook" viewBox="0 0 200 126">
+<ellipse cx="100" cy="114" rx="83" ry="7" fill="#22343e" opacity=".13"/>
+<path d="M12 34Q47 27 100 48Q153 27 188 34L197 101Q149 95 108 111Q100 119 92 111Q51 95 3 101Z" fill="#743726" stroke="#743726" stroke-width="4" stroke-linejoin="round"/>
+<path d="M12 31Q65 27 100 49Q135 27 188 31L197 96Q149 90 108 106Q100 114 92 106Q51 90 3 96Z" fill="#bd6046" stroke="#a54d35" stroke-width="3" stroke-linejoin="round"/>
+<path d="M17 28Q57 21 100 45Q143 21 183 28L190 90Q154 84 100 103Q46 84 10 90Z" fill="#f3cd84" stroke="#cf9c66" stroke-width="2"/>
+<path d="M21 22Q66 15 100 42Q134 15 179 22L186 84Q140 79 100 100Q60 79 14 84Z" fill="#fffaf0" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M27 13Q69 10 100 39V98Q66 72 19 78Z" fill="#fffdf5" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M173 13Q131 10 100 39V98Q134 72 181 78Z" fill="#fff3d6" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M100 39Q121 11 168 5L175 69Q135 70 100 98Z" fill="#fffdf5" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M100 39L100 99" stroke="#b37c45" stroke-width="2"/>
+<path d="M132 13L143 9L149 60L142 55L136 62Z" fill="#a54d35"/>
+<path d="M139 19L141 32" stroke="#f3cd84" stroke-width="2"/>
+</symbol>
+
+</defs>
+</svg>
+<main>
+<header>
+<div class="title"><img class="logo" src="../logo-amana/logo-amana-choisi.svg" alt="Amana"><div><p>Amana · Application parent</p><h1>Le temps d’écran gagné par Léa</h1></div></div>
+<div class="family">Famille DURAND<br><small>Léa · Vendredi 1ᵉʳ janvier</small></div>
+</header>
+
+<div class="layouts">
+<section>
+<h2>Téléphone · Page entière</h2>
+<div class="phone">
+<div class="status"><span>15:10</span><span>87 % <i class="battery"></i></span></div>
+<div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#back"/></svg> Léa DURAND</div><span class="avatar">L</span></div>
+<div class="card">
+<h3>Récompense du Coran</h3>
+<p class="intro">Seules les minutes récitées sans faute comptent.<br>Coefficients de 0 à 20, par pas de 0,25.</p>
+<div class="example" aria-live="polite">5 minutes récitées = <span>20 minutes d’écran</span></div>
+<div class="rate" data-n="0">
+  <div class="row"><div><b class="label">Passage libre</b><div class="small">5 min → <span>10 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Passage libre"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 2</output><button aria-label="Augmenter · Passage libre"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate active" data-n="1">
+  <div class="row"><div><b class="label">Il avance dans le Coran</b><div class="small">5 min → <span>20 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Il avance dans le Coran"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 4</output><button aria-label="Augmenter · Il avance dans le Coran"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate" data-n="2">
+  <div class="row"><div><b class="label">Même passage répété</b><div class="small">5 min → <span>5 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Même passage répété"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 1</output><button aria-label="Augmenter · Même passage répété"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate" data-n="3">
+  <div class="row"><div><b class="label">Sourate de la semaine</b><div class="small">5 min → <span>25 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Sourate de la semaine"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 5</output><button aria-label="Augmenter · Sourate de la semaine"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate" data-n="4">
+  <div class="row"><div><b class="label">Par cœur, texte caché</b><div class="small">5 min → <span>50 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Par cœur, texte caché"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 10</output><button aria-label="Augmenter · Par cœur, texte caché"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div><div class="rules"><div class="row"><svg class="icon" aria-hidden="true"><use href="#check"/></svg><span>Un seul coefficient, le plus avantageux.</span></div><div class="row"><svg class="icon" aria-hidden="true"><use href="#repeat"/></svg><span>« Répété » dès la 4ᵉ fois le même jour. Après 7 jours, la révision compte au coefficient normal. La sourate de la semaine garde son bonus.</span></div></div><div class="week"><b>Sourate de la semaine</b>
+<div class="select"><select aria-label="Sourate de la semaine"><option>الإخلاص · Al-Ikhlâs</option><option>الفلق · Al-Falaq</option><option>الناس · An-Nâs</option></select><svg class="icon" aria-hidden="true"><use href="#down"/></svg></div></div><div class="cap">
+<div class="between"><b>Plafond par jour</b><div class="row"><small>Aucun</small><select hidden aria-label="Plafond par jour"><option>15 min</option><option selected>30 min</option><option>45 min</option></select><button class="switch" role="switch" aria-label="Limiter le temps gagné par jour" aria-checked="false"></button></div></div><p class="capExample">20 minutes par cœur = 3 h 20 d’écran</p></div><div class="mistakes">
+<div class="between"><b>Fautes permises par cœur</b>
+<div class="step"><button aria-label="Une faute permise en moins"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>3</output><button aria-label="Une faute permise en plus"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<small>De 0 à 10 · Réglage réservé aux parents</small><p class="small" aria-live="polite">Jusqu’à 3 fautes, c’est réussi. À la 4ᵉ, Léa recommence.</p>
+</div><div class="row hold"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg><span><b>Les pauses et le coucher restent en place.</b> Léa peut utiliser ses minutes après la pause ou le lendemain.</span></div>
+</div>
+<div class="report card"><div class="between"><h3>Bilan de Léa</h3><span class="soft">Aujourd’hui</span></div><div class="metrics"><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>Temps récité</div><b>5 min 30 s</b><small>dont 5 min sans faute</small></div><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Sourates</div><b><span lang="ar" dir="rtl">الفاتحة</span> Al-Fatiha</b><small>Ayas 1 à 7</small></div><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#bookmark"/></svg>À revoir</div><b>Aya 6</b><small><span lang="ar" dir="rtl">الفاتحة</span> Al-Fatiha</small></div><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg>Temps gagné</div><b>20 min</b><small>Lecture suivie × 4</small></div></div></div>
+</div>
+</section>
+<section>
+<h2>PC · Réglages de Léa</h2>
+<div class="desktop">
+<div class="mast"><div class="row"><img class="logo" src="../logo-amana/logo-amana-choisi.svg" alt="Amana"> Famille DURAND</div><div class="row nav">Accueil <b>Mes enfants</b> Échanges <span class="avatar">L</span> Léa <svg class="icon" aria-hidden="true"><use href="#down"/></svg></div></div>
+<div class="inner">
+<div class="row"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#book"/></svg></span><div><h2>Récompense du Coran</h2><p class="intro">Léa gagne du temps d’écran pour chaque minute récitée sans faute.</p></div></div>
+<div class="split">
+<div class="card">
+<h3>Coefficients</h3>
+<p class="intro">De 0 à 20, par pas de 0,25.</p>
+<div class="example" aria-live="polite">5 minutes récitées = <span>20 minutes d’écran</span></div>
+<div class="rate" data-n="0">
+  <div class="row"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#book"/></svg></span><div><b class="label">Passage libre</b><div class="small">5 min → <span>10 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Passage libre"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 2</output><button aria-label="Augmenter · Passage libre"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate active" data-n="1">
+  <div class="row"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#path"/></svg></span><div><b class="label">Il avance dans le Coran</b><div class="small">5 min → <span>20 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Il avance dans le Coran"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 4</output><button aria-label="Augmenter · Il avance dans le Coran"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate" data-n="2">
+  <div class="row"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#repeat"/></svg></span><div><b class="label">Même passage répété</b><div class="small">5 min → <span>5 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Même passage répété"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 1</output><button aria-label="Augmenter · Même passage répété"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate" data-n="3">
+  <div class="row"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#star"/></svg></span><div><b class="label">Sourate de la semaine</b><div class="small">5 min → <span>25 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Sourate de la semaine"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 5</output><button aria-label="Augmenter · Sourate de la semaine"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="rate" data-n="4">
+  <div class="row"><span class="badge"><svg class="icon" aria-hidden="true"><use href="#heart"/></svg></span><div><b class="label">Par cœur, texte caché</b><div class="small">5 min → <span>50 min</span> d’écran</div></div></div>
+  <div class="step"><button aria-label="Diminuer · Par cœur, texte caché"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>× 10</output><button aria-label="Augmenter · Par cœur, texte caché"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<div class="mistakes">
+<div class="between"><b>Fautes permises par cœur</b>
+<div class="step"><button aria-label="Une faute permise en moins"><svg class="icon" aria-hidden="true"><use href="#minus"/></svg></button><output>3</output><button aria-label="Une faute permise en plus"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></button></div>
+</div>
+<small>De 0 à 10 · Réglage réservé aux parents</small><p class="small" aria-live="polite">Jusqu’à 3 fautes, c’est réussi. À la 4ᵉ, Léa recommence.</p>
+</div>
+<div class="best"><b>Sourate de la semaine récitée par cœur</b><p>Le × 10 l’emporte sur le × 5. Léa gagne 50 min pour 5 min récitées.</p></div>
+</div>
+<div class="aside">
+<div class="week card"><div class="kicker">Pour Léa</div><h3>Sourate de la semaine</h3><p>Le bonus ne baisse jamais.</p><svg class="art" aria-hidden="true"><use href="#openbook"/></svg>
+<div class="select"><select aria-label="Sourate de la semaine"><option>الإخلاص · Al-Ikhlâs</option><option>الفلق · Al-Falaq</option><option>الناس · An-Nâs</option></select><svg class="icon" aria-hidden="true"><use href="#down"/></svg></div></div>
+<div class="card"><div class="cap">
+<div class="between"><b>Plafond par jour</b><div class="row"><small>Aucun</small><select hidden aria-label="Plafond par jour"><option>15 min</option><option selected>30 min</option><option>45 min</option></select><button class="switch" role="switch" aria-label="Limiter le temps gagné par jour" aria-checked="false"></button></div></div><p class="capExample">20 minutes par cœur = 3 h 20 d’écran</p></div><div class="row hold"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg><span><b>Les pauses et le coucher restent en place.</b> Léa peut utiliser ses minutes après la pause ou le lendemain.</span></div></div>
+<div class="card"><h3>Comment ça marche ?</h3><div class="rules"><div class="row"><svg class="icon" aria-hidden="true"><use href="#check"/></svg><span>Seul le coefficient le plus avantageux compte. Les coefficients ne se multiplient pas.</span></div><div class="row"><svg class="icon" aria-hidden="true"><use href="#path"/></svg><span>Léa avance quand elle reprend là où elle s’était arrêtée.</span></div><div class="row"><svg class="icon" aria-hidden="true"><use href="#repeat"/></svg><span>« Répété » s’applique dès la 4ᵉ fois le même jour. Après 7 jours, c’est une révision au coefficient normal.</span></div></div></div>
+</div>
+</div>
+<div class="report card"><div class="between"><h3>Bilan de Léa</h3><span class="soft">Aujourd’hui</span></div><div class="metrics"><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>Temps récité</div><b>5 min 30 s</b><small>dont 5 min sans faute</small></div><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Sourates</div><b><span lang="ar" dir="rtl">الفاتحة</span> Al-Fatiha</b><small>Ayas 1 à 7</small></div><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#bookmark"/></svg>À revoir</div><b>Aya 6</b><small><span lang="ar" dir="rtl">الفاتحة</span> Al-Fatiha</small></div><div class="metric"><div class="row"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg>Temps gagné</div><b>20 min</b><small>Lecture suivie × 4</small></div></div></div>
+</div>
+</div>
+</section>
+</div>
+</main>
+<script>
+
+// Démonstration locale des réglages, sans enregistrement.
+const all = selector => document.querySelectorAll(selector)
+const rates = [2, 4, 1, 5, 10]
+function change(n, delta) {
+  const x = rates[n] = Math.max(0, Math.min(20, rates[n] + delta))
+  const seconds = 300 * x
+  const m = Math.floor(seconds / 60), s = seconds % 60
+  const time = m + ' min' + (s ? ' ' + s + ' s' : '')
+  all('.rate').forEach(row => row.classList.toggle('active', Number(row.dataset.n) === n))
+  all('[data-n="' + n + '"]').forEach(row => {
+    row.querySelector('output').textContent = '× ' + x.toLocaleString('fr-FR')
+    row.querySelector('.small span').textContent = time
+    row.querySelector('button:first-child').disabled = x === 0
+    row.querySelector('button:last-child').disabled = x === 20
+  })
+  const high = Math.max(rates[3], rates[4]), low = Math.min(rates[3], rates[4])
+  const gain = 5 * high, extra = gain % 1 * 60
+  const best = '× ' + high.toLocaleString('fr-FR') + (high === low ? ' s’applique une seule fois' : ' l’emporte sur le × ' + low.toLocaleString('fr-FR'))
+  document.querySelector('.best p').textContent = 'Le ' + best + '. Léa gagne ' + Math.floor(gain) + ' min' + (extra ? ' ' + extra + ' s' : '') + ' pour 5 min récitées.'
+  const total = 20 * rates[4], hours = Math.floor(total / 60), mins = total % 60
+  const duration = hours ? hours + ' h' + (mins ? ' ' + String(mins).padStart(2, '0') : '') : mins + ' min'
+  all('.capExample').forEach(el => el.textContent = '20 minutes par cœur = ' + duration + ' d’écran')
+  all('.example span').forEach(el => {
+    el.textContent = (s ? time : m + (m !== 1 ? ' minutes' : ' minute')) + ' d’écran'
+  })
+}
+all('.rate').forEach(row => {
+  row.querySelectorAll('button').forEach((button, i) => {
+    button.onclick = () => change(Number(row.dataset.n), i ? 0.25 : -0.25)
+  })
+})
+let permitted = 3
+all('.mistakes button').forEach(button => button.onclick = () => {
+  permitted = Math.min(10, Math.max(0, permitted + (button.matches(':first-child') ? -1 : 1)))
+  const n = permitted
+  const label = n ? 'Jusqu’à ' + n + (n === 1 ? ' faute' : ' fautes') + ', c’est réussi. À la ' + (n + 1) + 'ᵉ, Léa recommence.' : 'Léa recommence à la première faute.'
+  all('.mistakes').forEach(view => {
+    view.querySelector('output').textContent = n
+    view.querySelector('p').textContent = label
+    view.querySelector('button:first-child').disabled = n === 0
+    view.querySelector('button:last-child').disabled = n === 10
+  })
+})
+all('.switch').forEach(button => button.onclick = () => {
+  const enabled = button.getAttribute('aria-checked') === 'false'
+  all('.cap').forEach(cap => {
+    cap.querySelector('button').setAttribute('aria-checked', String(enabled))
+    cap.querySelector('select').hidden = !enabled
+    cap.querySelector('small').hidden = enabled
+  })
+})
+for (const selector of ['.week select', '.cap select']) {
+  all(selector).forEach(el => el.onchange = () => all(selector).forEach(other => other.value = el.value))
+}
+
+</script>
+</body>
+</html>
