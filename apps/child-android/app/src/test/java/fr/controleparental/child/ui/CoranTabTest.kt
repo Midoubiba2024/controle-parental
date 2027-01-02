@@ -56,10 +56,12 @@ import fr.controleparental.child.enforce.PauseScreenView
 import fr.controleparental.child.enforce.RequestState
 import fr.controleparental.child.ui.model.ChildTab
 import fr.controleparental.child.ui.tabs.CoranActions
+import fr.controleparental.child.ui.tabs.CoranPage
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
 import fr.controleparental.child.ui.tabs.ReadingClock
 import fr.controleparental.child.ui.tabs.animationsReduced
+import fr.controleparental.child.ui.tabs.highlightBoxes
 import fr.controleparental.child.ui.tabs.pageTurnEffect
 import fr.controleparental.child.ui.theme.ChildTheme
 import fr.controleparental.child.ui.theme.Palette
@@ -454,8 +456,8 @@ class CoranTabTest {
         compose.onNodeWithTag("coran-sourate-suivante").performClick()
         compose.waitForIdle()
         assertEquals(2, ui!!.open)
-        // Sourate 2, page 1 : précédente = Al-Fatiha proposée, suivante pas encore affichée.
-        compose.onNodeWithTag("coran-sourate-precedente").assertIsDisplayed()
+        // Sourate 2, page 1 : précédente = Al-Fatiha proposée en carte dans la page (sous le texte), suivante pas encore affichée.
+        compose.onNodeWithTag("coran-sourate-precedente").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Al-Fatiha", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(0, combien("coran-sourate-suivante"))
 
@@ -474,15 +476,110 @@ class CoranTabTest {
         afficher(CoranFixtures.ui().copy(open = 3, bookMode = true))
         val chapitre = ui!!.index.sura(2)
         val derniere = ui!!.library!!.pages(chapitre).last()
-        val lien = compose.onNodeWithTag("coran-sourate-precedente")
-        val page = compose.onNodeWithTag("coran-livre").fetchSemanticsNode().boundsInRoot
-        assertTrue(lien.fetchSemanticsNode().boundsInRoot.top >= page.bottom)
+        val entete = compose.onNodeWithTag("coran-entete-arabe").fetchSemanticsNode().boundsInRoot
+        val paraAvant = compose.onNodeWithTag("coran-paragraphe-1").fetchSemanticsNode().boundsInRoot
+        assertTrue("le nom de la sourate reste en haut", entete.top < paraAvant.top)
+        val lien = compose.onNodeWithTag("coran-sourate-precedente").performScrollTo().assertIsDisplayed()
+        val paraApres = compose.onNodeWithTag("coran-paragraphe-1").fetchSemanticsNode().boundsInRoot
+        assertTrue("la carte reste sous le texte", lien.fetchSemanticsNode().boundsInRoot.top >= paraApres.bottom - 1f)
         lien.performClick()
         compose.waitForIdle()
         assertEquals(2, ui!!.open)
         assertEquals(null, ui!!.selection)
         compose.onNodeWithTag("coran-aya-" + derniere.first).assertIsDisplayed()
         compose.onNodeWithTag("coran-page-suivante").assertIsNotEnabled()
+    }
+
+    @Test
+    fun surlignageSansRectangleDetacheEnBoutDeLigne() {
+        // Cas 1 : mode défiler, Al-Fatiha ayas 2..4 (l'aya 2 se coupe en fin de ligne 1).
+        val depart = CoranFixtures.ui().copy(open = 1, selection = 2..4)
+        afficher(depart)
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-aya-1").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+        val rendu = mises.single()
+        val page = CoranPage(depart.library!!, 1, 1..7)
+        val aya2 = page.ayas.single { it.number == 2 }
+        val boites = rendu.highlightBoxes(page.plain, aya2.start, aya2.end)
+        assertTrue("aya 2 sur plusieurs lignes", boites.size >= 2)
+        val fichier = "build/outputs/roborazzi/coran-surlignage-propre.png"
+        compose.onRoot().captureRoboImage(fichier)
+        val image = requireNotNull(BitmapFactory.decodeFile(fichier))
+        val zone = compose.onNodeWithTag("coran-paragraphe-1").fetchSemanticsNode().boundsInRoot
+        val surlignage = Palette.Clair.sarcelleDoux.toInt()
+        var margeVerifiee = false
+        for (b in boites) {
+            val ligne = rendu.getLineForVerticalPosition((b.top + b.bottom) / 2f)
+            assertTrue("bord gauche dans la ligne (${b.left} >= ${rendu.getLineLeft(ligne)})", b.left >= rendu.getLineLeft(ligne) - 1f)
+            assertTrue("bord droit dans la ligne (${b.right} <= ${rendu.getLineRight(ligne)})", b.right <= rendu.getLineRight(ligne) + 1f)
+            val margeGauche = rendu.getLineLeft(ligne).toInt() - 2
+            if (margeGauche > 4) {
+                margeVerifiee = true
+                val haut = (zone.top + rendu.getLineTop(ligne)).toInt().coerceAtLeast(0)
+                val bas = (zone.top + rendu.getLineBottom(ligne)).toInt().coerceAtMost(image.height)
+                for (y in haut until bas) {
+                    for (x in zone.left.toInt() until (zone.left.toInt() + margeGauche).coerceAtMost(image.width)) {
+                        assertTrue("rectangle détaché ligne $ligne en ($x,$y)", image.getPixel(x, y) != surlignage)
+                    }
+                }
+            }
+        }
+        image.recycle()
+        assertTrue("au moins une ligne avec marge gauche contrôlée", margeVerifiee)
+
+        // Cas 2 : mode livre, Al-Mulk aya 3.
+        ui = depart.copy(open = 67, bookMode = true, selection = 3..3)
+        compose.waitForIdle()
+        val misesMulk = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-aya-3").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(misesMulk) }
+        val renduMulk = misesMulk.single()
+        val pageMulk = CoranPage(depart.library!!, 67, depart.library!!.pages(depart.index.sura(67)).first())
+        val aya3 = pageMulk.ayas.single { it.number == 3 }
+        for (b in renduMulk.highlightBoxes(pageMulk.plain, aya3.start, aya3.end)) {
+            val ligne = renduMulk.getLineForVerticalPosition((b.top + b.bottom) / 2f)
+            assertTrue(b.left >= renduMulk.getLineLeft(ligne) - 1f && b.right <= renduMulk.getLineRight(ligne) + 1f)
+        }
+    }
+
+    @Test
+    fun nomsEntiersEtPastillesTajwidA200PourcentSur360dp() {
+        ui = CoranFixtures.ui().copy(open = 2, bookMode = true)
+        compose.setContent {
+            ChildTheme {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) {
+                    CoranTab(ui!!, gestes)
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Pastilles tajwid à 200 % : description et état lus par TalkBack.
+        val tajwid = compose.onNodeWithTag("coran-tajwid").assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(listOf(contexte.getString(R.string.coran_tajwid)), tajwid.config[SemanticsProperties.ContentDescription])
+        assertEquals(contexte.getString(R.string.coran_colors_on), tajwid.config[SemanticsProperties.StateDescription])
+
+        fun verifierEnteteEntier(phonetique: String, arabe: String) {
+            compose.onNodeWithTag("coran-entete-phonetique").assertIsDisplayed().assertTextEquals(phonetique)
+            compose.onNodeWithTag("coran-entete-arabe").assertIsDisplayed().assertTextEquals(arabe)
+            val mises = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("coran-entete-phonetique").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+            val layout = mises.single()
+            assertEquals("nom phonétique sur une seule ligne : $phonetique", 1, layout.lineCount)
+            assertTrue("nom phonétique entier sans coupure : $phonetique", !layout.hasVisualOverflow)
+        }
+        verifierEnteteEntier("Al-Baqara", "البقرة")
+
+        ui = ui!!.copy(open = 67)
+        compose.waitForIdle()
+        verifierEnteteEntier("Al-Mulk", "الملك")
+        compose.onNodeWithTag("coran-suite-page").assertIsDisplayed()
+
+        // Plein écran à 200 % : « Sortir » et 112 toujours visibles et atteignables.
+        compose.onNodeWithTag("coran-grand").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-sortir").assertIsDisplayed()
+        compose.onNodeWithTag("coran-urgence").assertIsDisplayed()
+        compose.onNodeWithTag("coran-sortir").performClick()
     }
 
     @Test @Config(qualifiers = "fr-rFR-w1200dp-h850dp-land-mdpi")
