@@ -48,12 +48,14 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 
 Sans micro :
 - 🔨 « Mon Coran » partout, arabe puis phonétique simple, tajwid désactivable et ayas en continu
+- ⬜ Temps 2 — distinguer les 18 règles de la source, avec une légende par familles puis « Tous les détails ». Citer le mushaf de référence pour les couleurs. Étudier les écarts un à un sans deviner de règle.
+- ⬜ Temps 2 — sélectionner par appui long puis glissement, avec poignées et défilement au bord. Garder l’appui simple, le glissé rapide et les boutons TalkBack. Repérer les mots pour une révélation ultérieure.
 - ⬜ Compteur de lecture local facultatif, éteint par défaut, sourate ouverte et écran allumé seulement
 - ⬜ n° 19 : garder une sourate pour l'écouter en voyage
 - ⬜ n° 20 : répéter quelques ayas en boucle
 - ⬜ n° 21 : marque-pages, et aller directement à une aya
 - ⬜ n° 32 : rappel du moment de Coran, à l'heure choisie
-- ⬜ n° 34 : tourner les pages comme un vrai mushaf
+- ⬜ n° 34 : « Défiler » par défaut ou « Comme un livre », choix local. Tourner de gauche à droite avec un effet léger désactivable par le système. Faire défiler la page en cas de zoom.
 - ⬜ n° 39 : Coran en grand, sans rien autour, avec « Sortir » toujours visible
 - ⬜ n° 42 : explications des ayas selon l'âge, seulement d'une source reconnue et vérifiée, séparées du texte
 - ⬜ Écouter le sens des mots (pas seulement le lire)
