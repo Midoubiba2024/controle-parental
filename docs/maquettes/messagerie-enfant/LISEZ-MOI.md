@@ -12,14 +12,13 @@ Tom (12 ans). Elle montre l'intention, aucun code d'application.
 - La conversation montre un repère avant le premier message non lu.
 - Avant tout effacement (un, plusieurs, tout), la même phrase : le message disparaît du téléphone de l'enfant, les
   parents gardent leur copie.
+- Appui long : réagir d'un cœur, ou répondre à un message précis (le message cité s'affiche au-dessus de la réponse).
+- La conversation s'ouvre sur le premier message non lu, sans cacher les autres : une réponse n'a de sens qu'avec ce
+  qui la précède. « Non lus » reste à un appui.
+- Vidéo : 30 secondes et 20 Mo au plus ; document : 10 Mo ; vocal : 60 secondes (limites déjà décidées).
 - Ni SOS ni 112 ici : ils restent sur l'Accueil.
 
 ## Questions ouvertes
 
-- Afficher par défaut seulement les messages non lus, ou la conversation ouverte sur le premier non lu (montré ici) ?
-- À 6 ans, faut-il proposer « Tout effacer » et les documents ?
 - Après un effacement, prévoir « Annuler » pendant quelques secondes ?
 - Les parents voient-ils qu'un message a été effacé par l'enfant ?
-- La vidéo envoyée par l'enfant : quelle durée et quelle taille au plus ?
-- « Copier le texte » à 12 ans : utile ?
-- Réactions et réponse à un message précis : non montrées ici (prévues avec le serveur).
