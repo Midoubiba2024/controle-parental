@@ -1071,8 +1071,8 @@ const fr = {
         installTitle: "Validation d’installation",
         blockNewApps: "Bloquer toute <b>nouvelle application</b> jusqu’à validation du parent",
         systemLockTitle: "Verrouillage des réglages système",
-        systemLockToggle: "Empêcher la modification de l’heure, des comptes, du VPN, du DNS privé, du mode sans échec et de la réinitialisation",
-        systemLockHint: "Actif en mode <b>Contrôle renforcé</b> (appareil dédié). La désinstallation est aussi protégée ; le 112, les SMS et le réseau restent toujours libres.",
+        systemLockToggle: "Empêcher de changer l’heure, les comptes, le VPN et le DNS privé, d’ajouter un utilisateur et d’ouvrir les options développeur",
+        systemLockHint: "Actif en mode <b>Contrôle renforcé</b> (appareil dédié). La désinstallation est aussi protégée. Le mode sans échec et la réinitialisation restent possibles : ce sont les voies de secours. Le 112, les SMS et le réseau restent toujours libres.",
         blockNewAppsHint: "L’enfant peut demander votre accord depuis l’écran de pause (onglet Demandes). Une application validée reste soumise aux limites ; « Limiter », « Autoriser » ou « Toujours autoriser » la valident aussi.",
       },
 

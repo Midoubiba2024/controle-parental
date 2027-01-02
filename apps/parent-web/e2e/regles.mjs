@@ -531,7 +531,7 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     const duree = temps(page).getByLabel("Durée (min)");
     await duree.fill("5");
     await ouvrir(page, "guards");
-    const reglages = page.getByText("Empêcher la modification de l’heure").locator("..").locator("input");
+    const reglages = page.getByText("Empêcher de changer l’heure").locator("..").locator("input");
     await dansLaCarte(reglages, () => reglages.click(), "case « réglages système »");
     assert.equal(politique().grace_minutes, 5);
     assert.equal(politique().lock_system_settings, true);
