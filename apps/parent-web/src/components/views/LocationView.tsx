@@ -20,6 +20,7 @@ import { adressePourPosition } from "../../lib/adresses";
 import { useStepValue } from "../../lib/navigationSteps";
 import { periodRange, type Period as SharedPeriod } from "../../lib/periods";
 import type { Child, LocationFix } from "../../lib/types";
+import type { ChildIdentity } from "../../lib/childIdentityUi";
 import { latestActiveDevice } from "../../lib/devices";
 import { EraseBar, RowCheck } from "../EraseBar";
 import { localDayPeriod, useEraseSelection } from "../../lib/historyErase";
@@ -57,8 +58,10 @@ const MAX_DOTS = 400;
 // Jours listés d'emblée dans « Historique des positions » ; le reste à la demande.
 const FIRST_DAYS = 14;
 
-export function LocationView({ familyId, child, children, viewerId, onOpenChild }: {
-  familyId: string; child: Child; children: Child[]; viewerId: string;
+export function LocationView({ familyId, child, children, identities, viewerId, onOpenChild }: {
+  familyId: string; child: Child; children: Child[];
+  identities?: ReadonlyMap<string, ChildIdentity>;
+  viewerId: string;
   /** Affiche la position de cet enfant seul. */
   onOpenChild: (childId: string) => void;
 }) {
@@ -77,7 +80,7 @@ export function LocationView({ familyId, child, children, viewerId, onOpenChild 
         </button>
       </div>
       {everyone
-        ? <WhoIsWhere children={children} viewerId={viewerId}
+        ? <WhoIsWhere children={children} identities={identities} viewerId={viewerId}
             onOpenChild={(id) => { if (id === child.id) setEveryone(false); else onOpenChild(id); }} />
         : <ChildLocation familyId={familyId} child={child} />}
     </div>

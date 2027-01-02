@@ -1,6 +1,6 @@
 {
-  "name": "Supervision — Application parent",
-  "short_name": "Supervision",
+  "name": "Amana — Application parent",
+  "short_name": "Amana",
   "description": "Application parent du contrôle parental transparent.",
   "lang": "fr",
   "start_url": "./",

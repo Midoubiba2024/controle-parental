@@ -4,15 +4,15 @@
     <meta charset="UTF-8" />
     <!-- viewport-fit=cover : le contenu gère lui-même les zones sûres (encoche iPhone). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Application parent — Contrôle parental</title>
+    <title>Amana — Application parent</title>
     <meta name="description" content="Application parent du contrôle parental transparent." />
     <meta name="theme-color" data-scheme="light" content="#FAF6EF" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" data-scheme="dark" content="#170F18" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" data-scheme="dark" content="#131D23" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
     <!-- Écran d'accueil iPhone : « Ajouter à l'écran d'accueil » (chemins RELATIFS, base "./"). -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Supervision" />
+    <meta name="apple-mobile-web-app-title" content="Amana" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
@@ -22,7 +22,7 @@
       // pas de flash clair → sombre ni Cocon → autre identité. Même logique que
       // src/lib/theme.ts (valeur inconnue → défaut). Fond clair / sombre par palette.
       (function () {
-        var palettes = { cocon: ["#FAF6EF", "#170F18"], clarte: ["#EEF2F7", "#0A1322"], jardin: ["#F4F7F2", "#0E1611"] };
+        var palettes = { cocon: ["#FAF6EF", "#131D23"], clarte: ["#EEF2F7", "#0A1322"], jardin: ["#F4F7F2", "#0E1611"] };
         var root = document.documentElement, th = null, pal = "cocon";
         try {
           th = localStorage.getItem("cp.theme") || localStorage.getItem("cp-theme");

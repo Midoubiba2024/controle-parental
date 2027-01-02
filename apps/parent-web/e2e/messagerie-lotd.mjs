@@ -267,7 +267,8 @@ try {
     });
     const { page, erreurs, fermer } = await app.ouvrir(s4, "messages", { taille: { width: 1280, height: 800 } });
     const conv = page.locator(".conversation");
-    await conv.getByRole("group", { name: "Période de la conversation" }).getByRole("button", { name: "Tout", exact: true }).click();
+    await conv.getByTestId("period-more-btn").click();
+    await conv.getByTestId("period-more-menu").locator('[data-period="all"]').click();
     await page.getByTestId("chat-search-toggle").click();
     await page.getByRole("searchbox", { name: "Rechercher dans la conversation" }).fill("bibliothèque");
     await repos(page);

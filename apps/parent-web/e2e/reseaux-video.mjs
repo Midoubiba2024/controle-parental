@@ -177,7 +177,8 @@ async function ouvrirVue(page) {
   await vues(page).waitFor();
   const grpPeriode = page.getByRole("group", { name: J.periodLabel });
   if (await grpPeriode.count()) {
-    await grpPeriode.getByRole("button", { name: "Tout", exact: true }).click();
+    await grpPeriode.getByTestId("period-more-btn").click();
+    await grpPeriode.getByTestId("period-more-menu").locator('[data-period="all"]').click();
   }
   await vues(page).getByRole("button", { name: J.view.socialVideo, exact: true }).click();
   await page.getByTestId("social-video-journal").waitFor();
@@ -483,6 +484,14 @@ const carte = (page) => page.getByTestId("social-video-apps");
 const jours = (page) => carte(page).locator('[data-testid^="social-video-day-"]');
 const clesDesJours = (page) => jours(page).evaluateAll((els) => els.map((e) => e.dataset.testid.slice("social-video-day-".length)));
 const periode = (page, n) => page.getByRole("button", { name: texte(fr.views.screenTime.periodDays, { count: n }), exact: true });
+async function choisirPeriode(page, n) {
+  if (n === 30) {
+    await page.locator(".screen-periods").getByTestId("period-more-btn").click();
+    await page.locator(".screen-periods").getByTestId("period-more-menu").locator('[data-period="30d"]').click();
+  } else {
+    await periode(page, n).click();
+  }
+}
 
 cas("Applications : bilan, graphique 7 jours, détail 1 ligne/appli, exclusion des SMS", "apps", tempsEcran, async ({ s, page }) => {
   await carte(page).waitFor();
@@ -526,7 +535,7 @@ cas("Applications : bilan, graphique 7 jours, détail 1 ligne/appli, exclusion d
 
 cas("Applications : 30 jours — toutes les barres ouvrent leur jour ; la période suit le choix du haut de page", "apps", tempsEcran, async ({ page }) => {
   await carte(page).waitFor();
-  await periode(page, 30).click();
+  await choisirPeriode(page, 30);
   await page.getByText(propre(texte(A.sub, { count: 30 }))).waitFor();
   egal(await clesDesJours(page), Array.from({ length: 30 }, (_, i) => dayKey(29 - i)), "trente jours chronologiques");
   await jours(page).first().click();

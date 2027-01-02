@@ -30,7 +30,7 @@ export const PALETTES = {
   // (la barre du navigateur ne lit pas les variables CSS).
   // Recopiée dans src/themes/<p>.css, index.html (et le manifeste pour la
   // palette par défaut) : `npm run check:theme`.
-  cocon: { light: "#FAF6EF", dark: "#170F18" },
+  cocon: { light: "#FAF6EF", dark: "#131D23" },
   clarte: { light: "#EEF2F7", dark: "#0A1322" },
   jardin: { light: "#F4F7F2", dark: "#0E1611" },
 } as const satisfies Record<string, { light: `#${string}`; dark: `#${string}` }>;

@@ -24,6 +24,8 @@ export interface MapMarker {
   lat: number;
   lng: number;
   color: string;        // token CSS ("var(--series-1)") ou couleur littérale
+  /** Liseré optionnel du marqueur (ex. halo clair en mode sombre). */
+  ringColor?: string;
   /** Texte BRUT du popup (jamais du HTML : peut contenir une saisie utilisateur). */
   label: string;
   /** stop : arrêt d'un trajet ; current : position actuelle hors du tracé affiché ; focus : anneau autour du lieu désigné. */
@@ -248,8 +250,8 @@ export function MapCanvas({
       const hollow = isCurrent || !!m.stale;
       const mark = L.circleMarker([m.lat, m.lng], {
         radius: r,
-        color: resolveColor(ring || hollow ? m.color : "var(--c-map-marker-ring)"),
-        weight: m.kind === "sos" || ring || hollow ? 3 : 2,
+        color: resolveColor(ring || hollow ? m.color : (m.ringColor ?? "var(--c-map-marker-ring)")),
+        weight: m.kind === "sos" || ring || hollow ? 3 : 2.5,
         dashArray: hollow ? "4 3" : undefined,
         fillColor: resolveColor(hollow ? "var(--c-surface)" : m.color),
         fillOpacity: ring ? 0.15 : hollow ? 0.92 : m.kind === "dot" ? 0.7 : 1,

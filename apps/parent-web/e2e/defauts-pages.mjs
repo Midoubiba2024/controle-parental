@@ -492,7 +492,10 @@ async function deuxPages(page) {
 
 const toutAfficherJournal = async (page) => {
   const grp = page.getByRole("group", { name: "Période du journal des sites" });
-  if (await grp.count()) await grp.getByRole("button", { name: "Tout", exact: true }).click();
+  if (await grp.count()) {
+    await grp.getByTestId("period-more-btn").click();
+    await grp.getByTestId("period-more-menu").locator('[data-period="all"]').click();
+  }
 };
 
 // Demande du parent du 25/12/2026 : « ven. 25 » ne disait ni le mois ni l'année.
@@ -733,12 +736,16 @@ const dansLeFil = (page, texte) => fil(page).evaluate((f, texte) => {
 const PETIT = { width: 390, height: 560 };
 
 const toutAfficherMessages = async (page) => {
-  const bouton = page.locator(".conversation .screen-periods button", { hasText: /^Tout$/ });
-  if (await bouton.count()) {
-    await bouton.click();
-    // Le clic a fait défiler la fenêtre pour amener le bouton à l'écran : on neutralise
-    // ce déplacement du geste de l'essai avant de mesurer le comportement de l'application.
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const plus = page.locator(".conversation").getByTestId("period-more-btn");
+  if (await plus.count()) {
+    await plus.click();
+    const bouton = page.locator(".conversation").getByTestId("period-more-menu").locator('[data-period="all"]');
+    if (await bouton.count()) {
+      await bouton.click();
+      // Le clic a fait défiler la fenêtre pour amener le bouton à l'écran : on neutralise
+      // ce déplacement du geste de l'essai avant de mesurer le comportement de l'application.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    }
   }
 };
 
@@ -848,7 +855,8 @@ cas("Applications : après deux relevés, même ordre et même fiche, durées à
     await nouveauReleve(s, page, { A: 75, B: 90, C: 100, E: 120 }, "C", /1\sh\s40/);
     egal(await listeEtFiche(page), ["ABCDE", "Appli A"], "après deux relevés");
     verifier(/1\sh\s15/.test(await page.locator(".scroll-anchor").innerText()), "la durée de la fiche n'est pas à jour");
-    await page.getByRole("button", { name: /^30/ }).click();
+    await page.getByTestId("period-more-btn").click();
+    await page.getByTestId("period-more-menu").locator('[data-period="30d"]').click();
     egal(await listeEtFiche(page), ["ECBAD", "Appli A"], "période changée");
     await nouveauReleve(s, page, { A: 75, B: 90, C: 100, D: 200, E: 120 }, "D", /3\sh\s20/);
     egal(await listeEtFiche(page), ["ECBAD", "Appli A"], "relevé après la période");

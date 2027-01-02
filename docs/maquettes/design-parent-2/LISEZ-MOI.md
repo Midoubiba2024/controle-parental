@@ -3,9 +3,27 @@
 Toutes les données affichées sont **100 % fictives** (famille DURAND, Léa 6 ans, Inès 9 ans, Hugo 12 ans, `parent@exemple.fr`, samedi 2 janvier 2027).
 Toutes les polices (`Figtree`, `Fraunces`, `Nunito`, police Hafs du Complexe du roi Fahd) et icônes sont sous licence libre et embarquées dans des maquettes HTML autonomes.
 
+- **Avis de designer sur tous les écrans** (parent, Coran, bonus Coran, Ma voix, messagerie enfant + CI PR #112) : [`AVIS-DESIGN.md`](AVIS-DESIGN.md)
+
+## 2e. Accueil court sur « Tous » (décision validée)
+
+Ce qui demande l'attention (SOS en cours toujours tout en haut), une carte par enfant (couleur et dessin de `childIdentity.ts`), carte « Qui est où » ; un enfant choisi ouvre son détail complet. Sur téléphone, date et heure visibles en haut, hors du menu :
+
+- Ordinateur (1440 px, clair et sombre) :
+  [`accueil-court-ordinateur-clair.png`](2e-accueil-court/accueil-court-ordinateur-clair.png) ([HTML](2e-accueil-court/accueil-court-ordinateur-clair.html)) ·
+  [`accueil-court-ordinateur-sombre.png`](2e-accueil-court/accueil-court-ordinateur-sombre.png) ([HTML](2e-accueil-court/accueil-court-ordinateur-sombre.html))
+- Téléphone (390 px, clair et sombre) :
+  [`accueil-court-telephone-clair.png`](2e-accueil-court/accueil-court-telephone-clair.png) ([HTML](2e-accueil-court/accueil-court-telephone-clair.html)) ·
+  [`accueil-court-telephone-sombre.png`](2e-accueil-court/accueil-court-telephone-sombre.png) ([HTML](2e-accueil-court/accueil-court-telephone-sombre.html))
+
 ## 2a. « Famille & appareils », à refaire
 
-Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px) :
+**★ Version mélangée choisie par le parent** (style A par enfant sur ordinateur, petites cartes du style B par appareil sur téléphone, appareil à vérifier en premier, 3 enfants, samedi 2 janvier 2027, vrais noms d'onglets et mots simples) :
+
+- Ordinateur (1440 px) : [`version-choisie-ordinateur.png`](2a-famille-appareils/version-choisie-ordinateur.png) ([HTML](2a-famille-appareils/version-choisie-ordinateur.html))
+- Téléphone (390 px) : [`version-choisie-telephone.png`](2a-famille-appareils/version-choisie-telephone.png) ([HTML](2a-famille-appareils/version-choisie-telephone.html))
+
+Les deux pistes initiales (textes corrigés) :
 
 - **Direction A — Fiches par enfant et cartes d'état (★ ma préférence)** :
   [`direction-A-ordinateur.png`](2a-famille-appareils/direction-A-ordinateur.png) ([HTML](2a-famille-appareils/direction-A-ordinateur.html)) ·

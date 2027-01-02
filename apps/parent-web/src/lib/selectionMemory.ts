@@ -10,6 +10,7 @@
 // La partie pure est essayée par scripts/test-logic-saisie.mjs (aucun import).
 
 const KEY = "cp.selection";
+const ALL_KEY = "cp.overviewAll";
 
 export interface Selection { family: string; child: string | null }
 
@@ -60,7 +61,19 @@ export function rememberSelection(family: string | null, child: string | null): 
   try { window.sessionStorage.setItem(KEY, JSON.stringify(next)); } catch { /* stockage indisponible */ }
 }
 
+/** Mode « Tous » sur l'accueil mémorisé dans l'onglet (vrai par défaut). */
+export function readOverviewAll(): boolean {
+  try { return window.sessionStorage.getItem(ALL_KEY) !== "0"; } catch { return true; }
+}
+
+export function rememberOverviewAll(all: boolean): void {
+  try { window.sessionStorage.setItem(ALL_KEY, all ? "1" : "0"); } catch { /* stockage indisponible */ }
+}
+
 /** Déconnexion : le compte suivant repart de sa première famille. */
 export function clearSelection(): void {
-  try { window.sessionStorage.removeItem(KEY); } catch { /* stockage indisponible */ }
+  try {
+    window.sessionStorage.removeItem(KEY);
+    window.sessionStorage.removeItem(ALL_KEY);
+  } catch { /* stockage indisponible */ }
 }

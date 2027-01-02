@@ -246,6 +246,7 @@ async function ouvrir(etat, { vue = "overview", viewport = { width: 1280, height
       return envoyer(...appel);
     };
     if (droite) document.addEventListener("DOMContentLoaded", () => { document.documentElement.dir = "rtl"; });
+    sessionStorage.setItem("cp.overviewAll", "0");
   }, [STORAGE_KEY, JSON.stringify(session()), vue, rtl]);
   const page = await context.newPage();
   const erreurs = [];
@@ -372,7 +373,8 @@ try {
     await page.getByRole("searchbox").fill(retiree.app_label);
     await attendre(async () => await page.locator(".app-row").count() === 0, "application retirée pendant le direct");
     await page.locator(".sidebar .nav-item", { hasText: "Appels" }).click();
-    await page.getByRole("button", { name: "Tout", exact: true }).click();
+    await page.getByTestId("period-more-btn").click();
+    await page.getByTestId("period-more-menu").locator('[data-period="all"]').click();
     await attendre(async () => await page.locator(".tbl tbody tr").count() === etat.appels.length, "nouvel appel");
     ok("l'application installée apparaît, celle qui a été retirée disparaît, le nouvel appel s'ajoute");
 
@@ -425,7 +427,7 @@ try {
 
     // Autre enfant : battement immédiat pour lui, et plus pour Léa.
     n = etat.battements.length;
-    await page.locator("#child-picker").selectOption(HUGO);
+    await page.getByTestId(`child-pill-${HUGO}`).click();
     await attendre(() => etat.battements.length > n, "battement au changement d'enfant");
     await avancer(page, etat, 60 * S);
     assert.ok(etat.battements.slice(n).every((b) => b.enfant === HUGO));
@@ -668,7 +670,7 @@ try {
         await page.waitForTimeout(120);   // la page se remet en place après le changement de taille
         const m = await lire(page);
         assert.ok(!m.quiCoupe && !m.suiteCoupee && !m.dehors, `${width} px, ${cas} : texte coupé ${JSON.stringify(m)}`);
-        assert.ok(m.avec <= 0, `${width} px, ${cas} : défilement horizontal de ${m.avec} px`);
+        assert.ok(m.avec <= 0, `${width} px, ${cas} : défilement horizontal de ${m.avec} px (sans pastille: ${m.sans} px)`);
         vus.get(width).push({ cas, pastille: m.pastille, sos: m.sos });
         await photographier(page, `${width}-${cas.replaceAll(" ", "-")}`);
       }
@@ -795,6 +797,7 @@ try {
     await attendre(async () => /La position garde son propre rythme$/.test(await texte(pastille)), "page Localisation");
     assert.doesNotMatch(await texte(pastille), /direct|chaque minute/i);
     await page.locator(".sidebar .nav-item", { hasText: "Accueil" }).click();
+    await page.getByTestId(`child-pill-${LEA}`).click();
     await attendre(async () => CHAQUE_MINUTE.test(await texte(pastille)), "autre page");
     assert.deepEqual(erreurs, []);
     ok("page « Localisation » : la pastille dit que la position garde son propre rythme");

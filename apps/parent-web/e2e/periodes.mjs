@@ -7,22 +7,29 @@ const app = await demarrer({ nom: "periodes", port: 4196 });
 
 async function verifierRangee(page, selector) {
   const mesure = await page.locator(selector).evaluate((el) => {
-    const boutons = [...el.querySelectorAll("button")];
-    const actif = el.querySelector("[aria-pressed=true]").getBoundingClientRect();
+    const boutons = [...el.querySelectorAll(":scope > button, :scope > .period-more-wrap > button")];
+    const actif = el.querySelector("[aria-pressed=true]")?.getBoundingClientRect();
     const cadre = el.getBoundingClientRect();
     return {
       lignes: new Set(boutons.map((b) => Math.round(b.getBoundingClientRect().y))).size,
       hauteurs: boutons.map((b) => b.getBoundingClientRect().height),
-      defilement: getComputedStyle(el).overflowX,
-      defile: el.scrollWidth > el.clientWidth,
-      actifVisible: actif.left >= Math.max(0, cadre.left) - 1 && actif.right <= Math.min(innerWidth, cadre.right) + 1,
+      deborde: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      actifVisible: !!actif && actif.left >= Math.max(0, cadre.left) - 1 && actif.right <= Math.min(innerWidth, cadre.right) + 1,
     };
   });
-  assert.equal(mesure.lignes, 1, `${selector} reste sur une rangée`);
-  assert.ok(["auto", "scroll"].includes(mesure.defilement), `${selector} défile horizontalement`);
-  assert.ok(mesure.defile, `${selector} a réellement un défilement`);
-  assert.ok(mesure.hauteurs.every((h) => h >= 44), `${selector} garde des cibles de 44 px`);
+  assert.equal(mesure.lignes, 1, `${selector} reste sur une rangée (${mesure.lignes} lignes)`);
+  assert.ok(mesure.hauteurs.every((h) => h >= 44), `${selector} garde des cibles de 44 px (${mesure.hauteurs})`);
   assert.ok(mesure.actifVisible, `${selector} garde le choix actif visible`);
+  assert.equal(mesure.deborde, 0, `${selector} ne fait pas déborder la page`);
+}
+
+async function choisirDansPlus(scope, period) {
+  await scope.getByTestId("period-more-btn").click();
+  const menu = scope.getByTestId("period-more-menu");
+  await menu.waitFor();
+  const item = menu.locator(`[data-period="${period}"]`);
+  assert.ok((await item.boundingBox()).height >= 44, `menu Plus (${period}) ≥ 44 px`);
+  await item.click();
 }
 
 /** Contraste (WCAG) de chaque texte d'un bloc, sur les couleurs réellement superposées. */
@@ -107,8 +114,8 @@ try {
     if (enrichi) s.rpc.calls_list_with_numbers = ({ p_limit }, tables) => tables.comm_events.slice(0, p_limit);
     else s.refuser("RPC calls_list_with_numbers", { statut: 404 });
     const { page, fermer } = await app.ouvrir(s, "calls");
-    for (const index of [5, 6]) {
-      await page.locator(".screen-periods button").nth(index).click();
+    for (const period of ["30d", "all"]) {
+      await choisirDansPlus(page.locator(".screen-periods"), period);
       assert.equal(await page.locator(".calls tbody tr").count(), 500);
       assert.equal(await page.getByText(/500 appels les plus récents/).count(), 1);
     }
@@ -132,7 +139,7 @@ try {
     assert.equal(await page.locator(".request-history .alerts-day-head").count(), 2);
     for (const width of [1280, 390, 360]) {
       await page.setViewportSize({ width, height: 844 });
-      if (width < 390) await page.locator(".request-history .screen-periods button").last().click();
+      if (width < 390) await choisirDansPlus(page.locator(".request-history .screen-periods"), "30d");
       if (width <= 390) await verifierRangee(page, ".request-history .screen-periods");
       const attente = await page.locator(".requests-pending").boundingBox();
       const historique = await page.locator(".request-history").boundingBox();
@@ -174,30 +181,46 @@ try {
   }
   for (const vue of ["apps", "screen", "overview", "calls"]) {
     const { page, erreurs, fermer } = await app.ouvrir(creerServeur(), vue);
-    const choix = page.locator(".screen-periods button");
-    const attendus = ["Aujourd’hui", "Hier", "7 jours", "15 jours", "Ce mois-ci", "30 jours"];
-    if (vue === "screen") attendus.push("De… à…");
-    if (vue === "calls") attendus.push("Tout");
-    assert.deepEqual((await choix.allInnerTexts()).map((s) => s.replaceAll(" ", " ")), attendus, vue);
-    assert.equal(await choix.first().getAttribute("aria-pressed"), "true");
+    const bar = page.locator(".screen-periods");
+    const primaires = bar.locator(":scope > button, :scope > .period-more-wrap > button");
+    assert.deepEqual((await primaires.allInnerTexts()).map((s) => s.replaceAll(" ", " ").trim()),
+      ["Aujourd’hui", "7 jours", "Ce mois", "Plus"], vue);
+    assert.equal(await primaires.first().getAttribute("aria-pressed"), "true");
+    // Menu « Plus » : Hier, 15 jours, 30 jours (+ De… à… / Tout selon la page), clavier flèches + Échap + retour focus.
+    const moreBtn = bar.getByTestId("period-more-btn");
+    await moreBtn.click();
+    const menuItems = bar.getByTestId("period-more-menu").getByRole("menuitemradio");
+    const secondaires = ["Hier", "15 jours", "30 jours"];
+    if (vue === "screen") secondaires.push("De… à…");
+    if (vue === "calls") secondaires.push("Tout");
+    assert.deepEqual((await menuItems.allInnerTexts()).map((s) => s.replaceAll(" ", " ").trim()), secondaires, `${vue} menu Plus`);
+    // Navigation clavier dans le menu (flèches bas/haut) et retour du focus au bouton « Plus » sur Échap.
+    await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitemradio");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-period")), "15d", `${vue} ArrowDown`);
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-period")), "yesterday", `${vue} ArrowUp`);
+    await page.keyboard.press("Escape");
+    assert.equal(await moreBtn.evaluate((b) => b === document.activeElement), true, `${vue} Échap rend le focus à Plus`);
     for (const width of [1280, 390, 360]) {
       await page.setViewportSize({ width, height: 844 });
       if (width <= 390) {
-        await choix.last().click();
         await verifierRangee(page, ".screen-periods");
       }
       await capturerPage(page, join(app.captures, `${vue}-${width}.png`));
       if (width === 360) {
         await page.evaluate(() => { document.documentElement.dir = "rtl"; });
-        await choix.first().click();
+        await primaires.first().click();
         await verifierRangee(page, ".screen-periods");
-        await choix.last().click();
+        await choisirDansPlus(bar, "yesterday");
         await verifierRangee(page, ".screen-periods");
         await page.evaluate(() => { document.documentElement.dir = "ltr"; });
       }
     }
-    await choix.nth(3).click();
-    assert.equal(await choix.nth(3).getAttribute("aria-pressed"), "true");
+    await choisirDansPlus(bar, "15d");
+    assert.equal(await bar.getByTestId("period-more-btn").getAttribute("aria-pressed"), "true");
+    assert.equal(await bar.getByTestId("period-more-btn").evaluate((b) => b === document.activeElement), true, `${vue} choix rend le focus à Plus`);
+    assert.equal((await bar.getByTestId("period-more-btn").innerText()).replaceAll(" ", " ").trim(), "15 jours");
     if (vue === "apps") {
       assert.match(await page.locator(".app-row").first().innerText(), /ouverture/);
       const barres = page.locator(".app-days button");

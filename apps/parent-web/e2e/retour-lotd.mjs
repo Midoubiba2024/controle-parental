@@ -144,7 +144,8 @@ try {
 
     // 2b. Trajet dans « Historique des trajets »
     const carteTrajets = page.getByTestId("trips-history-card");
-    await carteTrajets.locator(".screen-periods button").nth(1).click();
+    await carteTrajets.getByTestId("period-more-btn").click();
+    await carteTrajets.getByTestId("period-more-menu").locator('[data-period="yesterday"]').click();
     const ligneTrajet = carteTrajets.locator(".trip-history-item").first();
     await ligneTrajet.waitFor();
     await ligneTrajet.click();

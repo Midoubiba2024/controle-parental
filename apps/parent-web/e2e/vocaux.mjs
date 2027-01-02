@@ -157,7 +157,7 @@ async function scenario(palette) {
     await libre();
     await debut.click();
     await fin.waitFor();
-    await page.locator("#child-picker").selectOption({ index: 1 });
+    await page.locator('[data-testid="child-bar"] [data-child-id]').nth(1).click();
     await libre();
     await debut.click();
     await fin.waitFor();

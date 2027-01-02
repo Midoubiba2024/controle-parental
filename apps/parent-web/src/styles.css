@@ -191,6 +191,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
   background: var(--c-brand-logo-bg); color: var(--c-brand-logo-ink);
   display: inline-flex; align-items: center; justify-content: center;
 }
+.brand-logo svg { width: 26px; height: 26px; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .brand-name { font-family: var(--font-display); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
 .brand-sub, .brand-version { font-size: var(--fs-caption); color: var(--c-side-foot); font-weight: 500; margin-top: 2px; }
@@ -214,19 +215,20 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
   padding-inline-start: 8px; border-inline-start: 3px solid var(--grp-accent, var(--c-side-line));
 }
 .nav-section-list { display: flex; flex-direction: column; gap: 2px; }
-/* Lot A9 : une couleur par groupe (ni rouge ni vert, dans aucune des 3 palettes), reprise sur le titre de la page en haut. */
-[data-group="follow"]   { --grp-accent: var(--series-5); --grp-soft: color-mix(in srgb, var(--series-5) 14%, var(--c-bg)); }
-[data-group="protect"]  { --grp-accent: var(--series-3); --grp-soft: color-mix(in srgb, var(--series-3) 14%, var(--c-bg)); }
-[data-group="exchange"] { --grp-accent: var(--series-4); --grp-soft: color-mix(in srgb, var(--series-4) 15%, var(--c-bg)); }
-[data-group="account"]  { --grp-accent: var(--c-muted);  --grp-soft: color-mix(in srgb, var(--c-muted) 14%, var(--c-bg)); }
-[data-palette="clarte"] [data-group="follow"]   { --grp-accent: var(--series-1); --grp-soft: color-mix(in srgb, var(--series-1) 14%, var(--c-bg)); }
-[data-palette="clarte"] [data-group="protect"]  { --grp-accent: var(--series-4); --grp-soft: color-mix(in srgb, var(--series-4) 14%, var(--c-bg)); }
-[data-palette="clarte"] [data-group="exchange"] { --grp-accent: var(--series-2); --grp-soft: color-mix(in srgb, var(--series-2) 15%, var(--c-bg)); }
-[data-palette="clarte"] [data-group="account"]  { --grp-accent: var(--series-7); --grp-soft: color-mix(in srgb, var(--series-7) 14%, var(--c-bg)); }
-[data-palette="jardin"] [data-group="follow"]   { --grp-accent: var(--series-3); --grp-soft: color-mix(in srgb, var(--series-3) 14%, var(--c-bg)); }
-[data-palette="jardin"] [data-group="protect"]  { --grp-accent: var(--series-6); --grp-soft: color-mix(in srgb, var(--series-6) 14%, var(--c-bg)); }
-[data-palette="jardin"] [data-group="exchange"] { --grp-accent: var(--series-2); --grp-soft: color-mix(in srgb, var(--series-2) 15%, var(--c-bg)); }
-[data-palette="jardin"] [data-group="account"]  { --grp-accent: var(--series-5); --grp-soft: color-mix(in srgb, var(--series-5) 14%, var(--c-bg)); }
+/* Lot A9 + Lot 1 (Audit #2) : une couleur par groupe (ni rouge ni vert), avec --grp-ink
+   garanti AA (≥ 6:1) sur --grp-soft et --c-bg dans les 3 palettes, clair et sombre. */
+[data-group="follow"]   { --grp-accent: var(--series-5); --grp-ink: var(--c-accent-text); --grp-soft: var(--c-accent-soft); }
+[data-group="protect"]  { --grp-accent: var(--series-3); --grp-ink: var(--c-plum);        --grp-soft: var(--c-plum-soft); }
+[data-group="exchange"] { --grp-accent: var(--series-4); --grp-ink: var(--c-ochre-ink);   --grp-soft: var(--c-ochre-soft); }
+[data-group="account"]  { --grp-accent: var(--c-muted);  --grp-ink: var(--c-ink-2);       --grp-soft: var(--c-sunken); }
+[data-palette="clarte"] [data-group="follow"]   { --grp-accent: var(--series-1); }
+[data-palette="clarte"] [data-group="protect"]  { --grp-accent: var(--series-4); }
+[data-palette="clarte"] [data-group="exchange"] { --grp-accent: var(--series-2); }
+[data-palette="clarte"] [data-group="account"]  { --grp-accent: var(--series-7); }
+[data-palette="jardin"] [data-group="follow"]   { --grp-accent: var(--series-3); }
+[data-palette="jardin"] [data-group="protect"]  { --grp-accent: var(--series-6); }
+[data-palette="jardin"] [data-group="exchange"] { --grp-accent: var(--series-2); }
+[data-palette="jardin"] [data-group="account"]  { --grp-accent: var(--series-5); }
 .nav-title {
   display: flex; align-items: center; gap: 10px;
   margin: 0 0 6px; padding: 0 8px; font-size: 11px; font-weight: 700;
@@ -267,12 +269,25 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .sidebar-foot { margin-top: auto; padding: 16px 12px 4px; border-top: 1px solid var(--c-side-line); }
 .sidebar-email { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--c-side-email); overflow-wrap: anywhere; }
 .sidebar-signout {
-  display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; min-height: 40px; padding: 0 12px;
+  display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; min-height: 44px; padding: 0 12px;
   border: 1px solid var(--c-side-line); border-radius: var(--r-md); background: transparent;
   color: var(--c-side-strong); font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer;
 }
 .sidebar-signout:hover { background: var(--c-side-hover); }
-.sidebar-note { margin: 6px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); }
+.sidebar-note { margin: 8px 0 0; font-size: var(--fs-caption); line-height: 1.5; color: var(--c-side-foot); overflow-wrap: break-word; }
+.sidebar-tools {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--c-side-line);
+}
+.sidebar-tool-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 6px 10px; border-radius: var(--r-md);
+  border: 1px solid var(--c-side-line); background: var(--c-side-hover);
+  color: var(--c-side-strong); font: inherit; font-size: var(--fs-caption); font-weight: 600;
+  box-shadow: none; text-align: center; line-height: 1.2;
+}
+.sidebar-tool-btn:hover { background: var(--c-side-hover); border-color: var(--c-side-control); color: var(--c-side-strong); }
+.sidebar-tool-btn.active { background: var(--c-side-active); color: var(--c-side-active-ink); border-color: transparent; }
 /* LOT 24 — numéro de version de la console ET sa date d'édition (dépannage). Le numéro court,
    lui, se lit sans ouvrir le menu : .brand-version (ordinateur), .header-version (téléphone). */
 .sidebar-version { margin: 6px 0 0; font-size: var(--fs-caption); font-weight: 600; color: var(--c-side-foot); font-variant-numeric: tabular-nums; }
@@ -301,15 +316,13 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .topbar {
   position: sticky; inset-block-start: 0; z-index: 3;
   margin-inline: calc(-1 * var(--marge-debut)) calc(-1 * var(--marge-fin));
-  padding-block: 16px 11px; padding-inline: var(--marge-debut) var(--marge-fin);
+  padding-block: 8px 8px; padding-inline: var(--marge-debut) var(--marge-fin);
   background: var(--c-bg); border-block-end: 1px solid var(--c-control-soft);
 }
-/* UNE ligne, boutons un peu plus petits qu'ailleurs (40 px) : « Actualiser » y tient, et la page garde
-   la place. Le doigt, lui, garde 44 px de haut (::after). « Déconnexion » touche le bord. */
-.header-top { display: flex; align-items: center; gap: 14px; }
-.header-top :is(.icon-btn, .ghost) { position: relative; height: 40px; min-height: 40px; }
-.header-top button::after { content: ""; position: absolute; inset: -3px -2px; }
-.header-top .icon-btn { width: 40px; }
+/* Audit #1 : cibles RÉELLES ≥ 44 × 44 px dans tout l'en-tête (PC et téléphone). */
+.header-top { display: flex; align-items: center; gap: 12px; }
+.header-top :is(.icon-btn, .ghost) { position: relative; min-height: 44px; }
+.header-top .icon-btn { width: 44px; min-width: 44px; height: 44px; }
 .header-top .ghost { padding: 0 13px; white-space: nowrap; }
 .header-top button:is(.icon-btn, .ghost) {
   border-color: var(--c-control-soft); background: var(--c-surface); border-radius: var(--r-ctl);
@@ -323,34 +336,33 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .header-version { display: none; font-variant-numeric: tabular-nums; }
 .header-date .date-courte { display: none; }
 .header-actions { display: flex; flex: none; gap: 8px; }
-/* Ordinateur : la barre porte tout, sur toutes les pages. À gauche la famille et l'enfant, la date dessous ;
+/* Ordinateur : la barre porte tout, sur toutes les pages. À gauche la famille et les boutons d'enfants, la date dessous ;
    à droite les boutons, et sous « Actualiser » (le premier) la ligne du relevé. */
-.header-top.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 20px; align-items: center; }
-.header-top.wide .header-ctl { grid-area: 1 / 1; flex-wrap: nowrap; min-width: 0; }
+.header-top.wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.header-top.wide .header-ctl { grid-area: 1 / 1; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
 .header-top.wide .header-actions { grid-area: 1 / 2; }
-.header-top.wide .family-tag { flex: 0 1 auto; min-width: 0; min-height: 40px; gap: 10px; padding-inline: 0 10px; }
+.header-top.wide .family-tag { flex: 0 0 auto; min-width: 0; min-height: 44px; gap: 8px; padding-inline: 0 8px; }
 .header-top.wide .family-tag .ic { width: 30px; height: 30px; }
-.header-top.wide .family-tag .name { font-size: clamp(17px, 0.6rem + 0.7vw, 20px); }
+.header-top.wide .family-tag .name { font-size: clamp(16px, 0.55rem + 0.6vw, 19px); }
 /* Petit ordinateur, tablette couchée : un nom en deux mots passe sur deux lignes au lieu d'être coupé. */
 @media (max-width: 1140px) {
   .header-top.wide .family-tag .name {
-    font-size: 14px; letter-spacing: 0.06em; white-space: normal; overflow-wrap: anywhere;
+    font-size: 14px; letter-spacing: 0.05em; white-space: normal; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   }
 }
-.header-top.wide .picker { flex: none; min-height: 40px; }
-.header-top.wide .picker select { min-height: 38px; }
+.header-top.wide .picker { flex: none; min-height: 44px; }
+.header-top.wide .picker select { min-height: 44px; }
 .header-top.wide .picker .avatar { width: 30px; height: 30px; font-size: 14px; }
-.header-top.wide .header-where { grid-area: 2 / 1; display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+.header-top.wide .header-where { grid-area: 2 / 1; display: flex; align-items: center; gap: 14px; min-width: 0; min-height: calc(2.7em + 4px); }
 .header-top.wide h1 { order: 0; flex: 0 1 auto; font-size: 24px; line-height: 1.2; }
 .header-top.wide .header-date { flex: none; }
 .header-top.wide .header-date > *::after { content: none; }
 @media (max-width: 1240px) { .header-top.wide h1 { font-size: 19px; } }
-/* Petit ordinateur : la date courte, pour que le nom de la page reste sur une ligne. */
+/* Petit ordinateur : la date courte, pour que le nom de la page reste sur une ligne, tout en gardant des cibles ≥ 44 px. */
 @media (max-width: 1140px) {
   .header-top.wide { gap: 5px 10px; }
   .header-top.wide .header-actions { gap: 5px; }
-  .header-top.wide .icon-btn { width: 36px; }
   .header-top.wide .ghost { padding: 0 9px; gap: 5px; font-size: 13px; }
   .header-top.wide h1 { font-size: 17px; }
   .header-top.wide .header-date .date-longue { display: none; }
@@ -360,23 +372,24 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
   .main { --marge-debut: 16px; --marge-fin: 18px; }
   .header-top.wide { gap: 5px 8px; }
   .header-top.wide .header-where { gap: 6px; }
-  .header-top.wide .header-date { font-size: 11px; }
+  .header-top.wide .header-date { font-size: 11.5px; }
   .header-top.wide .header-actions { gap: 4px; }
-  .header-top.wide .icon-btn { width: 36px; }
-  .header-top.wide .ghost { padding: 0 6px; gap: 4px; font-size: 12px; }
-  .header-top.wide h1 { font-size: 14.5px; white-space: nowrap; }
+  .header-top.wide .ghost { padding: 0 8px; gap: 4px; font-size: 12.5px; }
+  .header-top.wide h1 { font-size: 15px; white-space: nowrap; }
 }
 @media (min-width: 901px) and (max-width: 960px) {
-  .header-top.wide h1 { font-size: 13px; letter-spacing: -0.02em; }
+  .header-top.wide h1 { font-size: 13.5px; letter-spacing: -0.02em; }
 }
 @media (min-width: 660px) and (max-width: 1023px) {
   .header-top:not(.wide) { gap: 8px; }
-  .header-top:not(.wide) .header-actions { gap: 4px; }
-  .header-top:not(.wide) .icon-btn { width: 36px; }
-  .header-top:not(.wide) .header-actions .ghost { padding: 0 7px; gap: 4px; font-size: 12.5px; }
+  .header-top:not(.wide) .header-actions { gap: 6px; }
+  .header-top:not(.wide) .header-actions .ghost { padding: 0 10px; gap: 5px; font-size: 13px; }
 }
 @media (min-width: 901px) and (max-width: 1023px) {
   .header-top:not(.wide) h1 { font-size: 14.5px; }
+  header.header .header-ctl { flex-wrap: wrap; row-gap: 8px; }
+  header.header .report-line { order: 1; }
+  header.header .child-bar { order: 2; flex: 1 1 100%; }
 }
 /* Largeur 0 : une longue phrase ne pousse pas les boutons, elle se coupe. */
 .header-top.wide .report-line { grid-area: 2 / 2; width: 0; min-width: 100%; margin: 0; justify-content: flex-start; }
@@ -401,8 +414,8 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .page-name-pill {
   display: inline-flex; align-items: center; gap: .45em; max-width: 100%; vertical-align: top;
   padding-inline: .42em .58em; border-radius: var(--r-chip);
-  background: var(--grp-soft, color-mix(in srgb, var(--c-accent-soft) 64%, var(--c-bg)));
-  color: var(--grp-accent, var(--c-accent-text));
+  background: var(--grp-soft, var(--c-accent-soft));
+  color: var(--grp-ink, var(--c-accent-text));
   font-weight: 650;
   animation: page-name-in 320ms var(--ease) both;
 }
@@ -511,6 +524,7 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
    ne doit pas bouger sous le doigt. */
 .status-pill {
   display: inline-flex; align-items: center; gap: 10px; min-height: calc(2.7em + 10px); padding: 5px 14px;
+  max-width: 100%; min-width: 0;
   border-radius: var(--r-lg); font-size: var(--fs-small); font-weight: 600; line-height: 1.35;
   background: var(--c-good-soft); color: var(--c-sage-ink);
 }
@@ -527,7 +541,7 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .status-pill .next { font-size: var(--fs-caption); font-weight: 500; }
 
 .family-tag {
-  display: inline-flex; align-items: center; gap: 12px; min-height: 48px;
+  display: inline-flex; align-items: center; gap: 12px; min-height: 44px;
   padding-inline-end: 10px; max-width: 100%;
 }
 .family-tag .ic {
@@ -557,19 +571,29 @@ label.lang-switch { display: flex; flex-direction: row; align-items: center; gap
 .banner.info { background: var(--c-surface); border-color: var(--c-border); box-shadow: var(--shadow-card); }
 .banner.info .banner-ic { background: var(--c-accent-soft); color: var(--c-accent-text); }
 
-/* Rappel de compte discret, distinct des bandeaux d'alerte de l'enfant. */
+/* Rappel de compte discret et repliable (Audit #1), distinct des bandeaux d'alerte de l'enfant. */
 .account-reminder {
-  display: flex; align-items: center; gap: 10px; padding: 3px 16px;
-  font-size: 14px; color: var(--c-ink-2); overflow-wrap: anywhere;
+  display: block; font-size: 14px; color: var(--c-ink-2); overflow-wrap: anywhere;
   background: color-mix(in srgb, var(--c-accent-soft) 44%, var(--c-surface));
   border: 1px solid var(--c-accent-soft); border-radius: var(--r-ctl);
 }
-.account-reminder > svg { color: var(--c-accent-text); }
-.account-reminder .row { flex: 1; min-width: 0; gap: 0 12px; }
-.account-reminder button.link { font-size: inherit; font-weight: 700; text-align: start; max-width: 100%; }
+.account-reminder-summary {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px;
+  cursor: pointer; list-style: none; font-weight: 600; color: var(--c-ink);
+}
+.account-reminder-summary::-webkit-details-marker { display: none; }
+.account-reminder-summary > svg:first-child { color: var(--c-accent-text); flex: none; }
+.account-reminder-short { flex: 1 1 auto; min-width: 0; }
+.account-reminder-chev { flex: none; color: var(--c-muted); transition: transform var(--dur) var(--ease); }
+.account-reminder[open] .account-reminder-chev { transform: rotate(180deg); }
+.account-reminder-body {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 2px 14px 10px 42px; border-top: 1px solid var(--c-divider);
+}
+.account-reminder-body button.link { font-size: inherit; font-weight: 700; text-align: start; max-width: 100%; }
 @media (max-width: 720px) {
-  .account-reminder { align-items: flex-start; font-size: var(--fs-small); padding: 10px 12px 0; }
-  .account-reminder .row { flex-direction: column; align-items: flex-start; }
+  .account-reminder { font-size: var(--fs-small); }
+  .account-reminder-body { padding-inline: 14px; flex-direction: column; align-items: flex-start; }
 }
 
 /* =============================================================================
@@ -1049,12 +1073,12 @@ button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { op
 /* La synthèse garde les commandes regroupées. Le téléphone présente ces
    commandes avant les graphiques, qui n'ont aucun contrôle au clavier. */
 .overview { gap: var(--ecart); }
-.overview > .cols-4 > .tile:first-child {
+.overview > :is(.cols-4, .cols-3) > .tile:first-child {
   background: var(--c-side); border-color: var(--c-side-border); color: var(--c-side-ink);
 }
-.overview > .cols-4 > .tile:first-child .tile-value { color: var(--c-side-strong); }
-.overview > .cols-4 > .tile:first-child :is(.tile-label, .tile-foot, .trend-caption) { color: var(--c-side-ink); }
-.overview > .cols-4 > .tile:first-child .tile-ic { background: var(--c-auth-point-bg); color: var(--c-auth-point-ink); }
+.overview > :is(.cols-4, .cols-3) > .tile:first-child .tile-value { color: var(--c-side-strong); }
+.overview > :is(.cols-4, .cols-3) > .tile:first-child :is(.tile-label, .tile-foot, .trend-caption) { color: var(--c-side-ink); }
+.overview > :is(.cols-4, .cols-3) > .tile:first-child .tile-ic { background: var(--c-auth-point-bg); color: var(--c-auth-point-ink); }
 .overview-charts, .overview-actions { grid-template-columns: minmax(0, 1.72fr) minmax(310px, 1fr); }
 .overview-charts .card-head { gap: 14px; }
 .overview-charts .legend { flex-basis: 100%; }
@@ -1769,43 +1793,34 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
   .header-date > * { display: block; }
   .header-date > :not(:last-child)::after { content: none; }
 }
-/* Téléphone : tout tient sur UNE ligne. Le numéro de version est au-dessus de la date courte ;
-   « Actualiser » et « Déconnexion » ont leur nom sous l'icône (une icône seule n'était pas
-   reconnue). Écran minuscule (texte grossi à 200 %) : les boutons vont à la ligne. */
+/* Téléphone : en-tête allégé (Menu, Date/Heure, Actualiser, Alertes), toutes cibles ≥ 44 × 44 px. */
 @media (max-width: 580px) {
   .header-top { gap: 8px; }
-  .header-actions { gap: 4px; }
-  .header-actions .ghost { flex-direction: column; gap: 2px; padding: 0 4px; font-size: 10.5px; line-height: 1.1; }
+  .header-actions { gap: 6px; }
+  .header-actions .ghost { flex-direction: column; gap: 2px; padding: 4px 8px; font-size: 11px; line-height: 1.1; }
   .report-line { flex: 1 1 100%; }
   .report-line .status-pill { width: 100%; border-radius: var(--r-ctl); }
   .report-line .status-pill .txt { flex: 1; }
   .header-ctl { row-gap: 8px; }
 }
 @media (max-width: 440px) {
-  .header-top { gap: 5px; }
-  .header-actions { gap: 3px; }
-  .header-top .icon-btn { width: 36px; }
-  .header-actions .ghost { padding: 0 3px; font-size: 10px; }
-  .header-date { font-size: 11px; }
+  .header-top { gap: 6px; }
+  .header-actions { gap: 5px; }
+  .header-actions .ghost { padding: 4px 7px; font-size: 10.5px; }
+  .header-date { font-size: 11.5px; }
 }
 @media (max-width: 379px) {
-  .header-top { gap: 3px; }
-  .header-actions { gap: 2px; }
-  .header-top .icon-btn { width: 36px; }
+  .header-top { gap: 5px; }
+  .header-actions { gap: 4px; }
   .header-top :is(.icon-btn, .ghost) { border-radius: var(--r-md); }
-  .header-actions .ghost { padding: 0 2px; font-size: 9px; letter-spacing: -0.02em; }
-}
-/* Garder le menu aligné sur la famille avec les libellés les plus larges. */
-@media (min-width: 360px) and (max-width: 399px) {
-  .header-actions .ghost { padding-inline: 1px; }
-  .header-date { font-size: 10px; letter-spacing: -0.025em; word-spacing: -1px; }
+  .header-actions .ghost { padding: 4px 6px; font-size: 10px; }
 }
 @media (min-width: 320px) and (max-width: 359px) {
-  .topbar { padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right)); }
-  .header-top { gap: 2px; }
-  .header-actions .ghost { padding-inline: 0; }
-  .header-version { font-size: 9px; }
-  .header-date { font-size: 10px; letter-spacing: -0.025em; word-spacing: -1px; }
+  .topbar { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
+  .header-top { gap: 4px; }
+  .header-actions .ghost { padding: 4px 5px; font-size: 9.5px; }
+  .header-version { font-size: 10px; }
+  .header-date { font-size: 11px; letter-spacing: -0.02em; }
 }
 @media (min-width: 300px) and (max-width: 319px) {
   .header-date time { display: none; }
@@ -1862,12 +1877,6 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
 /* Grand écran + souris : entrées de navigation un peu plus compactes (40 px)
    pour afficher les 15 entrées même sur un écran de 900 px.
    Au doigt (tactile / tiroir mobile), elles restent à 44 px. */
-/* Bureau peu haut (≤ 960 px, ex. 1440×900) : barre resserrée pour que le pied tienne. */
-@media (min-width: 901px) and (min-height: 501px) and (max-height: 960px) and (pointer: fine) {
-  .sidebar .nav-item { min-height: 36px; }
-  .sidebar .nav { gap: 6px; }
-  .sidebar .nav-title { margin-bottom: 2px; }
-}
 @media (min-width: 901px) and (min-height: 501px) and (pointer: fine) {
   .nav-item { min-height: 40px; }
   .nav { gap: 10px; }
@@ -1876,6 +1885,34 @@ button.trip-row[aria-pressed="true"] { background: var(--c-accent-soft); }
   .sidebar .brand { padding-block: 0; }
   .sidebar-foot { padding-top: 11px; }
   .nav-title { margin-bottom: 4px; }
+}
+/* Bureau peu haut (≤ 960 px, ex. 1440×900 et 1280×800) : barre resserrée pour que le pied
+   ET le numéro de version tiennent en entier sans défiler. */
+@media (min-width: 901px) and (min-height: 501px) and (max-height: 960px) and (pointer: fine) {
+  .sidebar { --menu-haut: 10px; gap: 8px; padding-block-end: 8px; }
+  .sidebar .nav { gap: 4px; }
+  .sidebar .nav-section-list { gap: 1px; }
+  .sidebar .nav-item { min-height: 32px; font-size: 14px; }
+  .sidebar .nav-title { margin-bottom: 2px; }
+  .sidebar-foot { padding: 8px 10px 2px; }
+  .sidebar-signout { margin-top: 6px; min-height: 38px; }
+  .sidebar-note { margin-top: 4px; line-height: 1.35; }
+  .sidebar-version { margin-top: 3px; line-height: 1.3; }
+}
+@media (min-width: 901px) and (min-height: 501px) and (max-height: 840px) and (pointer: fine) {
+  .sidebar {
+    top: 8px; height: calc(100vh - 16px); height: calc(100dvh - 16px);
+    margin-block: 8px; --menu-haut: 8px; gap: 6px; padding-block-end: 6px;
+  }
+  .sidebar .brand { min-height: 36px; gap: 10px; }
+  .sidebar .brand-logo { width: 34px; height: 34px; }
+  .sidebar .brand-name { font-size: 19px; }
+  .sidebar .nav { gap: 3px; }
+  .sidebar .nav-item { min-height: 29px; font-size: 13.5px; }
+  .sidebar .nav-title { font-size: 10.5px; margin-bottom: 1px; }
+  .sidebar-foot { padding: 6px 10px 2px; }
+  .sidebar-signout { margin-top: 4px; min-height: 34px; }
+  .sidebar-note, .sidebar-version { font-size: 11px; margin-top: 2px; line-height: 1.25; }
 }
 
 /* Mouvements réduits : aucune animation ni transition décorative. */
@@ -3450,4 +3487,148 @@ button.kid-card[aria-current="true"] { border-color: var(--c-accent); box-shadow
   button.kid-card { gap: 8px; }
   .kid-row { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; }
   .kid-row .meter { flex: 1 1 100%; }
+}
+
+/* =============================================================================
+   Lot 1 « charpente » — identité par enfant (couleur + dessin), barre « Tous » +
+   enfants, bandeau « Vous réglez le téléphone de … », PeriodPicker « Plus ▾ »,
+   Applications installées, carte sans téléphone.
+   ============================================================================= */
+.child-avatar-badge,
+.child-pill,
+.child-context-banner,
+.kid-card-tinted {
+  --child-ink: var(--child-ink-light, var(--c-accent-text));
+  --child-bg:  var(--child-bg-light, var(--c-accent-soft));
+  --child-bd:  var(--child-bd-light, var(--c-control-soft));
+}
+:root[data-theme="dark"] :is(.child-avatar-badge, .child-pill, .child-context-banner, .kid-card-tinted) {
+  --child-ink: var(--child-ink-dark, var(--c-accent-text));
+  --child-bg:  var(--child-bg-dark, var(--c-accent-soft));
+  --child-bd:  var(--child-bd-dark, var(--c-control-soft));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.child-avatar-badge, .child-pill, .child-context-banner, .kid-card-tinted) {
+    --child-ink: var(--child-ink-dark, var(--c-accent-text));
+    --child-bg:  var(--child-bg-dark, var(--c-accent-soft));
+    --child-bd:  var(--child-bd-dark, var(--c-control-soft));
+  }
+}
+
+.child-avatar-badge {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  padding: 3px; background: var(--child-bg); border: 1.5px solid var(--child-bd);
+  overflow: hidden;
+}
+.child-avatar-badge.is-round { border-radius: var(--r-round); }
+.child-avatar-badge.is-squircle { border-radius: 30%; }
+.child-avatar-badge > svg { display: block; width: 100%; height: 100%; }
+
+/* Barre « Tous » + un bouton par enfant (≥ 44 px, passe à la ligne sans jamais couper un enfant). */
+.child-strip { display: block; min-width: 0; max-width: 100%; }
+.child-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  max-width: 100%; min-width: 0; overflow: visible; padding: 0;
+}
+.child-pill {
+  display: inline-flex; align-items: center; gap: 7px; flex: none;
+  min-height: 44px; max-width: 100%; padding: 4px 12px 4px 6px; border-radius: var(--r-pill);
+  border: 1.5px solid var(--c-control-soft); background: var(--c-surface); color: var(--c-ink);
+  font-size: 14px; font-weight: 600; box-shadow: none; white-space: normal; text-align: start;
+}
+.child-pill-all { padding-inline: 14px; }
+.child-pill:hover { background: var(--c-sunken); color: var(--c-ink); border-color: var(--c-control); }
+.child-pill.on {
+  background: var(--child-bg); color: var(--child-ink); border-color: var(--child-ink);
+  font-weight: 700; box-shadow: none;
+}
+.child-pill.on:hover { background: var(--child-bg); color: var(--child-ink); border-color: var(--child-ink); }
+.child-pill-all.on,
+.child-pill-all.on:hover {
+  background: var(--c-accent); color: var(--c-accent-ink); border-color: var(--c-accent);
+}
+.child-pill-name { min-width: 0; overflow-wrap: anywhere; }
+
+/* Bandeau teinté « Vous réglez le téléphone de … ». */
+.child-context-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+  padding: 10px 16px; border-radius: var(--r-panel);
+  background: var(--child-bg); color: var(--child-ink);
+  border: 1.5px solid var(--child-bd);
+}
+.child-context-banner:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.child-context-text { flex: 1 1 180px; min-width: 0; font-size: 15px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.child-context-all {
+  margin-inline-start: auto; min-height: 44px; padding: 0 14px; font-size: var(--fs-small);
+  background: var(--c-surface); color: var(--c-ink); border-color: var(--child-bd);
+}
+.child-context-all:hover { background: var(--c-sunken); color: var(--c-ink); border-color: var(--child-ink); }
+
+/* Cartes enfants sur l'accueil court : repère couleur en haut, pas de liseré gauche. */
+.kid-card-tinted { border-top: 4px solid var(--child-ink); }
+.kid-card-tinted:hover { border-color: var(--child-ink); }
+.kid-open-ic { flex: none; color: var(--c-muted); display: inline-flex; align-items: center; }
+.kid-todo.ok { color: var(--c-good); }
+.kid-todo.ok::before {
+  content: ""; display: inline-block; width: 9px; height: 9px; margin-inline-end: 8px;
+  border-radius: 50%; background: var(--c-good);
+}
+
+/* Sélecteur de période compact (Audit #6) : 3 choix + « Plus ▾ » avec menu accessible ≥ 44 px.
+   Reste sur une seule rangée dès 360 px (y compris quand un choix de « Plus » est actif). */
+.seg.screen-periods.period-picker-compact {
+  position: relative; display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px;
+  overflow: visible; max-width: 100%;
+}
+.seg.screen-periods.period-picker-compact > button,
+.period-more-btn {
+  min-height: 44px; padding: 0 12px; font-size: var(--fs-small); white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .seg.screen-periods.period-picker-compact { padding: 3px; gap: 2px; }
+  .seg.screen-periods.period-picker-compact > button,
+  .period-more-btn { padding: 0 7px; font-size: 12.5px; }
+}
+@media (max-width: 345px) {
+  .seg.screen-periods.period-picker-compact { flex-wrap: wrap; }
+}
+.period-more-wrap { position: relative; display: inline-flex; }
+.period-more-btn { display: inline-flex; align-items: center; gap: 5px; }
+.period-more-ic { flex: none; transition: transform var(--dur) var(--ease); }
+.period-more-ic.open { transform: rotate(180deg); }
+.period-more-menu {
+  position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + 6px); z-index: 30;
+  min-width: 175px; max-width: calc(100vw - 24px); padding: 6px;
+  border-radius: var(--r-panel); background: var(--c-surface);
+  border: 1px solid var(--c-border); box-shadow: var(--shadow-pop);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.period-more-item {
+  display: flex; align-items: center; justify-content: flex-start; width: 100%;
+  min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--c-ink); font-size: var(--fs-small); font-weight: 500;
+  text-align: start; box-shadow: none; white-space: nowrap;
+}
+.period-more-item:hover { background: var(--c-sunken); color: var(--c-ink); }
+.period-more-item.on { background: var(--c-accent-soft); color: var(--c-accent-text); font-weight: 700; }
+@media (max-width: 520px) {
+  .period-more-wrap { position: static; }
+  .period-more-menu { inset-inline: 0; width: 100%; min-width: 0; }
+}
+
+/* Page Applications : bandeau supérieur avec compteur d'applications installées (décision parent). */
+.apps-top-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.apps-installed-tile { flex: 0 1 280px; min-width: min(100%, 220px); }
+.apps-installed-tile .tile { padding: 14px 18px; }
+.apps-installed-tile .tile-value { font-size: 28px; }
+
+/* Carte dédiée quand l'enfant n'a aucun téléphone relié (Audit #12). */
+.no-device-card .empty { padding-block: 32px; }
+.no-device-card .empty-title { font-family: var(--font-display); font-size: var(--fs-h2); margin-bottom: 6px; }
+
+@media (max-width: 300px) {
+  .child-bar { flex-wrap: wrap; overflow-x: visible; }
+  .child-pill { max-width: 100%; }
+  .child-context-banner { padding: 10px 12px; }
+  .sidebar-tools { grid-template-columns: minmax(0, 1fr); }
 }

@@ -14,7 +14,19 @@ import { capturerPage } from "./lib/capture-page.mjs";
 
 const app = await demarrer({ nom: "periodes-lotd", port: 4203 });
 const norm = (list) => list.map((s) => s.replaceAll("\u00A0", " ").trim());
-const COMMUNS = ["Aujourd’hui", "Hier", "7 jours", "15 jours", "Ce mois-ci", "30 jours"];
+const PRIMAIRES = ["Aujourd’hui", "7 jours", "Ce mois", "Plus"];
+const SECONDAIRES = ["Hier", "15 jours", "30 jours"];
+
+async function verifierSelecteur(page, grp, avecTout = false) {
+  await grp.waitFor();
+  const btns = grp.locator(":scope > button, :scope > .period-more-wrap > button");
+  assert.deepEqual(norm(await btns.allInnerTexts()), PRIMAIRES);
+  assert.equal(await btns.first().getAttribute("aria-pressed"), "true", "Aujourd'hui par défaut");
+  await grp.getByTestId("period-more-btn").click();
+  const items = grp.getByTestId("period-more-menu").getByRole("menuitemradio");
+  assert.deepEqual(norm(await items.allInnerTexts()), avecTout ? [...SECONDAIRES, "Tout"] : SECONDAIRES);
+  await page.keyboard.press("Escape");
+}
 
 async function repos(page) {
   await page.waitForLoadState("networkidle").catch(() => {});
@@ -27,10 +39,7 @@ try {
   {
     const { page, erreurs, fermer } = await app.ouvrir(creerServeur(), "filter", { taille: { width: 1280, height: 900 } });
     const grp = page.getByRole("group", { name: "Période du journal des sites" });
-    await grp.waitFor();
-    const btns = grp.getByRole("button");
-    assert.deepEqual(norm(await btns.allInnerTexts()), [...COMMUNS, "Tout"]);
-    assert.equal(await btns.first().getAttribute("aria-pressed"), "true", "journal : Aujourd'hui par défaut");
+    await verifierSelecteur(page, grp, true);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await repos(page);
@@ -45,14 +54,10 @@ try {
   {
     const { page, erreurs, fermer } = await app.ouvrir(creerServeur(), "messages", { taille: { width: 1280, height: 900 } });
     const convGrp = page.getByRole("group", { name: "Période de la conversation" });
-    await convGrp.waitFor();
-    assert.deepEqual(norm(await convGrp.getByRole("button").allInnerTexts()), [...COMMUNS, "Tout"]);
-    assert.equal(await convGrp.getByRole("button").first().getAttribute("aria-pressed"), "true", "conversation : Aujourd'hui par défaut");
+    await verifierSelecteur(page, convGrp, true);
 
     const appsGrp = page.getByRole("group", { name: "Période des applications de messagerie" });
-    await appsGrp.waitFor();
-    assert.deepEqual(norm(await appsGrp.getByRole("button").allInnerTexts()), COMMUNS);
-    assert.equal(await appsGrp.getByRole("button").first().getAttribute("aria-pressed"), "true", "applis messagerie : Aujourd'hui par défaut");
+    await verifierSelecteur(page, appsGrp, false);
     assert.deepEqual(erreurs, []);
     await fermer();
     console.log("✓ P1 — Messagerie : conversation et applications sur Aujourd'hui par défaut (modèle partagé)");
@@ -72,9 +77,7 @@ try {
     await page.getByRole("button", { name: "Jour précédent" }).waitFor();
 
     const tripsGrp = page.getByRole("group", { name: "Période de l’historique des trajets" });
-    await tripsGrp.waitFor();
-    assert.deepEqual(norm(await tripsGrp.getByRole("button").allInnerTexts()), COMMUNS);
-    assert.equal(await tripsGrp.getByRole("button").first().getAttribute("aria-pressed"), "true", "trajets : Aujourd'hui par défaut");
+    await verifierSelecteur(page, tripsGrp, false);
 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });

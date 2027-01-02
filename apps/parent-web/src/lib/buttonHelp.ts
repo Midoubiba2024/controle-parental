@@ -11,7 +11,7 @@ export type HelpKey =
   | "nav_overview" | "nav_alerts" | "nav_screen" | "nav_apps" | "nav_calls"
   | "nav_rules" | "nav_filter" | "nav_location" | "nav_security" | "nav_wellbeing"
   | "nav_requests" | "nav_messages" | "nav_family" | "nav_privacy" | "nav_settings"
-  | "refresh" | "theme" | "bell" | "help" | "signout" | "menu"
+  | "refresh" | "refresh_all" | "theme" | "bell" | "help" | "signout" | "menu" | "child_select" | "period_more"
   | "lock_now" | "block_phone" | "unblock_phone" | "pause" | "resume" | "ring" | "ring_stop"
   | "family_pause" | "family_resume"
   | "step_back" | "locate" | "period" | "send_message" | "message_mode" | "emoji"

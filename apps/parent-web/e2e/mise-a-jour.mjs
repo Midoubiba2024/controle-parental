@@ -460,15 +460,15 @@ cas("connexion", "Formulaire de connexion rempli : la saisie n'est jamais perdue
 
 cas("enfant", "Choisir un autre enfant ne bloque plus la mise à jour, et ce choix est gardé", async (c) => {
   const p = await ouvrir(c, { vue: "calls" });
-  const liste = p.page.locator("#child-picker");
-  await liste.selectOption(HUGO.id);
+  const actif = () => p.page.evaluate(() => document.querySelector('[data-testid="child-bar"] [data-child-id][aria-pressed="true"]')?.getAttribute("data-child-id") ?? "");
+  await p.page.getByTestId(`child-pill-${HUGO.id}`).click();
   await p.attendreConsole();
   p.publier();
-  p.verifie(await p.seMetAJour(), "Hugo choisi dans la liste de l'en-tête : la mise à jour part");
+  p.verifie(await p.seMetAJour(), "Hugo choisi dans la barre d'enfants : la mise à jour part");
   if (await versionAffichee(p.page) !== 2) await p.page.reload();
-  await liste.waitFor();
+  await p.page.getByTestId("child-bar").waitFor();
   await p.attendreConsole();
-  p.verifie(await liste.inputValue() === HUGO.id, "après le rechargement : Hugo est toujours affiché");
+  p.verifie(await actif() === HUGO.id, "après le rechargement : Hugo est toujours affiché");
   p.verifie(p.appelsPour(LEA).length === 0, `rien n'est lu ni inscrit au journal pour Léa, que personne n'a ouverte (${p.appelsPour(LEA).join(", ")})`);
   p.verifie(p.appelsPour(HUGO).includes("rpc audit_view"), "la consultation du journal des appels de Hugo est bien inscrite");
   p.verifie(p.erreurs.length === 0, `aucune erreur JavaScript (${p.erreurs.join(" | ")})`);
@@ -476,13 +476,16 @@ cas("enfant", "Choisir un autre enfant ne bloque plus la mise à jour, et ce cho
 
 cas("famille", "La seconde famille et son enfant restent affichés", async (c) => {
   const p = await ouvrir(c, { donnees: { tables: { families: [...TABLES.families, FAM2], children: [LEA, HUGO, LEA2, HUGO2] } } });
-  const enfant = p.page.locator("#child-picker");
+  const barre = p.page.getByTestId("child-bar");
   await p.page.locator("#family-picker").selectOption(FAM2.id);
-  await enfant.locator(`option[value="${HUGO2.id}"]`).waitFor({ state: "attached" });
-  await enfant.selectOption(HUGO2.id);
-  const affiche = async () => ({ famille: await p.page.locator("#family-picker").inputValue(), enfant: await enfant.inputValue() });
+  await p.page.getByTestId(`child-pill-${HUGO2.id}`).waitFor();
+  await p.page.getByTestId(`child-pill-${HUGO2.id}`).click();
+  const affiche = async () => ({
+    famille: await p.page.locator("#family-picker").inputValue(),
+    enfant: await p.page.evaluate(() => document.querySelector('[data-testid="child-bar"] [data-child-id][aria-pressed="true"]')?.getAttribute("data-child-id") ?? ""),
+  });
   await p.page.reload();
-  await enfant.waitFor();
+  await barre.waitFor();
   let vu = await affiche();
   p.verifie(vu.famille === FAM2.id && vu.enfant === HUGO2.id, "rechargement par le parent : seconde famille et Hugo gardés");
   await p.marquer();
@@ -492,24 +495,24 @@ cas("famille", "La seconde famille et son enfant restent affichés", async (c) =
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
   }).catch(() => {}) }), "page reprise de la mémoire du navigateur (iPhone) : la version est vérifiée aussitôt");
   if (await versionAffichee(p.page) !== 2) await p.page.reload();
-  await enfant.waitFor();
+  await barre.waitFor();
   vu = await affiche();
   p.verifie(vu.famille === FAM2.id && vu.enfant === HUGO2.id, "après la mise à jour : seconde famille et Hugo toujours affichés");
   await p.context.newPage().then(async (autre) => {
     await autre.goto(`${origine}/${c.nom}/`);
-    await autre.locator("#child-picker").waitFor();
+    await autre.getByTestId("child-bar").waitFor();
     p.verifie(await autre.locator("#family-picker").inputValue() === FAM, "un nouvel onglet repart de la première famille (rien n'est gardé au-delà de l'onglet)");
   });
   // Lien reçu par SMS pendant un SOS, ouvert dans ce même onglet.
   await p.page.goto(`${origine}/${c.nom}/?alert=sos&family=${FAM}&child=${HUGO.id}`);
-  await enfant.waitFor();
+  await barre.waitFor();
   vu = await affiche();
   p.verifie(vu.famille === FAM && vu.enfant === HUGO.id, "lien d'un SOS : la famille et l'enfant du SOS passent avant ceux qui étaient gardés");
 });
 
 cas("enfant-retire", "Enfant mémorisé devenu inaccessible : retour propre au premier enfant", async (c) => {
   const p = await ouvrir(c, { vue: "messages" });
-  await p.page.locator("#child-picker").selectOption(HUGO.id);
+  await p.page.getByTestId(`child-pill-${HUGO.id}`).click();
   await p.page.getByRole("heading", { name: "Conversation avec Hugo" }).waitFor();
   await p.champMessage().fill("Hugo, pense à ton sac de sport");
   // Les lectures que la page de Hugo a encore en route se terminent AVANT le rechargement : sinon,
@@ -947,7 +950,7 @@ cas("page-cachee", "Mise à jour pendant que la page est cachée : le message at
 
 cas("enfants-lents", "Enfants pas encore lus : « Chargement… », jamais « Ajoutez un enfant »", async (c) => {
   const p = await ouvrir(c, { script: RETENIR_TEXTES, preparer: (base) => { base.attente = (table) => (table === "children" ? 2_500 : 0); } });
-  await p.page.locator("#child-picker").waitFor();
+  await p.page.getByTestId("child-bar").waitFor();
   p.verifie(!await aVu(p.page, "Ajoutez un enfant"), "Vue d'ensemble : « Ajoutez un enfant » n'est jamais apparu");
   await p.page.getByRole("button", { name: "Famille", exact: true }).click();
   await p.page.getByRole("heading", { name: "Léa", exact: true }).waitFor();
@@ -969,7 +972,7 @@ cas("enfants-echec", "Lecture des enfants en échec : le dire, et proposer de r�
   await p.page.getByRole("button", { name: "Accueil", exact: true }).click();
   p.base.enPanne.clear();
   await principal.getByRole("button", { name: "Réessayer" }).click();
-  p.verifie(await p.page.locator("#child-picker").waitFor().then(() => true, () => false), "« Réessayer » : la page de Léa s'affiche");
+  p.verifie(await p.page.getByTestId("child-bar").waitFor().then(() => true, () => false), "« Réessayer » : la page de Léa s'affiche");
   p.verifie(await echec.count() === 0, "le message d'échec a disparu");
 });
 
@@ -982,18 +985,17 @@ cas("changement-famille", "Changer de famille : jamais les enfants d'une autre f
     preparer: (base) => { base.attente = (table, params) => (table === "children" && params.get("family_id") === `eq.${FAM2.id}` ? 2_500 : 0); },
   });
   const famille = p.page.locator("#family-picker");
-  const enfant = p.page.locator("#child-picker");
-  await enfant.waitFor();
+  await p.page.getByTestId("child-bar").waitFor();
   await famille.selectOption(FAM2.id);
-  await enfant.locator(`option[value="${HUGO2.id}"]`).waitFor({ state: "attached" });
+  await p.page.getByTestId(`child-pill-${HUGO2.id}`).waitFor();
   p.verifie(!await aVu(p.page, "Ajoutez un enfant"), "seconde famille lente à lire : « Ajoutez un enfant » n'est jamais apparu");
   await famille.selectOption(FAM);
-  await enfant.locator(`option[value="${HUGO.id}"]`).waitFor({ state: "attached" });
+  await p.page.getByTestId(`child-pill-${HUGO.id}`).waitFor();
   // Aller-retour rapide : la réponse de la seconde famille arrive APRÈS le retour à la première.
   await famille.selectOption(FAM2.id);
   await famille.selectOption(FAM);
   await pause(3_500);
-  p.verifie(await enfant.inputValue().catch(() => "") === LEA.id && await enfant.locator(`option[value="${LEA2.id}"]`).count() === 0,
+  p.verifie(await p.page.getByTestId(`child-pill-${LEA.id}`).count() === 1 && await p.page.getByTestId(`child-pill-${LEA2.id}`).count() === 0,
     "réponse tardive de l'autre famille : ignorée, les enfants affichés sont ceux de la famille choisie");
   await famille.selectOption(FAM3.id);
   p.verifie(await p.page.locator("#main").getByText("Ajoutez un enfant").waitFor({ timeout: 5 * SEC }).then(() => true, () => false),
@@ -1008,9 +1010,10 @@ cas("morceau", "Page ouverte depuis l'alerte SOS après une publication : elle s
   await p.page.locator(".sos-alarm").getByRole("button", { name: "Voir le SOS" }).click();
   p.verifie(await p.page.waitForFunction(() => window.__marque !== true && document.querySelector("#sos-history, #main .card")).then(() => true, () => false),
     "le code de la page a disparu du site : la console se recharge pour l'ouvrir");
-  await p.page.locator("#child-picker").waitFor();
+  await p.page.getByTestId("child-bar").waitFor();
   p.verifie(await versionAffichee(p.page) === 2 && p.dossier.pages.length === 2, `une seule fois, sur la nouvelle version (${p.dossier.pages.length - 1} rechargement(s))`);
-  p.verifie(await p.page.locator("#family-picker").inputValue() === FAM2.id && await p.page.locator("#child-picker").inputValue() === HUGO2.id,
+  const actifSos = await p.page.evaluate(() => document.querySelector('[data-testid="child-bar"] [data-child-id][aria-pressed="true"]')?.getAttribute("data-child-id") ?? "");
+  p.verifie(await p.page.locator("#family-picker").inputValue() === FAM2.id && actifSos === HUGO2.id,
     "c'est bien la famille et l'enfant du SOS qui sont affichés");
   p.verifie(await p.page.locator(".sos-alarm").isVisible(), "l'alerte SOS est toujours là");
 });
@@ -1029,8 +1032,10 @@ cas("morceau-coupe", "Même chose, site injoignable : la console reste et propos
   p.dossier.coupe = false;
   await reessayer.click().catch(() => {});
   await p.page.waitForFunction(() => window.__marque !== true).catch(() => {});
-  p.verifie(await p.page.locator("#child-picker").waitFor().then(() => true, () => false) && await versionAffichee(p.page) === 2
-    && await p.page.locator("#child-picker").inputValue() === HUGO.id, "le site répond de nouveau, « Réessayer » : la page de Hugo s'ouvre");
+  const okBarre = await p.page.getByTestId("child-bar").waitFor().then(() => true, () => false);
+  const actifCoupe = await p.page.evaluate(() => document.querySelector('[data-testid="child-bar"] [data-child-id][aria-pressed="true"]')?.getAttribute("data-child-id") ?? "");
+  p.verifie(okBarre && await versionAffichee(p.page) === 2
+    && actifCoupe === HUGO.id, "le site répond de nouveau, « Réessayer » : la page de Hugo s'ouvre");
 });
 
 cas("stockage", "Navigateur sans mémoire d'onglet : jamais de rechargement tout seul, mais un bouton", async (c) => {

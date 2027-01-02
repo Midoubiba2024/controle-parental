@@ -449,7 +449,11 @@ try {
     const page = await context.newPage();
     await page.goto(`${base}?alert=sos&sos=${debut}`);
     await page.locator("#sos-history").waitFor({ timeout: 5000 });
-    await page.waitForFunction((id) => document.querySelector("#child-picker")?.value === id, enfant, { timeout: 5000 });
+    await page.waitForFunction(
+      (id) => document.querySelector('[data-testid="child-bar"] [data-child-id][aria-pressed="true"]')?.getAttribute("data-child-id") === id,
+      enfant,
+      { timeout: 5000 },
+    );
     if (attendu === "hugo") await page.locator('#sos-history button[aria-expanded="true"]').waitFor({ timeout: 5000 });
     else assert.equal(await page.locator('#sos-history button[aria-expanded="true"]').count(), 0);
     assert.equal(new URL(page.url()).search, "");
