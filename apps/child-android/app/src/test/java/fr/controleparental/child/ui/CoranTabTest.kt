@@ -470,6 +470,70 @@ class CoranTabTest {
         assertEquals(0, combien("coran-sourate-suivante"))
     }
 
+    @Test fun souratePrecedenteDepuisLaFin() {
+        afficher(CoranFixtures.ui().copy(open = 3, bookMode = true))
+        val chapitre = ui!!.index.sura(2)
+        val derniere = ui!!.library!!.pages(chapitre).last()
+        val lien = compose.onNodeWithTag("coran-sourate-precedente")
+        val page = compose.onNodeWithTag("coran-livre").fetchSemanticsNode().boundsInRoot
+        assertTrue(lien.fetchSemanticsNode().boundsInRoot.top >= page.bottom)
+        lien.performClick()
+        compose.waitForIdle()
+        assertEquals(2, ui!!.open)
+        assertEquals(null, ui!!.selection)
+        compose.onNodeWithTag("coran-aya-" + derniere.first).assertIsDisplayed()
+        compose.onNodeWithTag("coran-page-suivante").assertIsNotEnabled()
+    }
+
+    @Test @Config(qualifiers = "fr-rFR-w1200dp-h850dp-land-mdpi")
+    fun doublePageJour() = doublePage(false)
+
+    @Test @Config(qualifiers = "fr-rFR-w1200dp-h850dp-land-mdpi")
+    fun doublePageNuit() = doublePage(true)
+
+    private fun doublePage(nuit: Boolean) {
+        val mode = if (nuit) "sombre" else "clair"
+        ui = CoranFixtures.ui().copy(open = 67, bookMode = true, selection = 3..3)
+        compose.setContent {
+            ChildTheme(darkTheme = nuit) {
+                androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                    CoranTab(ui!!, gestes)
+                }
+            }
+        }
+        fun verifier() {
+            val droite = compose.onNodeWithTag("coran-page-contenu-0").assertIsDisplayed()
+            val gauche = compose.onNodeWithTag("coran-page-contenu-1").assertIsDisplayed()
+            assertTrue(droite.fetchSemanticsNode().boundsInRoot.left >= gauche.fetchSemanticsNode().boundsInRoot.right)
+            compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_pages_pair, 562, 563))
+        }
+        verifier()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-double-$mode.png")
+        compose.onNodeWithTag("coran-grand").performClick()
+        verifier()
+        compose.onNodeWithTag("coran-urgence").assertIsDisplayed()
+        compose.onNodeWithTag("coran-sortir").assertIsDisplayed()
+        compose.onNodeWithTag("coran-plein-ecran").captureRoboImage("build/outputs/roborazzi/coran-grand-double-$mode.png")
+        compose.onNodeWithTag("coran-page-suivante").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-page-contenu-2").assertIsDisplayed()
+        compose.onNodeWithTag("coran-sortir").assertIsDisplayed().performClick()
+    }
+
+    @Test @Config(qualifiers = "fr-rFR-w640dp-h320dp-land-mdpi")
+    fun commandesUrgenceEnPaysageEtTexteDouble() {
+        ui = CoranFixtures.ui().copy(open = 2, bookMode = true)
+        compose.setContent {
+            ChildTheme {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) { CoranTab(ui!!, gestes) }
+            }
+        }
+        compose.onNodeWithTag("coran-grand").performClick()
+        compose.onNodeWithTag("coran-urgence").assertIsDisplayed()
+        compose.onNodeWithTag("coran-livre").assertIsDisplayed()
+        compose.onNodeWithTag("coran-sortir").assertIsDisplayed().performClick()
+    }
+
     @Test fun tempsSeulementPendantLaLectureEcranAllume() {
         val clock = ReadingClock(4000)
         assertEquals(4000L, clock.sample(0, true, true))

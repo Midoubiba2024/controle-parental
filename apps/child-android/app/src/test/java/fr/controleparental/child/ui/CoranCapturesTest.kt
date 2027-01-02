@@ -8,6 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -54,6 +57,14 @@ class CoranCapturesTest(private val scenario: Scenario) {
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/${scenario.name}.png")
+        if (scenario.bookMode) {
+            compose.onNodeWithTag("coran-grand").performClick()
+            compose.onNodeWithTag("coran-sortir").assertIsDisplayed()
+            compose.onNodeWithTag("coran-urgence").assertIsDisplayed()
+            compose.onNodeWithTag("coran-plein-ecran").captureRoboImage(
+                "build/outputs/roborazzi/grand-" + scenario.name + ".png",
+            )
+        }
     }
 
     companion object {
@@ -80,6 +91,7 @@ class CoranCapturesTest(private val scenario: Scenario) {
                 }
             }
             for ((mode, dark, scale) in modes) {
+                out += arrayOf(Scenario("coran-livre-mulk-$mode", 67, dark, scale, bookMode = true))
                 out += arrayOf(Scenario("coran-livre-baqara-1-5-$mode", 2, dark, scale, bookMode = true))
             }
             out += arrayOf(Scenario("coran-livre-fatiha-clair-100", 1, false, 1f, bookMode = true))

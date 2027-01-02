@@ -77,7 +77,8 @@ export default {
         await attendre(tel, "coran-numero-page");
         await toucher(tel, "coran-grand");
         await attendre(tel, "coran-sortir");
-        await tel.capture("coran-grand", "Lecture en grand, Sortir reste accessible");
+        await attendre(tel, "coran-urgence");
+        await tel.capture("coran-grand", "Lecture en grand, Sortir et le 112 restent accessibles");
         await toucher(tel, "coran-sortir");
         await attendre(tel, "coran-numero-page");
         await toucher(tel, "coran-mode-livre-lecteur");
