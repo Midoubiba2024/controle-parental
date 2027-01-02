@@ -141,6 +141,8 @@ export function NotificationSettings({ userId, tour, onEtat }: {
     // Abonnement expiré : une nouvelle adresse est demandée tout de suite (une seule
     // fois), au lieu de renvoyer le parent vers un bouton qui réactiverait l'adresse morte.
     const renewed = res === "gone" && (await syncSubscription(caps?.vapid_public_key ?? null)) === "receiving";
+    // Liste relue AVANT de rendre le bouton : sinon un second essai rapide partait vers l'ancienne adresse.
+    if (renewed) await refresh();
     setBusy(null);
     const text: Record<TestResult, string> = {
       sent: t("views.settings.notifications.testSent"),
@@ -151,7 +153,7 @@ export function NotificationSettings({ userId, tour, onEtat }: {
       rate_limited: t("errors.rateLimited"),
     };
     setNotice({ tone: res === "sent" || renewed ? "ok" : "error", text: text[res] });
-    await refresh();
+    if (!renewed) await refresh();
   }
 
   async function setPref(type: AlertType, patch: { push_enabled?: boolean; email_enabled?: boolean }) {
