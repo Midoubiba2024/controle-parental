@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lot 1 « charpente » — Comparaison maquettes vs application réelle</title>
+<style>
+  :root {
+    --bg: #FAF6EF;
+    --surface: #FFFDF9;
+    --ink: #22343E;
+    --muted: #556670;
+    --border: #E2D7C5;
+    --accent: #2D4956;
+    --accent-soft: #E4EEF2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 32px 48px;
+    background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+  header {
+    max-width: 1520px; margin: 0 auto 28px;
+    padding-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lead { margin: 0; color: var(--muted); font-size: 15px; }
+  .section {
+    max-width: 1520px; margin: 0 auto 32px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+    padding: 20px 22px;
+  }
+  .section h2 { margin: 0 0 4px; font-size: 19px; }
+  .section .note { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  .pair {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start;
+  }
+  .pair.phones {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  figure {
+    margin: 0; display: flex; flex-direction: column; gap: 8px;
+  }
+  figcaption {
+    font-size: 13px; font-weight: 700; color: var(--accent);
+    background: var(--accent-soft); padding: 5px 10px; border-radius: 8px; width: fit-content;
+  }
+  figcaption.real { background: #E5F2E9; color: #1F6339; }
+  img {
+    width: 100%; height: auto; display: block;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: #fff;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Lot 1 « charpente » — Captures réelles comparées aux maquettes</h1>
+    <p class="lead">Données fictives uniquement (famille DURAND, Léa et Hugo). Toutes les captures réelles sont issues du build de <code>apps/parent-web</code> piloté par <code>e2e/charpente.mjs</code>.</p>
+  </header>
+
+  <section class="section">
+    <h2>1. Accueil court sur « Tous » — Ordinateur 1440 px (Clair)</h2>
+    <p class="note">Sans bandeau « MAQUETTE » ni étiquette SOS fantôme. Hugo sans limite affiche « 40 min aujourd’hui » sans barre ni « / », et sans point sur la carte car son partage est coupé.</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette validée (2e clair)</figcaption>
+        <img src="../2e-accueil-court/accueil-court-ordinateur-clair.png" alt="Maquette accueil court ordinateur clair" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle (build Lot 1)</figcaption>
+        <img src="./reel-accueil-court-ordinateur-clair.png" alt="Capture réelle accueil court ordinateur clair" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>2. Accueil court sur « Tous » — Ordinateur 1440 px (Sombre)</h2>
+    <p class="note">Mode sombre « Amana de nuit », contrastes AA vérifiés sur les cartes, les boutons enfants et la carte Leaflet.</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette validée (2e sombre)</figcaption>
+        <img src="../2e-accueil-court/accueil-court-ordinateur-sombre.png" alt="Maquette accueil court ordinateur sombre" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle (build Lot 1)</figcaption>
+        <img src="./reel-accueil-court-ordinateur-sombre.png" alt="Capture réelle accueil court ordinateur sombre" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>3. Accueil court sur « Tous » — Téléphone 390 px (Clair et Sombre)</h2>
+    <p class="note">En-tête allégé (Menu, Date et heure toujours visibles hors du menu, Actualiser, Alertes), toutes cibles ≥ 44 px, zéro débordement à 320 / 390 px.</p>
+    <div class="pair phones">
+      <figure>
+        <figcaption>Maquette 2e (Clair)</figcaption>
+        <img src="../2e-accueil-court/accueil-court-telephone-clair.png" alt="Maquette accueil court téléphone clair" />
+      </figure>
+      <figure>
+        <figcaption class="real">Réel Lot 1 (Clair)</figcaption>
+        <img src="./reel-accueil-court-telephone-clair.png" alt="Capture réelle accueil court téléphone clair" />
+      </figure>
+      <figure>
+        <figcaption>Maquette 2e (Sombre)</figcaption>
+        <img src="../2e-accueil-court/accueil-court-telephone-sombre.png" alt="Maquette accueil court téléphone sombre" />
+      </figure>
+      <figure>
+        <figcaption class="real">Réel Lot 1 (Sombre)</figcaption>
+        <img src="./reel-accueil-court-telephone-sombre.png" alt="Capture réelle accueil court téléphone sombre" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>4. Détail d’un enfant, tuile « Temps total d’écran » (Audit #7) et bandeau de contexte</h2>
+    <p class="note">Bandeau teinté « Vous réglez le téléphone de Léa » + bouton « Vue « Tous » », écart 1 h 24 / 2 h vs 2 h 05 expliqué d’emblée, sélecteur de période compact « Plus ▾ ».</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette audit (#7)</figcaption>
+        <img src="../1-audit-parent/apres/r07-tuiles-accueil-apres.png" alt="Maquette tuiles accueil" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle (détail Léa)</figcaption>
+        <img src="./reel-detail-enfant-ordinateur-clair.png" alt="Capture réelle détail enfant" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>5. Sélecteur de période « Plus ▾ » (Audit #6) et Applications installées (décision parent)</h2>
+    <p class="note">Le compteur « Applications installées » passe en haut de la page Applications ; « Hier » et « 15 jours » restent accessibles dans « Plus ».</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette audit (#6)</figcaption>
+        <img src="../1-audit-parent/apres/r06-selecteur-periode-apres.png" alt="Maquette sélecteur période" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle (Applications, 15 jours actif)</figcaption>
+        <img src="./reel-applications-ordinateur-clair.png" alt="Capture réelle page Applications" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>6. Enfant sans téléphone relié (Audit #12)</h2>
+    <p class="note">Une seule carte guidée « Reliez le téléphone de Léa » avec bouton direct « Créer un code d’appairage » au lieu de 4 tuiles vides.</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette audit (#12)</figcaption>
+        <img src="../1-audit-parent/apres/r12-etats-vide-erreur-apres.png" alt="Maquette sans appareil" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle (sans appareil relié)</figcaption>
+        <img src="./reel-sans-telephone-ordinateur-clair.png" alt="Capture réelle sans téléphone" />
+      </figure>
+    </div>
+  </section>
+</body>
+</html>
