@@ -26,6 +26,9 @@ export interface LocationData extends Saving<LocationSettings> {
   sos: SosEvent[];                 // épisodes SOS récents
   alerts: SafetyAlert[];           // alertes (batterie faible…)
   devices: Device[];
+  settingsRead: boolean;
+  fixesRead: boolean;
+  eventsRead: boolean;
   loading: boolean;
   error: string | null;
   live: boolean;                   // le canal Realtime est-il connecté ?
@@ -70,6 +73,9 @@ export function useLocation(familyId: string, childId: string | null): LocationD
   const sos = useMemo(() => sosRead.filter((s) => !erasedSos.includes(s.id)), [sosRead, erasedSos]);
   const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [settingsRead, setSettingsRead] = useState(false);
+  const [fixesRead, setFixesRead] = useState(false);
+  const [eventsRead, setEventsRead] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
@@ -104,8 +110,12 @@ export function useLocation(familyId: string, childId: string | null): LocationD
     ]), ([se, fx, gf, ev, so, al, dv], n) => {
       if (childRef.current !== childId) return false;   // sélection changée → on jette ce résultat (vie privée)
 
-      // location_settings : une erreur réseau ne doit pas écraser un réglage connu.
-      setError(se.error ? errorMessage(se.error) : null);
+      // Une erreur réseau ne doit jamais écraser un réglage connu ni afficher un faux zéro.
+      const firstErr = se.error ?? fx.error ?? gf.error ?? ev.error ?? so.error ?? dv.error;
+      setError(firstErr ? errorMessage(firstErr) : null);
+      setSettingsRead(!se.error);
+      setFixesRead(!fx.error);
+      setEventsRead(!ev.error);
       if (!se.error) { setSettings((se.data as LocationSettings) ?? null); chosen.read(n); }
       if (!fx.error) setFixes(mergeFixes(fx.data as LocationFix[], received.current.fixes));
       if (!gf.error) setGeofences(gf.data as Geofence[]);
@@ -223,6 +233,7 @@ export function useLocation(familyId: string, childId: string | null): LocationD
 
   return {
     settings: chosen.over(settings, DEFAULT_SETTINGS), fixes, geofences, events, sos, alerts, devices,
+    settingsRead, fixesRead, eventsRead,
     loading, error, live, reload: load, refresh, ...saving,
   };
 }

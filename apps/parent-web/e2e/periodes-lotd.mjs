@@ -38,6 +38,7 @@ try {
   // 1. Internet & sites : journal des sites
   {
     const { page, erreurs, fermer } = await app.ouvrir(creerServeur(), "filter", { taille: { width: 1280, height: 900 } });
+    await page.locator("#filter-journal > summary").click();
     const grp = page.getByRole("group", { name: "Période du journal des sites" });
     await verifierSelecteur(page, grp, true);
     for (const width of [1280, 390]) {
@@ -76,6 +77,7 @@ try {
     assert.equal(await mapGrp.getByRole("button").first().getAttribute("aria-pressed"), "true", "carte : Aujourd'hui par défaut");
     await page.getByRole("button", { name: "Jour précédent" }).waitFor();
 
+    await page.locator("#location-history-drawer > summary").click();
     const tripsGrp = page.getByRole("group", { name: "Période de l’historique des trajets" });
     await verifierSelecteur(page, tripsGrp, false);
 

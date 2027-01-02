@@ -57,6 +57,13 @@ async function jouer({ nom, vue, preparer, essai, options }) {
   let ouverte = null;
   try {
     ouverte = await app.ouvrir(serveur, vue, { style: STYLE, ...options });
+    // Page « Internet & sites » repliée en tiroirs par défaut (Audit #4) : déplier pour les essais de contenu.
+    if (vue === "filter") {
+      for (const id of ["filter-categories", "filter-lists", "filter-safesearch", "filter-journal"]) {
+        const s = ouverte.page.locator(`#${id}:not([open]) > summary`);
+        if (await s.count()) await s.click();
+      }
+    }
     await essai({ s: serveur, page: ouverte.page });
     egal(ouverte.erreurs.join(" | "), "", "aucune erreur dans la page");
     console.log(`✓ ${nom}`);
@@ -284,11 +291,14 @@ const politique = (s) => s.tables.filter_policy[0];
 // Demande du parent du 25/12/2026 : « Renforcé » choisi dans la fiche de l'enfant redevenait « Standard » en
 // revenant sur la page. Ce n'était pas un réglage, seulement le mode du prochain code d'appairage.
 cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android et le code reste Standard", "family", (t) => { t.device_status[0].is_device_owner = false; }, async ({ s, page }) => {
+  // Sur téléphone (< 768 px), la fiche complète de l'enfant est dans l'onglet « Enfants ».
+  const tabChildren = page.getByTestId("family-tab-children");
+  if (await tabChildren.isVisible().catch(() => false)) await tabChildren.click();
   const reel = page.getByTestId("current-mode");
   egal((await reel.innerText()).replace(/\s+/g, " "), "Mode du téléphone : Standard", "mode du téléphone relié");
   egal(await page.locator('select[id^="mode-"], option[value="reinforced"]').count(), 0, "aucun choix de mode");
-  verifier(await page.getByText(/toujours en mode Standard/).isVisible(), "mode du prochain appairage");
   egal(await page.getByText(/remettre le téléphone à zéro/).count(), 0, "aucune invitation à effacer le téléphone");
+  await page.getByTestId("device-details-toggle").first().click();
   await page.getByRole("button", { name: "Passer en mode Renforcé" }).click();
   for (const texte of [/Le 112/, /synchronisation/, /câble de données/]) {
     await page.getByText(texte).first().waitFor();
@@ -310,8 +320,9 @@ cas("Famille : la fiche dit le vrai mode du téléphone, le guide attend Android
   await page.getByText(/Mode Renforcé actif/).waitFor({ timeout: 15000 });
   egal(await lien.count(), 0, "fermeture automatique du guide");
   egal(propre(await reel.innerText()), "Mode du téléphone : Renforcé", "confirmation Android");
-  await page.getByRole("button", { name: "Générer un code d’appairage" }).click();
+  await page.getByTestId("pair-device").click();
   await jusquA(() => s.recues("RPC pairing_start").length === 1, "code demandé");
+  verifier(await page.getByText(/toujours en mode Standard/).isVisible(), "mode du prochain appairage affiché avec le code");
   egal(s.recues("RPC pairing_start")[0].corps.p_mode, "standard", "mode envoyé avec le code");
 });
 
@@ -536,7 +547,7 @@ const demandeSite = (t) => {
   t.requests.push({ id: "req-site", family_id: FAM, child_id: CHILD, device_id: DEV, kind: "browse", payload: { domain: "exemple.fr" },
     status: "pending", child_note: null, parent_note: null, decided_by: null, decided_at: null, created_at: il(5 * MIN) });
 };
-const demandesAcces = (page) => page.locator(".card", { has: page.getByRole("heading", { name: /Demandes d’accès/ }) });
+const demandesAcces = (page) => page.locator("#filter-requests");
 
 cas("Filtrage : demande d'accès changée entre-temps → message gardé, journal inchangé", "filter", demandeSite, async ({ s, page }) => {
   await deuxPages(page);
@@ -904,6 +915,7 @@ cas("Localisation : le jour choisi est remis à jour quand on l'efface, sans que
   const jours = page.locator(".card .seg button");
   await jours.nth(2).click();
   egal(await jours.nth(2).getAttribute("aria-pressed"), "true", "jour choisi");
+  await page.locator("#location-history-drawer > summary").click();
   const outils = barre(page, "locations");
   await page.locator("#positions-history input.row-check").nth(1).check();
   await amener(page, outils, 250);
@@ -918,6 +930,7 @@ cas("Localisation : le jour choisi est remis à jour quand on l'efface, sans que
 
 cas("Localisation : tout effacer garde la barre, son message et la page en place", "location",
   (t) => { troisJours(t); t.geofences = []; }, async ({ s, page }) => {
+    await page.locator("#location-history-drawer > summary").click();
     const outils = barre(page, "locations");
     await amener(page, outils, 250);
     const relecture = s.retenir("GET location_fixes");
@@ -934,6 +947,7 @@ cas("Localisation : tout effacer garde la barre, son message et la page en place
   });
 
 cas("Localisation : effacer les entrées et sorties garde la barre et son message", "location", null, async ({ page }) => {
+  await page.locator("#location-zones-drawer > summary").click();
   const outils = barre(page, "zones");
   await amener(page, outils, 250);
   const avant = await toutEffacer(outils);
@@ -1028,10 +1042,16 @@ for (const [vue, sorte, texte, preparer] of [
 
 /* ======================= Localisation : partage de position ======================= */
 // La carte était dans « Sécurité / SOS » jusqu'au 27/12/2026 (demande du parent).
-const partage = (page) => page.locator(".card", { has: page.getByRole("heading", { name: /^Partage de position/ }) });
+const partage = (page) => page.locator("#location-settings-drawer");
+const ouvrirPartage = async (page) => {
+  const d = page.locator("#location-settings-drawer");
+  await d.locator("> summary").waitFor();
+  if (!(await d.evaluate((el) => el.open))) await d.locator("> summary").click();
+};
 const reglagePosition = (s) => s.tables.location_settings[0];
 
 cas("Localisation : précision et conservation changent tout de suite, l'une après l'autre", "location", null, async ({ s, page }) => {
+  await ouvrirPartage(page);
   const envoi = s.retenir("POST location_settings", { moment: "avant", fois: 1 });
   const precision = partage(page).getByLabel("Précision");
   const garder = partage(page).getByLabel("Conservation");
@@ -1050,6 +1070,7 @@ cas("Localisation : précision et conservation changent tout de suite, l'une apr
 });
 
 cas("Localisation : fréquence de la position affichée tout de suite, sans perdre le focus", "location", null, async ({ s, page }) => {
+  await ouvrirPartage(page);
   const envoi = s.retenir("POST location_settings", { moment: "avant", fois: 1 });
   const frequence = partage(page).getByLabel("Fréquence");
   await frequence.focus();
@@ -1063,6 +1084,7 @@ cas("Localisation : fréquence de la position affichée tout de suite, sans perd
 });
 
 cas("Localisation : réglage de position refusé → retour à la valeur du serveur, message à côté", "location", null, async ({ s, page }) => {
+  await ouvrirPartage(page);
   s.refuser("POST location_settings", { ...REFUS, fois: 1 });
   const mode = partage(page).getByLabel("Mode de partage");
   await mode.selectOption("off");
@@ -1080,6 +1102,7 @@ cas("Sécurité / SOS : plus de carte « Partage de position » (elle est dans L
 });
 
 cas("Localisation : « Partage de position » sous la carte, avec ses quatre réglages", "location", null, async ({ page }) => {
+  await ouvrirPartage(page);
   await partage(page).getByLabel("Mode de partage").waitFor();
   const [carte, reglage] = [await page.locator(".map-frame").first().boundingBox(), await partage(page).boundingBox()];
   verifier(reglage.y > carte.y + carte.height, "le réglage du partage n'est pas sous la carte");
@@ -1578,6 +1601,11 @@ cas("SOS : une relecture partie avant « Aide en route » et arrivée après ne 
 
 /* ------------------------- Fréquence des relevés (Famille) ----------------- */
 cas("Fréquence des relevés : affichée tout de suite, focus gardé, retour à l'ancienne valeur en cas d'échec", "family", null, async ({ s, page }) => {
+  const tabChildren = page.getByTestId("family-tab-children");
+  if (await tabChildren.isVisible().catch(() => false)) await tabChildren.click();
+  const drawer = page.getByTestId("child-settings-drawer").first();
+  await drawer.waitFor();
+  if (!(await drawer.evaluate((d) => d.open))) await drawer.locator("summary").first().click();
   const frequence = page.getByLabel(/Fréquence|relevé/i).and(page.locator("select")).first();
   await frequence.waitFor();
   const envoi = s.retenir("RPC set_report_interval", { moment: "avant", fois: 1 });

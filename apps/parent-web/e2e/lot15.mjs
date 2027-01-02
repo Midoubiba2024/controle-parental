@@ -651,6 +651,7 @@ try {
     await page.getByRole("button", { name: "Donner le rôle « Tuteur » à parent2@exemple.fr" }).click();
     await settle(page);
     expect(calls(st, "family_member_set_role")[0]?.body?.p_role === "guardian", "rôle appliqué au bouton « Changer le rôle »");
+    await page.getByTestId("open-invite").click();
     await page.getByLabel("Adresse e-mail de la personne").fill(" Parent2@Exemple.fr ");
     await page.locator("#invite-role").selectOption("guardian");
     await page.getByRole("button", { name: "Créer l’invitation" }).click();
@@ -669,7 +670,8 @@ try {
     expect(inv?.p_family_id === FAM && inv?.p_role === "guardian", "invitation : famille et rôle envoyés");
     expect(await page.getByText("tiers@exemple.fr · Tuteur").isVisible(), "invitations en attente listées");
 
-    // Journal.
+    // Journal (dans le tiroir « Historique des changements »).
+    await page.getByTestId("journal-drawer").locator("> summary").click();
     const journal = page.getByTestId("journal");
     expect(await journal.getByText("Verrouillage de l’appareil demandé").isVisible(), "libellé français d'une commande");
     expect(await journal.getByText("pour Léa").first().isVisible(), "enfant concerné affiché");
@@ -694,7 +696,7 @@ try {
     const attest = page.getByTestId("attest-box");
     await attest.waitFor();
     expect(await attest.isVisible(), "attestation demandée pour l'enfant créé avant le lot");
-    expect(await hugoCard.getByText("Générer un code d’appairage").count() === 0,
+    expect(await hugoCard.getByTestId("pair-device").count() === 0,
       "sans attestation : aucun bouton d'appairage pour cet enfant (le serveur refuserait de toute façon)");
     const confirm = attest.getByRole("button", { name: "Confirmer" });
     expect(await confirm.isDisabled(), "attestation : les deux cases sont exigées");
@@ -704,7 +706,7 @@ try {
     await settle(page);
     const at = calls(st, "child_attest")[0]?.body;
     expect(at?.p_child_id === "child-old" && LEGAL_VERSION && at?.p_attestation?.version === LEGAL_VERSION && /^[0-9a-f]{64}$/.test(at?.p_attestation?.text_hash ?? ""), "attestation versionnée et empreinte des textes envoyées");
-    expect(await hugoCard.getByText("Générer un code d’appairage").count() === 1, "après l'attestation : appairage proposé pour cet enfant");
+    expect(await hugoCard.getByTestId("pair-device").count() === 1, "après l'attestation : appairage proposé pour cet enfant");
 
     // Modification du profil.
     await page.getByRole("button", { name: "Modifier le profil de Léa" }).click();
@@ -776,14 +778,16 @@ try {
     const metas = page.getByTestId("device-meta");
     await metas.first().waitFor({ timeout: 15_000 });
     expect(await metas.count() === 2, "les deux téléphones sont listés");
-    expect((await page.getByTestId("device-presence").first().innerText()).trim() === "actif", "le téléphone actif en premier");
-    expect(/muet/.test(await page.getByTestId("device-presence").nth(1).innerText()), "l'ancien, muet, en bas");
-    expect(await page.getByText(/^SM-E2E01 · appairé le /).count() >= 2, "même modèle : suffixe « appairé le … » sur les deux");
-    expect(/Appairé le .*Dernières nouvelles : /.test(await metas.first().innerText()), "date d'appairage et dernières nouvelles affichées");
+    // Lot 2 (2a + Audit #5) : l'appareil à vérifier (muet) passe en premier, le téléphone actif en second.
+    expect(/Sans nouvelles/.test(await page.getByTestId("device-presence").first().innerText()), "l'ancien, muet, passe en premier (à vérifier)");
+    expect(/En ligne/.test(await page.getByTestId("device-presence").nth(1).innerText()), "le téléphone en ligne en second");
+    expect(await page.getByText(/^SM-E2E01 · relié le /).count() >= 2, "même modèle : suffixe « relié le … » sur les deux");
+    expect(/Relié le .*Dernières nouvelles : /.test(await metas.first().textContent()), "date de liaison et dernières nouvelles affichées");
     expect(await page.getByTestId("device-silent-suggest").isVisible(), "retrait proposé pour le téléphone muet depuis 2 jours");
     await shot(page, "famille-deux-memes-modeles");
 
-    // Le parent ouvre le retrait du téléphone EN SERVICE (le premier) : avertissement.
+    // Le parent ouvre « Détails & options » puis le retrait du téléphone EN SERVICE (le second) : avertissement.
+    await page.getByTestId("device-card").nth(1).getByTestId("device-details-toggle").click();
     await page.getByRole("button", { name: /^Retirer l’appareil SM-E2E01/ }).first().click();
     const warn = page.getByTestId("device-revoke-warning");
     await warn.waitFor({ timeout: 5_000 });
@@ -905,6 +909,7 @@ try {
     });
     const { context, page, errors } = await open(st, { view: "family" });
     await page.getByTestId("members-card").getByText("parent2@exemple.fr").first().waitFor();
+    await page.getByTestId("open-invite").click();
     await page.getByLabel("Adresse e-mail de la personne").fill("parent2@exemple.fr");
     await page.getByRole("button", { name: "Créer l’invitation" }).click();
     await page.getByTestId("invite-ticket").waitFor();

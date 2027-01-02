@@ -405,9 +405,19 @@ try {
     await avancer(page, etat, 5 * MIN);
     assert.ok(etat.battements.slice(n).length >= 10 && etat.battements.slice(n).every((b) => b.rapide));
     ok("« Règles d'accès », 5 minutes sans geste : la relève rapide reste demandée, comme avant");
+    // Les deux battements de la minute comptée doivent tomber loin de ses bords (vers 20 s et 50 s).
+    // Au hasard, l'un pouvait partir au tout dernier instant : la page ne l'appelle qu'après avoir
+    // relu sa session, il n'était pas encore arrivé au moment du compte. Le dernier reste à moins de
+    // 15 s de la fin (délai d'abandon) : même parti en retard, il arrive.
+    const dernier = etat.battements.length;
+    for (let s = 0; s < 40 && etat.battements.length === dernier; s++) await avancer(page, etat, S);
+    assert.equal(etat.battements.length, dernier + 1, "un battement pour caler la minute");
+    await avancer(page, etat, 10 * S);
     n = etat.battements.length;
     await page.locator('.sidebar .nav-item', { hasText: "Accueil" }).click();
     await avancer(page, etat, 60 * S);
+    await attendre(() => etat.battements.length >= n + 2, "les deux battements de la minute");
+    await page.waitForTimeout(200);
     assert.deepEqual(etat.battements.slice(n), [{ enfant: LEA, rapide: true }, { enfant: LEA, rapide: true }]);
     ok("en quittant la page : aucun battement de plus, et la relève rapide reste demandée tant que le parent est actif");
     await avancer(page, etat, 2 * MIN);

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lot 2 « pages » — Comparaison maquettes vs application réelle (Léa, Hugo et Inès)</title>
+<style>
+  :root {
+    --bg: #FAF6EF;
+    --surface: #FFFDF9;
+    --ink: #22343E;
+    --muted: #556670;
+    --border: #E2D7C5;
+    --accent: #2D4956;
+    --accent-soft: #E4EEF2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 32px 48px;
+    background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+  header {
+    max-width: 1520px; margin: 0 auto 28px;
+    padding-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lead { margin: 0; color: var(--muted); font-size: 15px; }
+  .section {
+    max-width: 1520px; margin: 0 auto 32px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+    padding: 20px 22px;
+  }
+  .section h2 { margin: 0 0 4px; font-size: 19px; }
+  .section .note { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  .pair {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start;
+  }
+  .pair.phones {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  figcaption {
+    font-size: 13px; font-weight: 700; color: var(--accent);
+    background: var(--accent-soft); padding: 5px 10px; border-radius: 8px; width: fit-content;
+  }
+  figcaption.real { background: #E5F2E9; color: #1F6339; }
+  img {
+    width: 100%; height: auto; display: block;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: #fff;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Lot 2 « pages » — Captures réelles (Léa, Hugo et Inès) comparées aux maquettes</h1>
+    <p class="lead">Données fictives uniquement (famille DURAND : Léa, Hugo et Inès). Toutes les captures réelles proviennent du build de <code>apps/parent-web</code> piloté par <code>e2e/pages-lot2.mjs</code>.</p>
+  </header>
+
+  <section class="section">
+    <h2>Page 1 — Famille &amp; appareils (2a + Audit #5) — Ordinateur 1440 px</h2>
+    <p class="note">Grandes fiches par enfant dès 768 px, appareil à vérifier en premier (Tablette de Léa), « Retirer » rangé dans Détails &amp; options, réveil instantané lisible (Actif, En cours, En attente).</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette validée (2a ordinateur)</figcaption>
+        <img src="../2a-famille-appareils/version-choisie-ordinateur.png" alt="Maquette Famille ordinateur" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 1440 px (Clair)</figcaption>
+        <img src="./reel-famille-1440-clair.png" alt="Capture réelle Famille 1440 clair" />
+      </figure>
+    </div>
+    <div class="pair" style="margin-top: 18px;">
+      <figure>
+        <figcaption class="real">Application réelle — 1440 px (Sombre)</figcaption>
+        <img src="./reel-famille-1440-sombre.png" alt="Capture réelle Famille 1440 sombre" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Page 1 — Famille &amp; appareils (2a + Audit #5) — Téléphone 390 px</h2>
+    <p class="note">Petites cartes par appareil sous 768 px avec 3 onglets (Appareils / Enfants / Adultes), filtre « À vérifier » masqué quand tout va bien, Tablette de Léa en premier.</p>
+    <div class="pair phones">
+      <figure>
+        <figcaption>Maquette validée (2a téléphone)</figcaption>
+        <img src="../2a-famille-appareils/version-choisie-telephone.png" alt="Maquette Famille téléphone" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 390 px (Clair)</figcaption>
+        <img src="./reel-famille-390-clair.png" alt="Capture réelle Famille 390 clair" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 390 px (Sombre)</figcaption>
+        <img src="./reel-famille-390-sombre.png" alt="Capture réelle Famille 390 sombre" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Page 2 — Internet &amp; sites (Audit #4, r04) — Ordinateur 1440 px &amp; Téléphone 390 px</h2>
+    <p class="note">Protection Internet et niveaux en tête, puis 5 tiroirs repliables avec résumés vivants (catégories, listes, recherche sécurisée, journal, demandes).</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette validée (r04)</figcaption>
+        <img src="../1-audit-parent/apres/r04-internet-tiroirs-apres.png" alt="Maquette Internet en tiroirs" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 1440 px (Clair)</figcaption>
+        <img src="./reel-internet-1440-clair.png" alt="Capture réelle Internet 1440 clair" />
+      </figure>
+    </div>
+    <div class="pair phones" style="margin-top: 18px;">
+      <figure>
+        <figcaption class="real">Application réelle — 1440 px (Sombre)</figcaption>
+        <img src="./reel-internet-1440-sombre.png" alt="Capture réelle Internet 1440 sombre" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 390 px (Clair)</figcaption>
+        <img src="./reel-internet-390-clair.png" alt="Capture réelle Internet 390 clair" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 390 px (Sombre)</figcaption>
+        <img src="./reel-internet-390-sombre.png" alt="Capture réelle Internet 390 sombre" />
+      </figure>
+      <figure>
+        <figcaption class="real">Demande d’accès en attente — 390 px (tiroir ouvert en tête)</figcaption>
+        <img src="./reel-internet-demande-390-clair.png" alt="Capture réelle Internet demande en attente 390 clair" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>Page 3 — Position &amp; trajets (Audit #11, r11) — Ordinateur 1440 px &amp; Téléphone 390 px</h2>
+    <p class="note">Carte, « Demander la position » et « Afficher l’adresse exacte » en tête ; réglages, historique positions/trajets et arrivées/départs des zones en 3 tiroirs ; cases à cocher ≥ 44 px.</p>
+    <div class="pair">
+      <figure>
+        <figcaption>Maquette validée (r11)</figcaption>
+        <img src="../1-audit-parent/apres/r11-position-epuree-apres.png" alt="Maquette Position épurée" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 1440 px (Clair)</figcaption>
+        <img src="./reel-position-1440-clair.png" alt="Capture réelle Position 1440 clair" />
+      </figure>
+    </div>
+    <div class="pair phones" style="margin-top: 18px;">
+      <figure>
+        <figcaption class="real">Application réelle — 1440 px (Sombre)</figcaption>
+        <img src="./reel-position-1440-sombre.png" alt="Capture réelle Position 1440 sombre" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 390 px (Clair)</figcaption>
+        <img src="./reel-position-390-clair.png" alt="Capture réelle Position 390 clair" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 390 px (Sombre)</figcaption>
+        <img src="./reel-position-390-sombre.png" alt="Capture réelle Position 390 sombre" />
+      </figure>
+    </div>
+  </section>
+</body>
+</html>

@@ -172,8 +172,15 @@ const capture = (page, nom) => page.screenshot({ path: join(app.captures, `${nom
 const ORDINATEUR = { taille: { width: 1280, height: 900 } };
 
 const vues = (page) => page.getByRole("group", { name: J.viewsLabel });
+/** Déplie le tiroir « Journal des sites » s'il est replié (Audit #4). */
+async function ouvrirJournal(page) {
+  const resume = page.locator("#filter-journal > summary");
+  await resume.waitFor();
+  if (!(await page.locator("#filter-journal").evaluate((d) => d.open))) await resume.click();
+}
 /** Ouvre la vue « Réseaux sociaux et vidéo » du journal, sur toute la période chargée. */
 async function ouvrirVue(page) {
+  await ouvrirJournal(page);
   await vues(page).waitFor();
   const grpPeriode = page.getByRole("group", { name: J.periodLabel });
   if (await grpPeriode.count()) {
@@ -295,6 +302,7 @@ for (const width of [375, 1280]) for (const theme of ["light", "dark"]) {
 }
 
 cas("Filtrage : la vue « Réseaux sociaux et vidéo » remplace « Vidéo » ; « Sites » et « Moteurs de recherche » restent", "filter", journal, async ({ page }) => {
+  await ouvrirJournal(page);
   await vues(page).waitFor();
   egal((await vues(page).getByRole("button").allInnerTexts()).map(propre), [J.view.sites, J.view.search, J.view.socialVideo], "vues du journal");
   egal(await vues(page).getByRole("button", { name: J.view.sites, exact: true }).getAttribute("aria-pressed"), "true", "« Sites » à l'ouverture");
@@ -352,6 +360,7 @@ cas("Filtrage : par service, une ligne par jour — adresses relevées, nombre, 
 cas("Filtrage : ouvrir la vue et le guide ne lit rien de plus et n'envoie rien", "filter", journal, async ({ page, demandes }) => {
   // Page rechargée : `demandes` contient alors tout ce qu'elle lit d'elle-même, vue « Sites » affichée.
   await page.reload();
+  await ouvrirJournal(page);
   await vues(page).waitFor();
   await repos(page);
   const avant = new Set(demandes.map(nature).filter(Boolean));
@@ -398,6 +407,7 @@ cas("Filtrage : un journal sans réseau social ni vidéo le dit, et l'encadré r
 });
 
 cas("Filtrage : journal vide (jamais rien de consigné) → l'encadré et le guide sont là quand même", "filter", (t) => { t.domain_events = []; t.requests = []; }, async ({ page }) => {
+  await ouvrirJournal(page);
   await vues(page).waitFor();
   await page.getByText(J.emptyTitle).waitFor();
   egal(await encadre(page).count(), 0, "pas d'encadré dans la vue « Sites »");

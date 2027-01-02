@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPLI, JEU } from "../lib/telephone.mjs";
 import { jusqua, dormir, NonVerifiable } from "../lib/outils.mjs";
-import { exiger, notificationSupervision, refuserSiDemande } from "./commun.mjs";
+import { collecteComplete, exiger, notificationSupervision, refuserSiDemande } from "./commun.mjs";
 
 /**
  * Invariant (c) : rien d'avant l'appairage. Quand l'heure du téléphone change, Android
@@ -52,9 +52,7 @@ export default {
 
       // Collecte de référence, sans changement d'heure.
       const collecter = async () => {
-        const t = await base.maintenant();
-        await tel.relancerAppli();
-        await jusqua(async () => (await base.compter("public.device_status", `device_id = '${hugo.appareilId}' and created_at > '${t}' and battery_level is not null`)) > 0, { delai: 90_000, pas: 3_000, quoi: "une collecte complète" });
+        await collecteComplete(ctx, hugo.appareilId, { delai: 90_000 });
         await dormir(4_000);
         await tel.accueil();
       };
@@ -101,10 +99,7 @@ export default {
       if (!hugo?.appareilId) throw new NonVerifiable("Le téléphone n'est pas relié au profil de Hugo : pas de coupure à éprouver.");
       const tempsJeu = async () => Number((await base.lignes(`select coalesce(sum(total_foreground_ms), 0)::bigint as ms from public.usage_daily where device_id = '${hugo.appareilId}' and package_name = '${JEU}'`))[0].ms);
       const collecter = async () => {
-        const t = await base.maintenant();
-        await tel.relancerAppli();
-        await refuserSiDemande(tel);
-        await jusqua(async () => (await base.compter("public.device_status", `device_id = '${hugo.appareilId}' and created_at > '${t}' and battery_level is not null`)) > 0, { delai: 90_000, pas: 3_000, quoi: "une collecte complète" });
+        await collecteComplete(ctx, hugo.appareilId, { delai: 90_000, apresOuverture: () => refuserSiDemande(tel) });
         await dormir(4_000);
         await tel.accueil();
       };

@@ -64,14 +64,15 @@ export function ReportCadenceCard({ childId, childName, deviceIds }: {
   }, [application, minutes]);
 
   return (
-    <div className="stack" style={{ gap: 8 }}>
-      <h4 className="sub-title">{t("views.family.reports.title")}</h4>
-      <p className="card-sub" style={{ margin: 0 }}>{t("views.family.reports.hint", { name: childName, minutes: DIRECT_IDLE_MS / 60_000 })}</p>
-      {minutes != null && (
-        <CadencePicker label={t("views.family.reports.label")} minutes={minutes}
-          min={REPORT_MIN_MINUTES} max={REPORT_MAX_MINUTES} disabled={unavailable}
-          busy={saving.busy("interval_min")} onSave={(m, field) => saving.save("interval_min", { interval_min: m }, field)} />
-      )}
+    <div className="stack report-cadence-compact" style={{ gap: 8 }}>
+      <div className="row between" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <h4 className="sub-title" style={{ margin: 0 }}>{t("views.family.reports.title")}</h4>
+        {minutes != null && (
+          <CadencePicker label={t("views.family.reports.label")} minutes={minutes}
+            min={REPORT_MIN_MINUTES} max={REPORT_MAX_MINUTES} disabled={unavailable}
+            busy={saving.busy("interval_min")} onSave={(m, field) => saving.save("interval_min", { interval_min: m }, field)} />
+        )}
+      </div>
       <ActionError text={saving.errorOf("interval_min")} />
       {unavailable && !saving.errorOf("interval_min") && <p className="muted small" style={{ margin: 0 }}>{t("views.family.reports.unavailable")}</p>}
       {saved && <p className="msg ok" role="status" style={{ margin: 0 }}>{t("views.family.reports.saved")}</p>}
@@ -81,6 +82,10 @@ export function ReportCadenceCard({ childId, childName, deviceIds }: {
       {!unavailable && application === "pending" && (
         <p className="muted small" role="status" style={{ margin: 0 }}>{t("views.family.reports.pending")}</p>
       )}
+      <details className="family-more-note">
+        <summary>{t("views.family.reports.moreInfo")}</summary>
+        <p className="card-sub" style={{ margin: "6px 0 0" }}>{t("views.family.reports.hint", { name: childName, minutes: DIRECT_IDLE_MS / 60_000 })}</p>
+      </details>
     </div>
   );
 }

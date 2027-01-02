@@ -100,8 +100,19 @@ const questions = (s) => s.recues("RPC family_invite_mail_status").map((r) => r.
 const boutons = async (page) => (await billets(page).locator("a, button").allInnerTexts()).map((x) => x.trim());
 const SECOURS = ["Par e-mail", "Par WhatsApp", "Copier le message", "C’est envoyé"];
 
+/** Ouvre le formulaire d'invitation (onglet Adultes sur téléphone + bouton « + Inviter »). */
+async function ouvrirFormulaireInvite(page) {
+  const tabAdults = page.getByTestId("family-tab-adults");
+  if (await tabAdults.isVisible().catch(() => false)) await tabAdults.click();
+  const champ = page.locator("#invite-email");
+  if (!(await champ.isVisible().catch(() => false))) {
+    await page.getByTestId("open-invite").click();
+    await champ.waitFor();
+  }
+}
 /** Le propriétaire invite une adresse ; rend quand le ticket est affiché. */
 async function inviter(page, adresse = "parent2@exemple.fr", role = "guardian") {
+  await ouvrirFormulaireInvite(page);
   await page.locator("#invite-email").fill(adresse);
   await page.locator("#invite-role").selectOption(role);
   await page.getByRole("button", { name: "Créer l’invitation" }).click();
@@ -276,6 +287,8 @@ const EN_ATTENTE = (tables) => {
 };
 cas("Invitations en attente : « Renvoyer » recrée l'invitation ; occupé mais jamais désactivé, un seul envoi",
   invitations({ mail: { status: "queued" }, etats: ["sent"] }), async ({ s, page }) => {
+    const tabAdults = page.getByTestId("family-tab-adults");
+    if (await tabAdults.isVisible().catch(() => false)) await tabAdults.click();
     const renvoyer = carte(page).getByRole("button", { name: "Renvoyer l’invitation à tiers@exemple.fr" });
     await renvoyer.waitFor();
     egal(await billets(page).count(), 0, "aucun code affiché au retour sur la page");
@@ -297,6 +310,8 @@ cas("Invitations en attente : « Renvoyer » recrée l'invitation ; occupé mais
 
 cas("Invitations en attente, envoi pas en service : « Renvoyer » donne un nouveau code et les boutons de secours",
   invitations({ mail: { status: "not_configured" } }), async ({ s, page }) => {
+    const tabAdults = page.getByTestId("family-tab-adults");
+    if (await tabAdults.isVisible().catch(() => false)) await tabAdults.click();
     await carte(page).getByRole("button", { name: "Renvoyer l’invitation à tiers@exemple.fr" }).click();
     await billets(page).getByText(groupe(CODES[0])).waitFor();
     verifier((await etat(page).innerText()).startsWith("Rien ne part tout seul : envoyez-lui l’invitation."), "le ticket dit que rien ne part tout seul");
@@ -310,6 +325,7 @@ cas("Invitations en attente, envoi pas en service : « Renvoyer » donne un nouv
   }, { tables: EN_ATTENTE });
 
 cas("« Créer l'invitation » : occupé mais jamais désactivé pendant la création", invitations(), async ({ s, page }) => {
+  await ouvrirFormulaireInvite(page);
   await page.locator("#invite-email").fill("parent2@exemple.fr");
   const lente = s.retenir("RPC family_invite_create", { moment: "avant" });
   const bouton = page.locator("form[aria-labelledby='invite-title'] button[type='submit']");
@@ -330,6 +346,7 @@ cas("Création refusée par le serveur : le motif s'affiche, aucun ticket", (ser
   invitations({ mail: { status: "queued" } })(serveur);
   serveur.refuser("RPC family_invite_create", { statut: 400, code: "P0001", message: "already_member" });
 }, async ({ s, page }) => {
+  await ouvrirFormulaireInvite(page);
   await page.locator("#invite-email").fill("parent2@exemple.fr");
   await page.getByRole("button", { name: "Créer l’invitation" }).click();
   await carte(page).getByRole("alert").waitFor();

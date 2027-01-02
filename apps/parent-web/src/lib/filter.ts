@@ -45,11 +45,15 @@ export interface JournalSearch { query: string; filter: JournalFilter }
 
 export interface FilterData extends Saving<FilterPolicy> {
   policy: FilterPolicy | null;   // réglages affichés : dernière lecture + choix du parent
+  policyRead: boolean;
   rules: FilterRule[];
+  rulesRead: boolean;
   allowedCount: number | null;
   events: DomainEvent[];         // journal de domaines (métadonnées), pages chargées
   status: FilterDeviceStatus[];  // état du VPN par appareil en service (anti-contournement C9)
+  statusRead: boolean;
   browseRequests: AccessRequest[]; // demandes Ask-to-Browse (C6) en attente
+  requestsRead: boolean;
   /** Recherche / filtre appliqués au journal chargé. */
   journalSearch: JournalSearch;
   /** Change la recherche ou le filtre : le journal repart de sa première page. */
@@ -85,10 +89,13 @@ const NO_SEARCH: JournalSearch = { query: "", filter: "all" };
 
 export function useFilter(familyId: string | null, childId: string | null): FilterData {
   const [policy, setPolicy] = useState<FilterPolicy | null>(null);
+  const [policyRead, setPolicyRead] = useState(false);
   const [rules, setRules] = useState<FilterRule[]>([]);
   const [rulesRead, setRulesRead] = useState(false);
   const [status, setStatus] = useState<FilterDeviceStatus[]>([]);
+  const [statusRead, setStatusRead] = useState(false);
   const [browseRequests, setBrowseRequests] = useState<AccessRequest[]>([]);
+  const [requestsRead, setRequestsRead] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Squelette au PREMIER chargement d'un enfant seulement : un rechargement après
@@ -130,8 +137,12 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
       supabase.from("requests").select("*").eq("child_id", childId)
         .eq("kind", "browse").eq("status", "pending").order("created_at", { ascending: false }),
     ]), ([pol, fr, st, br], n) => {
-      setError(pol.error || fr.error ? errorMessage(pol.error ?? fr.error) : null);
+      const firstErr = pol.error ?? fr.error ?? br.error;
+      setError(firstErr ? errorMessage(firstErr) : st === null ? t("errors.generic") : null);
+      setPolicyRead(!pol.error);
       setRulesRead(!fr.error);
+      setStatusRead(st !== null);
+      setRequestsRead(!br.error);
       if (!pol.error) { setPolicy((pol.data as FilterPolicy) ?? null); chosen.read(n); }
       if (!fr.error) setRules(fr.data as FilterRule[]);
       if (st) setStatus(st);
@@ -237,7 +248,7 @@ export function useFilter(familyId: string | null, childId: string | null): Filt
   const reload = useCallback(() => Promise.all([loadSettings(), loadJournal("again")]), [loadSettings, loadJournal]);
 
   return {
-    policy: chosen.over(policy, DEFAULT_POLICY), rules, events, status, browseRequests, dropRequest,
+    policy: chosen.over(policy, DEFAULT_POLICY), policyRead, rules, rulesRead, events, status, statusRead, browseRequests, requestsRead, dropRequest,
     journalSearch, setJournalSearch, hasMoreEvents, eventsLoading, eventsError, loadMoreEvents,
     allowedCount: rulesRead ? rules.filter((r) => r.action === "allow").length : null,
     loading, error, reload, reloadSettings: loadSettings, ...saving,

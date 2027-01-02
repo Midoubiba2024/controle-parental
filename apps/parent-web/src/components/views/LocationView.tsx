@@ -5,8 +5,10 @@ import { useLocation, GEOFENCE_TRANSITION_LABEL, LOCATION_MODE_LABEL,
 import { GEOFENCE_TYPE_LABEL } from "../../lib/location";
 import { isSosFixOf, locateAvailability, sosPositionState } from "../../lib/commands";
 import { fmtAgo, fmtDateTime, fmtDuration, localDayKey } from "../../lib/format";
-import { Crosshair, DoorOpen, House, LocateFixed, Map as MapIcon, MapPin, Maximize2, Radio, ShieldCheck, Siren } from "lucide-react";
-import { Tile, EmptyState, ViewSkeleton, useClockTick } from "../Ui";
+import { Bell, ChevronDown, Clock3, DoorOpen, LocateFixed, Map as MapIcon, MapPin, Maximize2, ShieldCheck, Siren, SlidersHorizontal } from "lucide-react";
+import { EmptyState, ViewSkeleton, useClockTick } from "../Ui";
+import { intervalShort } from "../CadencePicker";
+import { LOCATION_DEFAULT_SEC, secToMinutes } from "../../lib/reports";
 import { ic } from "../icons";
 import { useI18n, Trans } from "../../i18n";
 import { MapCanvas, type MapCircle, type MapFocus, type MapMarker } from "../map/MapCanvas";
@@ -29,7 +31,7 @@ import { dayStillThere } from "../../lib/pageLogic";
 import { useLocationDays, useLocationTrack } from "../../lib/locationPeriod";
 import { COARSE_ACCURACY_M, locateSentence, useLocateRequest } from "../../lib/locateRequest";
 import {
-  byDevice, dayKeyOf, dayStart, fixesToTrack, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, periodOf, retentionGap, runsOf,
+  byDevice, dayKeyOf, dayStart, fixesToTrack, gapThresholdMs, liveRereadDelayMs, locateAnswer, periodIsLive, periodOf, placeOf, retentionGap, runsOf,
   STOP_MIN_MS, stepsOf, tripsFromTrack, typicalIntervalMinutes, zoneRefs,
   type DayInfo, type Period, type Step, type TripSummary,
 } from "../../lib/trajets";
@@ -521,8 +523,16 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
     return reloadLoc();
   }, [reloadDays, reloadLoc]));
   const passages = useErased(loc.reload);
+  const settingsDrawerRef = useRef<HTMLDetailsElement>(null);
 
   if (loc.loading) return <ViewSkeleton compact />;
+
+  const openSettingsAndFocus = (getTarget: () => HTMLElement | null) => {
+    if (settingsDrawerRef.current) settingsDrawerRef.current.open = true;
+    const target = getTarget();
+    target?.focus();
+    target?.scrollIntoView({ block: "center" });
+  };
 
   const hasHours = listed.some((d) => d.firstAt && d.lastAt);
   const deviceName = (id: string | null) => {
@@ -530,37 +540,60 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
     return d ? d.label ?? d.model ?? d.platform : t("views.location.steps.otherDevice");
   };
 
+  const notRead = t("views.location.drawers.notRead");
+  const lastPlace = last ? placeOf({ lat: last.latitude, lng: last.longitude }, zones) : null;
+  const heroSubtitle = !loc.fixesRead
+    ? notRead
+    : last
+      ? [
+        ...(lastPlace?.kind === "inside" ? [lastPlace.zone.name] : []),
+        fmtAgo(last.captured_at),
+        ...(last.accuracy_m != null ? [t("views.location.drawers.heroAccuracy", { accuracy: Math.round(last.accuracy_m) })] : []),
+        ...(last.battery_level != null ? [t("views.location.drawers.heroBattery", { level: last.battery_level })] : []),
+      ].join(" · ")
+      : t("views.location.locateCardHint", { name: child.display_name });
+
+  const settingsMode = loc.settings?.mode ?? "off";
+  const settingsRetention = loc.settings?.retention_days ?? 90;
+  const settingsAccuracy = t(loc.settings?.high_accuracy ? "views.location.drawers.accuracyHighShort" : "views.location.drawers.accuracyBalancedShort");
+  const settingsSummary = !loc.settingsRead
+    ? notRead
+    : settingsMode === "periodic"
+      ? t("views.location.drawers.settingsSummaryPeriodic", {
+        interval: intervalShort(secToMinutes(loc.settings?.periodic_interval_sec ?? LOCATION_DEFAULT_SEC)),
+        days: settingsRetention,
+        accuracy: settingsAccuracy,
+      })
+      : settingsMode === "on_demand"
+        ? t("views.location.drawers.settingsSummaryOnDemand", { days: settingsRetention, accuracy: settingsAccuracy })
+        : t("views.location.drawers.settingsSummaryOff", { days: settingsRetention });
+
+  const firstDay = listed[0] ?? null;
+  const historySummary = !loc.fixesRead
+    ? notRead
+    : firstDay && firstDay.count != null
+      ? t("views.location.drawers.historySummaryDay", {
+        day: fmt.date(new Date(firstDay.day + "T00:00:00"), { weekday: "long", day: "numeric", month: "short" }),
+        count: firstDay.count,
+      })
+      : t("views.location.drawers.historySummaryEmpty");
+
+  const todayZoneEvents = loc.events.filter((e) => localDayKey(e.occurred_at) === today);
+  const zonesBadge = loc.eventsRead && todayZoneEvents.length > 0
+    ? t("views.location.drawers.zonesTodayBadge", { count: todayZoneEvents.length })
+    : null;
+  const zonesSummary = !loc.eventsRead
+    ? notRead
+    : loc.events.length === 0
+      ? t("views.location.drawers.zonesSummaryEmpty")
+      : loc.events.slice(0, 2).map((e) => {
+        const zName = e.geofence_name ?? loc.geofences.find((g) => g.id === e.geofence_id)?.name ?? t("views.location.events.deletedZone");
+        return t("views.location.drawers.zoneEntry", { zone: zName, time: fmt.time(e.occurred_at) });
+      }).join(" · ");
+
   return (
-    <div className="stack" style={{ gap: 20 }}>
-      {loc.error && <p className="msg error">{loc.error}</p>}
-
-      {/* Lot A3 : « Demander la position » tout en haut, visible sans défiler (pas de doublon sur l'accueil ni dans la carte). */}
-      <section className="card" data-testid="location-locate-card" aria-labelledby="loc-ask-title">
-        <div className="row between" style={{ gap: 10 }}>
-          <div>
-            <h2 id="loc-ask-title" style={{ margin: 0 }}>{t("views.location.locateCardTitle", { name: child.display_name })}</h2>
-            <p className="card-sub" style={{ margin: "2px 0 0" }}>{t("views.location.locateCardHint", { name: child.display_name })}</p>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            {loc.live && <span className="muted small"><span className="dot-live" />{t("views.location.map.realtime")}</span>}
-            {/* Jamais « disabled » pendant sa propre demande : il garde sa place et le focus. */}
-            <button type="button" disabled={!device || availability !== "ok"} aria-busy={locate.busy}
-              onClick={() => void locate.request()}
-              aria-describedby={availability !== "ok" ? "locate-off-hint" : undefined}
-              title={!device ? t("views.location.map.noDevice") : ""}>
-              <MapPin {...ic} size={18} />{t("views.location.map.requestCheckIn")}
-            </button>
-          </div>
-        </div>
-        {availability !== "ok" && (
-          <p id="locate-off-hint" className="card-sub" style={{ marginTop: 8 }}>
-            {t("views.location.locateSharingOff", { name: child.display_name })}
-          </p>
-        )}
-        <LocateStatus locate={locate} answer={answer} />
-        {coarse && locateStatus === "acked" && <p className="card-sub" style={{ marginTop: 6 }}>{t("views.location.answer.coarse")}</p>}
-      </section>
-
+    <div className="stack" style={{ gap: 16 }}>
+      {/* Un SOS en cours reste tout en haut, jamais caché. */}
       {sos && (
         <div className="card sos-banner" role="alert">
           <Siren {...ic} style={{ color: "var(--c-danger)", verticalAlign: "middle", marginInlineEnd: 8 }} />
@@ -570,7 +603,6 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
           <span className="muted"><Trans k="views.location.sos.hint" tags={{ b: (c) => <b>{c}</b> }} /></span>
           {sosPos && (
             <>
-              {/* Heure de la dernière position SOS : mise à jour fréquente, non annoncée. */}
               <p className="small" aria-live="off" style={{ margin: "8px 0 0" }}>
                 {sosPos.lastAt
                   ? t("views.location.sos.lastFix", { ago: fmtAgo(sosPos.lastAt), time: fmt.time(sosPos.lastAt) })
@@ -589,48 +621,69 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
         </div>
       )}
 
-      <div className="grid cols-4">
-        <Tile label={t("views.location.tiles.lastPosition")} icon={MapPin} tone="accent"
-          value={last ? fmtAgo(last.captured_at) : t("common.none")} />
-        <Tile label={t("views.location.tiles.accuracy")} icon={Crosshair} tone="plum"
-          value={last?.accuracy_m != null ? t("views.location.tiles.accuracyValue", { accuracy: Math.round(last.accuracy_m) }) : t("common.none")} />
-        <Tile label={t("views.location.tiles.zones")} icon={House} tone="sand"
-          value={loc.geofences.filter((g) => g.enabled).length} />
-        <Tile label={t("views.location.tiles.realtime")} icon={Radio} tone={loc.live ? "sage" : "neutral"}
-          value={loc.live ? t("views.location.tiles.connected") : t("views.location.tiles.pollingFallback")} />
-      </div>
-
-      <div className="card" ref={positions.kept}>
-        <div className="row between" style={{ gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-          <h2 style={{ margin: 0 }}>{t("views.location.map.title")}</h2>
-          {(markers.length > 0 || circles.length > 0) && (
-            <div className="map-controls">
-              {!isMultiDay && mapMoved && followPoint && (
-                <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter"
-                  onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
-                  <LocateFixed {...ic} size={17} />{t("views.location.map.recenter")}
-                </button>
-              )}
-              {isMultiDay && followPoint && (
-                <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter_current"
-                  onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
-                  <LocateFixed {...ic} size={17} />{t("views.location.map.recenterCurrent")}
-                </button>
-              )}
-              <button type="button" className="ghost" data-testid="map-fit-all" data-help="map_fit_all"
-                onClick={() => { clearSelection(); setFitAllSeq((n) => n + 1); }}>
-                <Maximize2 {...ic} size={17} />{t("views.location.map.fitAll")}
-              </button>
-            </div>
-          )}
+      {loc.error && (
+        <div className="msg error row between" style={{ gap: 10 }} role="alert" data-testid="location-read-error">
+          <span>{loc.error}</span>
+          <button type="button" className="ghost" onClick={() => void loc.reload()}>{t("common.retry")}</button>
         </div>
+      )}
 
-        {loc.fixes.length === 0 && circles.length === 0 && !period ? (
+      {/* Bloc principal toujours ouvert : « Où est … ? », « Demander la position », carte et adresse exacte (Audit #11, r11). */}
+      <section className="card location-hero-card" data-testid="location-locate-card" aria-labelledby="loc-ask-title" ref={positions.kept}>
+        <h2 className="visually-hidden">{t("views.location.map.title")}</h2>
+        <div className="location-hero-head">
+          <div style={{ minWidth: 0 }}>
+            <h2 id="loc-ask-title" style={{ margin: 0 }}>{t("views.location.locateCardTitle", { name: child.display_name })}</h2>
+            <p className="card-sub" style={{ margin: "4px 0 0" }}>
+              {loc.live && <><span className="dot-live" aria-label={t("views.location.map.realtime")} /></>}
+              {heroSubtitle}
+            </p>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            {/* Jamais « disabled » pendant sa propre demande : il garde sa place et le focus. */}
+            <button type="button" className="primary location-hero-btn" disabled={!device || availability !== "ok"} aria-busy={locate.busy}
+              onClick={() => void locate.request()}
+              aria-describedby={availability !== "ok" ? "locate-off-hint" : undefined}
+              title={!device ? t("views.location.map.noDevice") : ""}>
+              <MapPin {...ic} size={18} />{t("views.location.map.requestCheckIn")}
+            </button>
+          </div>
+        </div>
+        {availability !== "ok" && (
+          <p id="locate-off-hint" className="card-sub" style={{ margin: "0 0 10px" }}>
+            {t("views.location.locateSharingOff", { name: child.display_name })}
+          </p>
+        )}
+        <LocateStatus locate={locate} answer={answer} />
+        {coarse && locateStatus === "acked" && <p className="card-sub" style={{ marginTop: 6 }}>{t("views.location.answer.coarse")}</p>}
+
+        {(markers.length > 0 || circles.length > 0) && (
+          <div className="map-controls" style={{ justifyContent: "flex-end", marginBottom: 8 }}>
+            {!isMultiDay && mapMoved && followPoint && (
+              <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter"
+                onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
+                <LocateFixed {...ic} size={17} />{t("views.location.map.recenter")}
+              </button>
+            )}
+            {isMultiDay && followPoint && (
+              <button type="button" className="ghost" data-testid="map-recenter" data-help="map_recenter_current"
+                onClick={() => { clearSelection(); setRecenterSeq((n) => n + 1); }}>
+                <LocateFixed {...ic} size={17} />{t("views.location.map.recenterCurrent")}
+              </button>
+            )}
+            <button type="button" className="ghost" data-testid="map-fit-all" data-help="map_fit_all"
+              onClick={() => { clearSelection(); setFitAllSeq((n) => n + 1); }}>
+              <Maximize2 {...ic} size={17} />{t("views.location.map.fitAll")}
+            </button>
+          </div>
+        )}
+
+        {loc.fixesRead && loc.fixes.length === 0 && circles.length === 0 && !period ? (
           <EmptyState icon={MapIcon} title={t("views.location.map.emptyTitle")}
             hint={t("views.location.map.emptyHint")} />
         ) : (
           <div className="map-frame" ref={mapBox}>
-            <MapCanvas markers={markers} circles={circles} paths={paths} focus={focus} height={440}
+            <MapCanvas markers={markers} circles={circles} paths={paths} focus={focus} height={420}
               framing={isMultiDay ? "fitTrack" : "followPosition"}
               followPoint={followPoint}
               onUserMove={setMapMoved}
@@ -641,14 +694,15 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
         )}
 
         {addressTarget && (
-          <div className="address-on-demand" data-testid="exact-address-bar" style={{ marginTop: 12 }}>
-            <div className="row between" style={{ gap: 10, flexWrap: "wrap" }}>
+          <div className="address-on-demand" data-testid="exact-address-bar">
+            <div className="location-address-bar">
               <button type="button" className="ghost" aria-busy={addressLookup?.key === addressTarget.key && addressLookup.state === "loading"}
+                title={t("views.location.exactAddress.hint")}
                 onClick={() => void lookupExactAddress()}>
                 <MapPin {...ic} size={17} />
                 {t("views.location.exactAddress.button")}
               </button>
-              <span className="muted small">{t("views.location.exactAddress.hint")}</span>
+              <span className="muted small">{t("views.location.drawers.heroTransparent", { name: child.display_name })}</span>
             </div>
             {addressLookup?.key === addressTarget.key && (
               <p className={addressLookup.state === "error" ? "msg error" : "small"} role="status"
@@ -694,7 +748,8 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
                     })}{" "}
                     {t("views.location.period.retentionFuture")}
                   </p>
-                  <button type="button" className="link" onClick={() => document.getElementById("location-retention")?.focus()}>
+                  <button type="button" className="link"
+                    onClick={() => openSettingsAndFocus(() => document.getElementById("location-retention"))}>
                     {t("views.location.period.retentionButton")}
                   </button>
                 </div>
@@ -711,12 +766,10 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
                 {periodView.intervalMin != null && periodView.intervalMin > STOP_MIN_MS / 60_000 && (
                   <p className="muted small" data-testid="steps-interval-hint" style={{ marginTop: 0 }}>
                     {t("views.location.steps.intervalHint", { minutes: periodView.intervalMin })}{" "}
-                    <button type="button" className="link" data-help="location_frequency" onClick={() => {
-                      const target = document.querySelector<HTMLElement>("#location-frequency select")
-                        ?? document.getElementById("location-mode");
-                      target?.focus();
-                      target?.scrollIntoView({ block: "center" });
-                    }}>
+                    <button type="button" className="link" data-help="location_frequency"
+                      onClick={() => openSettingsAndFocus(() =>
+                        document.querySelector<HTMLElement>("#location-frequency select") ?? document.getElementById("location-mode"),
+                      )}>
                       {t("views.location.steps.intervalButton")}
                     </button>
                   </p>
@@ -753,96 +806,135 @@ function ChildLocation({ familyId, child }: { familyId: string; child: Child }) 
             </p>
           </>
         )}
-      </div>
+      </section>
 
-      <PositionSharingCard child={child} loc={loc} />
-
-      <div className="banner info">
-        <span className="banner-ic"><ShieldCheck {...ic} /></span>
-        <div>
-          <strong>{t("views.location.transparency.title")}</strong>{" "}
-          <span className="muted"><Trans k="views.location.transparency.body"
-            tags={{ b: (c) => <b>{c}</b> }}
-            params={{
-              mode: loc.settings ? LOCATION_MODE_LABEL[loc.settings.mode] : t("views.location.transparency.defaultMode"),
-              count: loc.settings?.retention_days ?? 90,
-            }} /></span>
+      {/* Tiroir 1 : Réglages du partage de position */}
+      <details ref={settingsDrawerRef} id="location-settings-drawer" className="card filter-drawer scroll-anchor" data-testid="location-drawer-settings">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><SlidersHorizontal {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.location.drawers.settingsTitle")}</strong>
+            <span className="small muted">{settingsSummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body location-drawer-stack">
+          <PositionSharingCard child={child} loc={loc} />
+          <div className="banner info">
+            <span className="banner-ic"><ShieldCheck {...ic} /></span>
+            <div>
+              <strong>{t("views.location.transparency.title")}</strong>{" "}
+              <span className="muted"><Trans k="views.location.transparency.body"
+                tags={{ b: (c) => <b>{c}</b> }}
+                params={{
+                  mode: loc.settings ? LOCATION_MODE_LABEL[loc.settings.mode] : t("views.location.transparency.defaultMode"),
+                  count: loc.settings?.retention_days ?? 90,
+                }} /></span>
+            </div>
+          </div>
         </div>
-      </div>
+      </details>
 
-      {(listed.length > 0 || positions.erased) && (
-        <div className="card" id="positions-history" {...positions.page}>
-          <h2>{t("erase.positionsTitle")} <span className="muted small" style={{ whiteSpace: "normal" }}>{t("erase.positionsSub")}</span></h2>
-          <EraseBar kind="locations" familyId={familyId} child={child} sel={daySel} itemLabel="days"
-            toScope={(ids) => ({ periods: ids.map(localDayPeriod) })} onErased={positions.onErased} />
-          {listed.length > 0 && <div className="tbl-wrap"><table className="tbl compact">
-            <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
-              <th>{t("erase.colDay")}</th>{hasHours && <th>{t("erase.colHours")}</th>}<th>{t("erase.colCount")}</th></tr></thead>
-            <tbody>
-              {listedShown.map(({ day: d, count: n, firstAt, lastAt }) => {
-                const label = fmt.date(new Date(d + "T00:00:00"), { weekday: "long", day: "numeric", month: "long" });
-                return (
-                  <tr key={d}>
-                    <td className="col-check"><RowCheck sel={daySel} id={d}
-                      label={n != null ? t("erase.dayRow", { day: label, count: n }) : label} /></td>
-                    <td>{label}</td>
-                    {hasHours && (
-                      <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colHours") })}>
-                        {firstAt && lastAt ? t("views.location.steps.span", { from: fmt.time(firstAt), to: fmt.time(lastAt) }) : t("common.none")}
-                      </td>
-                    )}
-                    <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colCount") })}>{n ?? t("common.none")}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table></div>}
-          {days.state === "ok" && listed.length > FIRST_DAYS && (
-            <button type="button" className="link" onClick={() => setAllDays((v) => !v)}>
-              {allDays ? t("common.showLess") : t("common.showMore", { count: listed.length - FIRST_DAYS })}
-            </button>
+      {/* Tiroir 2 : Historique des positions et trajets */}
+      <details id="location-history-drawer" className="card filter-drawer scroll-anchor" data-testid="location-drawer-history">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><Clock3 {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.location.drawers.historyTitle")}</strong>
+            <span className="small muted">{historySummary}</span>
+          </span>
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body location-drawer-stack">
+          {(listed.length > 0 || positions.erased) && (
+            <div className="card" id="positions-history" {...positions.page}>
+              <h2>{t("erase.positionsTitle")} <span className="muted small" style={{ whiteSpace: "normal" }}>{t("erase.positionsSub")}</span></h2>
+              <EraseBar kind="locations" familyId={familyId} child={child} sel={daySel} itemLabel="days"
+                toScope={(ids) => ({ periods: ids.map(localDayPeriod) })} onErased={positions.onErased} />
+              {listed.length > 0 && <div className="tbl-wrap"><table className="tbl compact">
+                <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th>
+                  <th>{t("erase.colDay")}</th>{hasHours && <th>{t("erase.colHours")}</th>}<th>{t("erase.colCount")}</th></tr></thead>
+                <tbody>
+                  {listedShown.map(({ day: d, count: n, firstAt, lastAt }) => {
+                    const label = fmt.date(new Date(d + "T00:00:00"), { weekday: "long", day: "numeric", month: "long" });
+                    return (
+                      <tr key={d}>
+                        <td className="col-check"><RowCheck sel={daySel} id={d}
+                          label={n != null ? t("erase.dayRow", { day: label, count: n }) : label} /></td>
+                        <td>{label}</td>
+                        {hasHours && (
+                          <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colHours") })}>
+                            {firstAt && lastAt ? t("views.location.steps.span", { from: fmt.time(firstAt), to: fmt.time(lastAt) }) : t("common.none")}
+                          </td>
+                        )}
+                        <td className="muted" data-label={t("common.cellLabel", { label: t("erase.colCount") })}>{n ?? t("common.none")}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table></div>}
+              {days.state === "ok" && listed.length > FIRST_DAYS && (
+                <button type="button" className="link" onClick={() => setAllDays((v) => !v)}>
+                  {allDays ? t("common.showLess") : t("common.showMore", { count: listed.length - FIRST_DAYS })}
+                </button>
+              )}
+            </div>
           )}
+
+          <TripsHistoryCard
+            period={tripsPeriod}
+            onPeriodChange={(next) => { setTripsPeriod(next); }}
+            trips={tripsHistory}
+            loading={tripsRpcPeriod !== null && tripsTrackRpc.loading}
+            error={tripsRpcPeriod !== null ? tripsTrackRpc.error : null}
+            onRetry={tripsRpcPeriod !== null ? tripsTrackRpc.retry : undefined}
+            selectedKey={selectedTripKey}
+            onSelectTrip={showHistoryTrip}
+          />
         </div>
-      )}
+      </details>
 
-      <div className="card" {...passages.page}>
-        <h2>{t("views.location.events.title")} <span className="muted small">{t("views.location.events.titleHint")}</span></h2>
-        {(loc.events.length > 0 || passages.erased) && (
-          <EraseBar kind="zones" familyId={familyId} child={child} sel={zoneSel} onErased={passages.onErased} />
-        )}
-        {loc.events.length === 0 ? (
-          <EmptyState icon={DoorOpen} title={t("views.location.events.emptyTitle")}
-            hint={t("views.location.events.emptyHint")} />
-        ) : (
-          <div className="tbl-wrap"><table className="tbl compact">
-            <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.location.events.colEvent")}</th><th>{t("views.location.events.colZone")}</th><th>{t("views.location.events.colWhen")}</th></tr></thead>
-            <tbody>
-              {eventsShown.map((e) => (
-                <tr key={e.id} ref={e.transition === "dwell" ? undefined : watch({ kind: e.transition === "enter" ? "zone_enter" : "zone_exit", child: e.child_id, id: e.id, device: e.device_id, at: e.created_at })}>
-                  <td className="col-check"><RowCheck sel={zoneSel} id={e.id} label={fmtDateTime(e.occurred_at)} /></td>
-                  <td><span className={`pill ${e.transition === "enter" ? "in" : e.transition === "exit" ? "out" : ""}`}>
-                    {GEOFENCE_TRANSITION_LABEL[e.transition]}</span></td>
-                  <td data-label={t("common.cellLabel", { label: t("views.location.events.colZone") })}>{e.geofence_name
-                    ?? loc.geofences.find((g) => g.id === e.geofence_id)?.name
-                    ?? t("views.location.events.deletedZone")}</td>
-                  <td className="muted" data-label={t("common.cellLabel", { label: t("views.location.events.colWhen") })}>{fmtDateTime(e.occurred_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-        )}
-      </div>
-
-      <TripsHistoryCard
-        period={tripsPeriod}
-        onPeriodChange={(next) => { setTripsPeriod(next); }}
-        trips={tripsHistory}
-        loading={tripsRpcPeriod !== null && tripsTrackRpc.loading}
-        error={tripsRpcPeriod !== null ? tripsTrackRpc.error : null}
-        onRetry={tripsRpcPeriod !== null ? tripsTrackRpc.retry : undefined}
-        selectedKey={selectedTripKey}
-        onSelectTrip={showHistoryTrip}
-      />
+      {/* Tiroir 3 : Arrivées et départs des zones */}
+      <details id="location-zones-drawer" className="card filter-drawer scroll-anchor" data-testid="location-drawer-zones">
+        <summary className="filter-drawer-summary">
+          <span className="tile-ic tone-accent" aria-hidden="true"><Bell {...ic} /></span>
+          <span className="filter-drawer-txt">
+            <strong>{t("views.location.drawers.zonesTitle")}</strong>
+            <span className="small muted">{zonesSummary}</span>
+          </span>
+          {zonesBadge && <span className="badge neutral filter-drawer-badge" data-testid="location-zones-badge">{zonesBadge}</span>}
+          <ChevronDown {...ic} className="filter-drawer-chev" />
+        </summary>
+        <div className="filter-drawer-body location-drawer-stack">
+          <div className="card" {...passages.page}>
+            <h2>{t("views.location.events.title")} <span className="muted small">{t("views.location.events.titleHint")}</span></h2>
+            {(loc.events.length > 0 || passages.erased) && (
+              <EraseBar kind="zones" familyId={familyId} child={child} sel={zoneSel} onErased={passages.onErased} />
+            )}
+            {loc.eventsRead && loc.events.length === 0 ? (
+              <EmptyState icon={DoorOpen} title={t("views.location.events.emptyTitle")}
+                hint={t("views.location.events.emptyHint")} />
+            ) : loc.events.length > 0 ? (
+              <div className="tbl-wrap"><table className="tbl compact">
+                <thead><tr><th className="col-check"><span className="visually-hidden">{t("erase.selectAll")}</span></th><th>{t("views.location.events.colEvent")}</th><th>{t("views.location.events.colZone")}</th><th>{t("views.location.events.colWhen")}</th></tr></thead>
+                <tbody>
+                  {eventsShown.map((e) => (
+                    <tr key={e.id} ref={e.transition === "dwell" ? undefined : watch({ kind: e.transition === "enter" ? "zone_enter" : "zone_exit", child: e.child_id, id: e.id, device: e.device_id, at: e.created_at })}>
+                      <td className="col-check"><RowCheck sel={zoneSel} id={e.id} label={fmtDateTime(e.occurred_at)} /></td>
+                      <td><span className={`pill ${e.transition === "enter" ? "in" : e.transition === "exit" ? "out" : ""}`}>
+                        {GEOFENCE_TRANSITION_LABEL[e.transition]}</span></td>
+                      <td data-label={t("common.cellLabel", { label: t("views.location.events.colZone") })}>{e.geofence_name
+                        ?? loc.geofences.find((g) => g.id === e.geofence_id)?.name
+                        ?? t("views.location.events.deletedZone")}</td>
+                      <td className="muted" data-label={t("common.cellLabel", { label: t("views.location.events.colWhen") })}>{fmtDateTime(e.occurred_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            ) : null}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

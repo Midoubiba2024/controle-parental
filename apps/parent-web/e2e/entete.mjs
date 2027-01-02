@@ -384,14 +384,16 @@ function chevauchements(m) {
 /** Ordinateur : la barre fixe porte aussi la famille, l'enfant et la ligne du relevé (parent, 25/12/2026). */
 const barreComplete = (taille) => taille.width >= 1024 && taille.height > 500;
 /** Ce qui manque à la barre complète : famille alignée à la hauteur de « Déconnexion », la phrase sous « Actualiser », barre d'enfants pleine largeur dessous. */
-function defautsDeLaBarre(m) {
+function defautsDeLaBarre(m, cle = "") {
   const d = [];
   const sortie = m.boutons.find((b) => b.nom === "déconnexion");
   const actualiser = m.boutons.find((b) => b.nom === "actualiser");
   if (!m.famille) d.push("famille absente de la barre");
   else if (!proche(m.famille.h, sortie.h) || !proche(m.famille.b, sortie.b)) d.push(`famille pas à la hauteur de « Déconnexion » (${Math.round(m.famille.h)}–${Math.round(m.famille.b)} au lieu de ${Math.round(sortie.h)}–${Math.round(sortie.b)})`);
-  if (!m.enfant) d.push("barre d'enfants absente");
-  else if (m.enfant.h < m.bandeau.b - 1) d.push("barre d'enfants chevauche le bandeau");
+  if (cle !== "family") {
+    if (!m.enfant) d.push("barre d'enfants absente");
+    else if (m.enfant.h < m.bandeau.b - 1) d.push("barre d'enfants chevauche le bandeau");
+  }
   if (!m.enVueTous) {
     if (!m.releve) d.push("ligne du relevé absente");
     else if (!proche(m.releve.g, actualiser.g) || m.releve.h < actualiser.b || m.releve.h - actualiser.b > 10) d.push("ligne du relevé pas juste sous « Actualiser »");
@@ -470,7 +472,8 @@ async function controlerTaille(taille) {
       if (!complete && m.bandeau && m.famille.h < m.bandeau.b) defauts.place.push(`${cle} : nom de famille caché par le bandeau`);
       if (m.enfant && !enfantApresFamille(m)) defauts.place.push(`${cle} : l'enfant n'est pas après la famille`);
     }
-    if (!!m.enfant === (!complete && SANS_ENFANT.has(cle))) defauts.place.push(`${cle} : liste des enfants ${m.enfant ? "affichée" : "absente"}`);
+    const sansBarreEnfant = cle === "family" || (!complete && SANS_ENFANT.has(cle));
+    if (!!m.enfant === sansBarreEnfant) defauts.place.push(`${cle} : liste des enfants ${m.enfant ? "affichée" : "absente"}`);
     if (m.enfant) {
       enfantRef ??= m.enfant;
       if (!proche(m.enfant.g, enfantRef.g) || !proche(m.enfant.h, enfantRef.h)) defauts.place.push(`${cle} : liste des enfants déplacée`);
@@ -481,7 +484,7 @@ async function controlerTaille(taille) {
     // sur « Tous » il dit « tous les téléphones », sinon le prénom de l'enfant.
     const attenduActualiser = m.enVueTous ? "Actualiser maintenant : tous les téléphones" : "Actualiser maintenant : téléphone de Léa";
     if (m.actualiser.map((b) => b.nom).join() !== attenduActualiser) defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
-    if (complete) defauts.actualiser.push(...defautsDeLaBarre(m).map((x) => `${cle} : ${x}`));
+    if (complete) defauts.actualiser.push(...defautsDeLaBarre(m, cle).map((x) => `${cle} : ${x}`));
     else if (!m.enVueTous && !m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
     else if (m.releve) {
       if (!proche(m.releve.d, m.entete.d)) defauts.actualiser.push(`${cle} : ligne du relevé pas alignée à droite`);
