@@ -228,3 +228,43 @@ Chaque message connu garde sa place, sa date et son état. Une page inaccessible
 | Nouveau départ sans secours | « Sans appareil autorisé ni phrase de secours, ces anciens messages risquent de rester illisibles. Repartir pour les prochains messages ? » | « Certains anciens messages ne s’ouvrent plus. Tu peux demander de l’aide à un parent. » |
 
 Ne montrer à Léa un problème du navigateur parent que si une interruption confirmée touche réellement son fil. Aucun détail sur le compte ou la feuille. Pour les deux écrans, conserver « Réessayer » et une issue vers l’accueil. Les erreurs ne recouvrent jamais une urgence.
+
+## 10. Étapes livrables et preuves attendues
+
+Ce lot ne contient que la conception. Les étapes suivantes concernent de futures livraisons, dans cet ordre. Aucune activation sur la seule foi de ce document.
+
+| Étape | Résultat vérifiable avant de passer à la suite |
+|---|---|
+| 1. Compatibilité cryptographique | Une bibliothèque maintenue par plateforme ou une bibliothèque commune, versions figées, licences et audit vérifiés. Échange réel avec clés non exportables, limites mémoire et délai du secours mesurés. Revue indépendante du protocole et de son modèle de confiance. |
+| 2. Serveur à deux formats | Schéma additif, transactions, séquences, révocation, règles par ligne, stockage privé et purge disponibles sur pile jetable. Les clients actuels continuent de fonctionner avant activation. |
+| 3. Appareils et secours | Ajout par QR ou code sans caméra, restauration, rotation, retrait, réappairage et nouveau départ testés sur des profils distincts. Aucune clé réelle dans les essais. |
+| 4. Lecteurs puis envois | Lecture mixte, texte, réponse, réactions, masquage, accusés, affichage ordonné et reprise après coupure sur les deux applications. Activation publique encore fermée. |
+| 5. Fichiers et droits | Les quatre catégories passent dans les deux sens, y compris les maxima et l’expiration. Recherche, export lisible, suppression, surveillance de purge et notices vérifiés. |
+| 6. Répétition du passage | Essai sur famille DURAND fictive, versions croisées puis retour au dernier lecteur compatible. Vérifier les urgences avant, pendant et après. Ouverture progressive seulement après validation du parent. |
+
+### Essais communs à exiger
+
+- **Vecteurs web et Android.** Partir des [vecteurs HPKE de la RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html#appendix-A), notamment A.3 pour P-256 avec AES-128-GCM. Ce vecteur ne couvre pas à lui seul la suite AES-256 retenue. Ajouter des vecteurs de la suite exacte produits par une implémentation indépendante, puis des jeux communs fictifs de bout en bout. Comparer les octets CBOR, AAD, HKDF, enveloppes, tags, signatures vérifiées, accents français en NFC et NFKD, émoticônes, phrase et récupération. Vérifier les signatures croisées sans exiger deux signatures ECDSA identiques. Aléas fixés uniquement dans le banc de vecteurs.
+- **Cas de refus.** Changer séparément famille, enfant, auteur, clé, appairage, époque, version, UUID, cible, citation et ordre des pièces. Simuler QR remplacé, code expiré, approbation rejouée, registre ancien, enveloppe manquante et interruption de rotation. Vérifier que le clair et les accusés restent absents. Détecter toute répétition de couple clé et IV lors de reprises, onglets concurrents, restauration et redémarrage.
+- **Fichiers.** Un octet, bloc exact, bloc plus un octet, limite exacte puis dépassement, durée inconnue, faux MIME, exécutable renommé, blocs permutés, dupliqués, tronqués ou issus d’un autre fichier. Tester la 21e pièce, les réservations concurrentes, 700 Mio, les orphelins à deux heures, une purge de plus de 50 objets et une panne Storage. Aucun original, nom ou aperçu dans le trafic observé.
+- **[Banc SQL](../supabase/tests/run.sh) et pile Supabase locale jetable.** Tester les accès positifs et négatifs par ligne, RPC, export, temps réel et Storage. Nouvelle installation avec ancien jeton, retrait en plein envoi, deux parents en concurrence, interdiction du clair y compris dans les commandes, citation hors borne, `created_by` mis à nul, disparition du lien de commande, masquage simultané au dépôt, absence de réapparition. Simuler 30 et 90 jours, pression de stockage et suppression de famille. Inspecter base, notifications et journaux à la recherche de marqueurs fictifs de clair et de secrets.
+- **Console et [téléphone virtuel](16-TELEPHONE-VIRTUEL.md).** Étendre S38 et les parcours web dans les deux sens. Deux profils parent, plusieurs appairages de Léa, stockage privé ou vidé, caméra acceptée, refusée et indisponible, code manuel et récupération hors de l’ancien navigateur. Couvrir Android avant et depuis l’API 31, puis vérifier sur matériel réel les fournisseurs Keystore et les performances. Relancer hors ligne, inverser les réveils, perdre un accusé, masquer pendant un affichage important, vérifier l’ordre et le son unique. Tester aussi le passage de version à chaque étape et un export partiel puis complet.
+- **Priorité absolue.** Simuler une clé absente, un fichier lent, une dérivation en cours, une base locale indisponible et une file bloquée. Dans chaque cas, le SOS doit emprunter immédiatement le chemin existant, sans attendre la messagerie. Vérifier la supervision visible, l’absence de collecte en coupure et l’absence de recouvrement du composeur. Pour le 112, vérifier uniquement le numéro prérempli, sans jamais appeler. Utiliser un numéro fictif pour toute simulation d’appel.
+
+### Risques classés
+
+| Priorité | Risque | Mesure et seuil de décision |
+|---|---|---|
+| Critique | SOS retardé, composeur recouvert, accès avant appairage, substitution de clé acceptée, contenu clair envoyé après activation ou réutilisation de nonce | Bloquer la livraison au premier cas. Isoler les urgences et exiger les vérifications croisées et les essais de refus. |
+| Critique | Page publiée compromise ou dépendance malveillante | Origine isolée, revue de publication, contrôles des dépendances et plan de révocation depuis un client sain. Le risque résiduel web doit rester expliqué. |
+| Élevée | Perte de la feuille et des appareils, retrait mal propagé, restauration partielle | Vérifier les douze mots et la restauration, inventorier les époques, suspendre les écritures douteuses. Aucune récupération garantie après perte totale. |
+| Élevée | Bibliothèque incompatible, appareil ancien, migration interrompue, fichier oublié ou export incomplet | Valider chaque plateforme et la reprise avant ouverture, surveiller les purges et afficher les manques. |
+| Modérée | Métadonnées révélatrices, temps de recherche, espace local, code manuel long | Minimiser les traces, paginer, mesurer sur téléphone moyen et proposer le scan facultatif. |
+
+## 11. Décisions proposées au parent
+
+1. Chaque adulte garde sa propre feuille de douze mots.
+2. Un nouvel adulte ne lit que les échanges envoyés après son ajout.
+3. La page parent peut demander la caméra uniquement pour scanner, avec un code à copier toujours disponible.
+
+**CONCEPTION CHIFFREMENT : À RELIRE**
