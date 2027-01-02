@@ -44,3 +44,12 @@ Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px)
 **Les deux pistes initiales conservées à côté pour comparaison** :
 - Direction A : [`direction-A-parent-ordinateur.png`](2b-identite-photo-enfant/direction-A-parent-ordinateur.png) · [`direction-A-parent-telephone.png`](2b-identite-photo-enfant/direction-A-parent-telephone.png) · [`direction-A-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-A-enfant-6-et-12-ans.png)
 - Direction B : [`direction-B-parent-ordinateur.png`](2b-identite-photo-enfant/direction-B-parent-ordinateur.png) · [`direction-B-parent-telephone.png`](2b-identite-photo-enfant/direction-B-parent-telephone.png) · [`direction-B-enfant-6-et-12-ans.png`](2b-identite-photo-enfant/direction-B-enfant-6-et-12-ans.png)
+
+## Partie 1. Contrôle du design de toute l'application parent (`apps/parent-web`)
+
+- **Rapport complet et 12 recommandations avant / après classées par impact** : [`1-audit-parent/AUDIT.md`](1-audit-parent/AUDIT.md)
+- **Planches des 16 pages photographiées sur le build local** (Playwright + réseau simulé e2e) :
+  [`planche-1440-clair.png`](1-audit-parent/captures/planche-1440-clair.png) ·
+  [`planche-1440-sombre.png`](1-audit-parent/captures/planche-1440-sombre.png) ·
+  [`planche-390-clair.png`](1-audit-parent/captures/planche-390-clair.png) ·
+  [`planche-390-sombre.png`](1-audit-parent/captures/planche-390-sombre.png)
