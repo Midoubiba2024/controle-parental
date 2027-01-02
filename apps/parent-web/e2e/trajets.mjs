@@ -525,7 +525,10 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
   egal(Date.parse(semaine.p_from) - Date.parse(derniere(s, "RPC location_track").p_from) >= 6.9 * 86_400_000, true, "une semaine plus tôt");
   egal(await fleche(page, "Semaine suivante").getAttribute("aria-disabled"), "false", "« Semaine suivante » doit ramener à cette semaine");
 
+  const avantMois = s.recues("RPC location_track").length;
   await choisir(page, "Ce mois-ci");
+  // La demande du mois part un instant après l'appui : sans attendre, on lirait encore celle de la semaine.
+  await jusquA(() => s.recues("RPC location_track").length > avantMois, "mois demandé");
   const mois = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long", year: "numeric" }).format(new Date(derniere(s, "RPC location_track").p_from));
   egal((await titreDePeriode(page)).toLowerCase(), mois, "mois affiché");
   await resultat(page).getByText(/une position toutes les 15 minutes est affichée/).waitFor();
