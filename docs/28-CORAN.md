@@ -59,9 +59,15 @@ la dernière couleur est visible et le toucher donne les deux règles.
 - Recoupe avec [Quran.com](https://api.quran.com/api/v4/quran/verses/uthmani_tajweed) sur la suite
   des règles par aya, sans réutiliser son texte ni ses positions. Ce contrôle ne certifie pas
   chaque position et l’indépendance des deux jeux d’annotations est inconnue.
-- **5 953 ayas colorées**. [Les 283 sans couleur](28-AYAS-SANS-COULEUR.md) comprennent 32
-  alignements refusés, 188 désaccords supplémentaires et 63 ayas sans annotation. Le jeu
-  cpfair, désormais non maintenu, ne marque pas les allongements naturels portés par `ا و ي`.
+- **6 173 ayas colorées par la couche source** (5 953 complètes et 220 partielles).
+  [Le bilan détaillé](28-AYAS-SANS-COULEUR.md) distingue les **220 ayas incertaines** (188
+  désaccords partiels entre cpfair et Quran.com, 32 alignements partiels entre Tanzil 2017 et
+  Hafs) des **63 ayas « aucune règle »** (aucune annotation dans les deux sources). Sur les 220
+  ayas incertaines, l’aya n’est plus retirée en entier : seules les règles où les deux sources
+  concordent mot à mot sur des mots alignés à l’identique sont colorées (**3 018 règles retenues** :
+  2 746 sur les 188 désaccords et 272 sur les 32 alignements partiels ; **420 règles incertaines**
+  restent sans couleur). Le jeu cpfair, désormais non maintenu, ne marque pas les allongements
+  naturels portés par `ا و ي`.
 - **Allongements naturels (`ا و ي`) — couche séparée, calculée** ([`madd_naturel.py`](../outils/coran/madd_naturel.py)) :
   calculée directement sur le texte Hafs officiel (jamais modifié) par la règle classique
   (lettre `ا`, `و` ou `ي` sans signe autre qu’une pause facultative, précédée respectivement de
@@ -75,9 +81,14 @@ la dernière couleur est visible et le toucher donne les deux règles.
   obligatoire `ۘ` (`2` : 6:36 et 29:26), ainsi que hamza ou soukoun/chadda suivants.
   **Recoupement avec cpfair** : `27 016` allongements naturels retenus (dont `1 555` madd badal
   à 2 temps en Hafs et `412` devant une pause facultative `ۖ ۗ ۚ ۛ`), **0 chevauchement** avec la
-  couche cpfair sur les 6 204 ayas alignées ; en cas de doute ou de chevauchement, aucune couleur
-  n’est posée. L’interrupteur « Allongements naturels » dans la légende (allumé par défaut, local
-  au téléphone) active ou coupe cette couche indépendamment.
+  couche source sur les 6 204 ayas entièrement alignées ni sur les mots alignés des 32 autres ; en
+  cas de doute ou de chevauchement, aucune couleur n’est posée. Pour les **32 ayas à l’alignement
+  global refusé**, les mots qui diffèrent entre Tanzil 2017 et Hafs n’ont pas pu être recoupés avec
+  cpfair pour cette couche ; un essai fixe ce nombre (32) et vérifie qu’aucun repère `N` n’y tombe
+  sur une lettre portant un signe. Parmi les 63 ayas « aucune règle », 46 reçoivent des
+  allongements naturels calculés et 17 n’ont aucune couleur. L’interrupteur « Allongements
+  naturels » dans la légende (allumé par défaut, local au téléphone) active ou coupe cette couche
+  indépendamment.
 - Une portion de page par élément de liste dans la sourate ouverte. La navigation entre
   pages, le plein écran et le compteur restent pour la suite.
 

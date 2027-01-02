@@ -107,6 +107,30 @@ class MaddNaturelTest(unittest.TestCase):
         self.assertEqual(retenues, ["N10:11"])
         self.assertEqual(ecarts["chevauchement_A"], 1)
 
+    def test_32_ayas_alignement_partiel_sans_signe_sur_madd_naturel(self):
+        import re
+        import unicodedata
+
+        bilan = (ROOT / "docs/28-AYAS-SANS-COULEUR.md").read_text("utf-8")
+        m = re.search(r"## Incertain — alignement partiel entre Tanzil 2017 et Hafs \((\d+)\)\n\n([^\n]+)", bilan)
+        self.assertIsNotNone(m)
+        refs = [r.strip() for r in m.group(2).split(",")]
+        self.assertEqual(int(m.group(1)), 32)
+        self.assertEqual(len(refs), 32)
+        reperes = (ROOT / "apps/child-android/app/src/main/assets/coran/hafs-reperes.txt").read_text("utf-8").splitlines()
+        hafs_rows = list(csv.DictReader(io.StringIO(HAFS_CSV.read_text("utf-8-sig"))))
+        par_ref = {f"{r['sura']}:{r['aya']}": (r["uthmani"], l) for r, l in zip(hafs_rows, reperes)}
+        for ref in refs:
+            texte, ligne = par_ref[ref]
+            for tok in ligne.split(" ")[1:]:
+                if not tok.startswith("N"):
+                    continue
+                lo, hi = map(int, tok[1:].split(":"))
+                self.assertIn(texte[lo], "اوي", ref)
+                for ch in texte[lo + 1 : hi]:
+                    self.assertIn(ch, madd_naturel.ARRETS, f"{ref} {texte[lo:hi]!r}")
+                    self.assertTrue(unicodedata.category(ch).startswith("M"))
+
 
 if __name__ == "__main__":
     unittest.main()

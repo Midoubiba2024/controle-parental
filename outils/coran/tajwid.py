@@ -2,6 +2,7 @@
 import ligatures
 import madd_naturel
 import csv
+import difflib
 import hashlib
 import io
 import json
@@ -109,6 +110,127 @@ def aligner(ancien, officiel, annotations, debut):
     return plages
 
 
+def _mots(texte, debut=0):
+    return [(debut + m.start(), debut + m.end(), m.group(0))
+            for m in re.finditer(r"[^\s\u00a0]+", texte[debut:]) if m.group(0) not in ("۞", "۩")]
+
+
+def _plages_qcom(html):
+    html = re.sub(r"\s*<span class=end>.*?</span>\s*$", "", html)
+    texte, plages, pos, pile = [], [], 0, []
+    for morceau in re.split(r"(<[^>]+>)", html):
+        if not morceau:
+            continue
+        if morceau.startswith("<tajweed class="):
+            pile.append((pos, morceau[len("<tajweed class="):-1]))
+        elif morceau == "</tajweed>":
+            if pile:
+                debut, regle = pile.pop()
+                plages.append((debut, pos, regle))
+        elif morceau.startswith("<"):
+            raise ValueError(f"Balise inattendue : {morceau}")
+        else:
+            texte.append(morceau)
+            pos += len(morceau)
+    return "".join(texte), plages
+
+
+def _squelette(mot):
+    rep = {"ٱ": "ا", "أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ئ": "ي", "ؤ": "و", "ة": "ه", "ٮ": "ي", "ٲ": "ا"}
+    return "".join(rep.get(c, c) for c in mot
+                   if not unicodedata.category(c).startswith("M") and c not in "ـۖۗۘۚۛ۞۩ۥۦ\u200c\u200d>ء")
+
+
+def _mots_touches(mots, debut, fin):
+    return tuple(i for i, (lo, hi, _) in enumerate(mots) if max(debut, lo) < min(fin, hi))
+
+
+def aligner_partiel(ancien, officiel, annotations, debut, html_controle):
+    """Ne retient que les règles sur des mots alignés à l'identique et en accord avec Quran.com.
+    Aucun décalage deviné, aucune règle devinée ; tout ce qui diverge reste sans couleur.
+    """
+    mots_t = _mots(ancien, debut)
+    mots_h = _mots(officiel, 0)
+    seqs_t = [tuple(x for x, _ in comparer(w, False)) for _, _, w in mots_t]
+    seqs_h = [tuple(x for x, _ in comparer(w, True)) for _, _, w in mots_h]
+    t_vers_h, positions = {}, defaultdict(list)
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, seqs_t, seqs_h, autojunk=False).get_opcodes():
+        if tag == "equal":
+            for ti, hi in zip(range(i1, i2), range(j1, j2)):
+                t_vers_h[ti] = hi
+                tlo, _, wt = mots_t[ti]
+                hlo, _, wh = mots_h[hi]
+                for (_, gi), (_, dj) in zip(comparer(wt, False), comparer(wh, True)):
+                    positions[tlo + gi].append(hlo + dj)
+
+    qtexte, qplages = _plages_qcom(html_controle)
+    mots_q = _mots(qtexte, 0)
+    h_vers_q = {}
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        None, [_squelette(w) for _, _, w in mots_h], [_squelette(w) for _, _, w in mots_q], autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            for hi, qi in zip(range(i1, i2), range(j1, j2)):
+                if ">" not in mots_q[qi][2]:
+                    h_vers_q[hi] = qi
+    q_vers_h = {qi: hi for hi, qi in h_vers_q.items()}
+
+    def signe(i):
+        return unicodedata.category(officiel[i]).startswith("M") or officiel[i] in "ۥۦ"
+
+    cp_par_mots = defaultdict(list)
+    ecartees = 0
+    for a in annotations:
+        if not debut <= a["start"] < a["end"] <= len(ancien):
+            ecartees += 1
+            continue
+        mt = _mots_touches(mots_t, a["start"], a["end"])
+        if not mt or any(ti not in t_vers_h for ti in mt):
+            ecartees += 1
+            continue
+        mh = tuple(t_vers_h[ti] for ti in mt)
+        indices = [j for i in range(a["start"], a["end"]) for j in positions[i]]
+        if not indices:
+            ecartees += 1
+            continue
+        lo, hi = indices[0], indices[-1] + 1
+        while lo and signe(lo):
+            lo -= 1
+        while hi < len(officiel) and signe(hi):
+            hi += 1
+        if officiel[lo].isspace() or officiel[hi - 1].isspace() or signe(lo):
+            ecartees += 1
+            continue
+        code, qcls = REGLES[a["rule"]]
+        cp_par_mots[mh].append((qcls, f"{code}{lo}:{hi}"))
+
+    qc_par_mots = defaultdict(list)
+    for qlo, qhi, qcls in qplages:
+        mq = _mots_touches(mots_q, qlo, qhi)
+        if not mq or any(qi not in q_vers_h for qi in mq):
+            continue
+        qc_par_mots[tuple(q_vers_h[qi] for qi in mq)].append(qcls)
+
+    retenues = []
+    for mh, items in cp_par_mots.items():
+        if not all(hi in h_vers_q for hi in mh):
+            ecartees += len(items)
+            continue
+        cp_cls = [c for c, _ in items]
+        qc_cls = qc_par_mots.get(mh, [])
+        if cp_cls == qc_cls:
+            retenues.extend(plage for _, plage in items)
+        else:
+            cp_cnt, qc_cnt = Counter(cp_cls), Counter(qc_cls)
+            for c, plage in items:
+                if cp_cnt[c] == 1 and qc_cnt[c] == 1:
+                    retenues.append(plage)
+                else:
+                    ecartees += 1
+    retenues.sort(key=lambda p: (int(p[1:p.index(":")]), int(p[p.index(":") + 1:])))
+    return retenues, ecartees
+
+
 def produire():
     meta = ET.fromstring(source("decoupage"))
     pages = {(int(p.attrib["sura"]), int(p.attrib["aya"])): int(p.attrib["index"]) for p in meta.find("pages")}
@@ -128,6 +250,7 @@ def produire():
     rapport = defaultdict(list)
     bilan_madd = Counter()
     ecarts_madd = Counter()
+    bilan_partiel = Counter()
     verifier = ligatures.detecteur(ASSETS.parent.parent / "res/font/coran_hafs.ttf")
     sortie, page = [], 0
     for ligne, r, v in zip(lignes, regles, verification, strict=True):
@@ -153,27 +276,48 @@ def produire():
         seconde = re.findall(r"<tajweed class=([^>]+)>", v["text_uthmani_tajweed"])
         naturels, bilan_aya = madd_naturel.calculer(ligne["uthmani"])
         bilan_madd += bilan_aya
-        if plages is not None:
+        if plages is None:
+            rapport["Incertain — alignement partiel entre Tanzil 2017 et Hafs"].append(ref)
+            plages, ecartees = aligner_partiel(texte, ligne["uthmani"], annotations, debut, v["text_uthmani_tajweed"])
+            bilan_partiel["regles_retenues_32"] += len(plages)
+            bilan_partiel["regles_ecartees_32"] += ecartees
             naturels, ecarts_aya = madd_naturel.recouper(naturels, plages)
             ecarts_madd += ecarts_aya
-        if plages is None:
-            rapport["Alignement refusé"].append(ref)
         elif [REGLES[x["rule"]][1] for x in annotations] != seconde:
-            rapport["Suite de règles différente chez Quran.com"].append(ref)
-            plages = []
-        elif not plages:
-            rapport["Aucune annotation dans les deux sources"].append(ref)
-        plages = plages or []
+            rapport["Incertain — désaccord partiel entre cpfair et Quran.com"].append(ref)
+            naturels, ecarts_aya = madd_naturel.recouper(naturels, plages)
+            ecarts_madd += ecarts_aya
+            plages, ecartees = aligner_partiel(texte, ligne["uthmani"], annotations, debut, v["text_uthmani_tajweed"])
+            bilan_partiel["regles_retenues_188"] += len(plages)
+            bilan_partiel["regles_ecartees_188"] += ecartees
+        else:
+            naturels, ecarts_aya = madd_naturel.recouper(naturels, plages)
+            ecarts_madd += ecarts_aya
+            if not plages:
+                rapport["Aucune règle dans les deux sources"].append(ref)
         toutes = [*plages, *naturels]
         sortie.append(" ".join([str(page), *toutes, *verifier(ligne["uthmani"], toutes)]))
     if (len(noms), len(sortie), page) != (114, 6236, 604):
         raise ValueError("Découpage incomplet")
     for nom, donnees in [("sourates.txt", noms), ("hafs-reperes.txt", sortie)]:
         (ASSETS / nom).write_bytes(("\n".join(donnees) + "\n").encode())
-    bilan = ["# Mon Coran — ayas sans couleur", "Généré par outils/coran/tajwid.py. Voir [les sources](28-CORAN.md)."]
-    for raison, refs in rapport.items():
+    bilan = [
+        "# Mon Coran — ayas incertaines ou sans règle",
+        "Généré par outils/coran/tajwid.py. Voir [les sources](28-CORAN.md).\n\n"
+        "Les 220 ayas incertaines (188 désaccords partiels et 32 alignements partiels) ne sont plus "
+        "retirées en entier : seules les règles où les deux sources concordent mot à mot sont colorées ; "
+        "les autres restent sans couleur. Les 63 ayas « aucune règle » n’ont aucune annotation chez "
+        "cpfair ni chez Quran.com (la couche calculée des allongements naturels s’y applique s’il y en a).",
+    ]
+    for raison in [
+        "Incertain — désaccord partiel entre cpfair et Quran.com",
+        "Incertain — alignement partiel entre Tanzil 2017 et Hafs",
+        "Aucune règle dans les deux sources",
+    ]:
+        refs = rapport[raison]
         print(raison, len(refs))
         bilan.extend([f"## {raison} ({len(refs)})", ", ".join(refs)])
+    print("Couleurs partielles (220 ayas):", dict(bilan_partiel))
     print("Madd naturel (calculé):", dict(bilan_madd))
     print("Écarts recoupement madd naturel:", dict(ecarts_madd))
     (ROOT / "docs/28-AYAS-SANS-COULEUR.md").write_text("\n\n".join(bilan) + "\n", "utf-8")
