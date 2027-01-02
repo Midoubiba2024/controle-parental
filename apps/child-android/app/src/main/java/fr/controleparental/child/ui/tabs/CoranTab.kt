@@ -414,6 +414,7 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
             }
         }
         // D'abord composer la bonne page, puis viser la ligne de l'aya, même au milieu de la page.
+        val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
         LaunchedEffect(layouts, target, panelHeight, ui.bookMode) {
             if (target == null || library == null || ui.bookMode) return@LaunchedEffect
             val index = ranges.indexOfFirst { target in it } + 1
@@ -425,12 +426,12 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
             val top = item.offset + layout.getLineTop(layout.getLineForOffset(aya.start))
             val bottom = item.offset + layout.getLineBottom(layout.getLineForOffset(aya.end - 1))
             val height = list.layoutInfo.viewportSize.height
-            if (top < 0 || bottom > height) list.scrollBy(top)
+            if (top < 0 || bottom > height + slack) list.scrollBy(top)
         }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.readableWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (compact) {
-                    IconButton(onClick = actions::close, modifier = Modifier.testTag("coran-retour")) {
+                    IconButton(onClick = actions::close, modifier = Modifier.size(48.dp).testTag("coran-retour")) {
                         Icon(ChildIcons.ChevronRight, stringResource(R.string.coran_back), Modifier.rotate(180f))
                     }
                 } else {

@@ -71,6 +71,9 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
+/** Le bas d'une ligne est de l'interligne vide : l'aya reste lisible si seul ce bord dépasse. */
+internal val VISIBLE_SLACK = 6.dp
+
 /** Effet léger de page qui tourne, entièrement coupé si le système réduit les animations. */
 internal data class PageTurnEffect(val alpha: Float, val scale: Float, val rotationY: Float)
 
@@ -224,6 +227,7 @@ internal fun BookReader(
             var layout by remember(page, pageLineWidth, ui.textSize) { mutableStateOf<TextLayoutResult?>(null) }
             var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
             var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
+            val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
 
             // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
             LaunchedEffect(target, layout, pageIndex, pagerState.currentPage) {
@@ -238,7 +242,9 @@ internal fun BookReader(
                 val visibleBottom = scrollOrigin.y + viewport
                 when {
                     ayaTop < visibleTop -> pageScroll.scrollBy(ayaTop - visibleTop)
-                    ayaBottom > visibleBottom -> pageScroll.scrollBy(ayaBottom - visibleBottom)
+                    // Une aya plus haute que la fenêtre se lit depuis son début.
+                    ayaBottom > visibleBottom + slack ->
+                        pageScroll.scrollBy(minOf(ayaBottom - visibleBottom, ayaTop - visibleTop))
                 }
             }
 

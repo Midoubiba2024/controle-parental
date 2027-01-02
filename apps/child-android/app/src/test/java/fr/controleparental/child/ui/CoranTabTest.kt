@@ -402,6 +402,21 @@ class CoranTabTest {
     }
 
     @Test
+    fun ayaPlusHauteQueLaFenetreSeLitDepuisSonDebut() {
+        // La plus longue aya du Coran, agrandie : elle ne tient pas dans la fenêtre.
+        afficher(CoranFixtures.ui().copy(open = 2, bookMode = true, textSize = 72, selection = 282..282))
+        compose.waitForIdle()
+        val contenu = compose.onNodeWithTag("coran-livre").fetchSemanticsNode().boundsInRoot
+        val mises = mutableListOf<TextLayoutResult>()
+        val aya = compose.onNodeWithTag("coran-aya-282")
+        aya.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+        // Elle est seule sur sa page (page 48 du mushaf) : le paragraphe entier est cette aya.
+        assertTrue("aya plus haute que la fenêtre", mises.single().size.height > contenu.height)
+        val debut = aya.fetchSemanticsNode().positionInRoot.y
+        assertTrue("le début de l'aya est visible : $debut dans $contenu", debut >= contenu.top && debut < contenu.bottom)
+    }
+
+    @Test
     fun changerDeModeGardeLaPageLueDansLesDeuxSens() {
         afficher(CoranFixtures.ui().copy(open = 2, bookMode = false))
         val pagesBaqara = ui!!.library!!.pages(ui!!.index.sura(2)).size
