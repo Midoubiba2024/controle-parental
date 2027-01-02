@@ -124,6 +124,13 @@ const fr = {
       buttonShort: "Actualiser",
       // Bandeau du haut, sur toutes les pages : dit de quel enfant le téléphone est relevé.
       buttonFor: "Actualiser maintenant : téléphone de {child}",
+      buttonAll: "Actualiser maintenant : tous les téléphones",
+      allSending: "Envoi de la demande à tous les téléphones…",
+      allWaiting: "Demandes envoyées à tous les téléphones. Chaque téléphone répond dès qu’il est joignable.",
+      allChildOk: "{name} : reçu à {time}",
+      allChildTimeout: "{name} : pas encore répondu",
+      allChildFailed: "{name} : impossible d’actualiser",
+      allSeparator: ". ",
       sending: "Envoi…",
       // Demande acceptée par le serveur : ce qui va se passer, sans promettre l'instant.
       waiting: "Demande envoyée. Le téléphone la prend dans quelques secondes s’il est allumé ; sinon à son réveil.",
@@ -3586,7 +3593,6 @@ const fr = {
       },
       kids: {
         label: "Vos enfants côte à côte",
-        shown: "Affiché",
         openDetail: "Voir le détail",
         screenTime: "Temps d’écran aujourd’hui",
         screenTimeDate: "Temps d’écran du {date}",
@@ -3600,8 +3606,10 @@ const fr = {
       },
       tiles: {
         exempt: "+ {duration} non comptées (téléphone, applications toujours autorisées)",
-        screenTimeDate: "Temps d’écran du {date}",
+        screenTimeDate: "Compté dans la limite · {date}",
         screenTimeToday: "Compté dans la limite",
+        screenTimeNoLimitToday: "Temps d’écran aujourd’hui",
+        screenTimeNoLimitDate: "Temps d’écran du {date}",
         totalScreenTime: "Temps total d’écran",
         totalScreenTimeExempt: "Dont {duration} d’applis toujours autorisées",
         totalScreenTimeSame: "Identique au temps compté dans la limite",
@@ -4153,6 +4161,7 @@ const fr = {
       nav_privacy: "Exporte ou supprime les données, et affiche les textes légaux et accords.",
       nav_settings: "Règle l’apparence (palette, mode clair/sombre), la langue, les notifications et la sécurité de votre compte.",
       refresh: "Demande un relevé à jour au téléphone de votre enfant (batterie, temps d’écran, état). L’enfant le voit dans « Mes données ».",
+      refresh_all: "Demande un relevé à jour à tous les téléphones reliés de la famille. Chaque enfant le voit dans « Mes données ».",
       theme: "Change l’affichage entre clair, sombre et automatique sur cet appareil uniquement.",
       bell: "Ouvre directement la page Alertes pour consulter les événements récents.",
       help: "Active ou coupe le mode aide : une fois activé, toucher un bouton explique ce qu’il fait au lieu de le lancer.",

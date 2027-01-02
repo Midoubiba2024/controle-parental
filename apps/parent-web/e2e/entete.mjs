@@ -94,7 +94,7 @@ function session() {
  * Il note le nombre de lectures finies par table (`lues`) et celles en cours (`enCours`).
  */
 function nouvelEtat(plus = {}) {
-  return { tables: { children: [LEA, HUGO] }, enPanne: new Set(), attente: {}, reponse: "pending", lues: {}, enCours: 0, ...plus };
+  return { tables: { children: [LEA, HUGO] }, enPanne: new Set(), attente: {}, reponse: "pending", lues: {}, luesEnfant: {}, enCours: 0, requetes: 0, ...plus };
 }
 async function reseauSimule(context, etat) {
   await context.route("**/*", async (route) => {
@@ -141,7 +141,11 @@ async function reseauSimule(context, etat) {
       return await json(rows);
     } finally {
       etat.enCours--;
+      etat.requetes++;
       etat.lues[table] = (etat.lues[table] ?? 0) + 1;
+      if ((url.searchParams.get("child_id") ?? "").startsWith("eq.")) {
+        etat.luesEnfant[table] = (etat.luesEnfant[table] ?? 0) + 1;
+      }
     }
   });
   await context.routeWebSocket(/\/realtime\/v1\//, () => {});
@@ -192,6 +196,8 @@ async function ouvrir(viewport, { etat = nouvelEtat(), vue = "overview", connect
 async function posee(page, etat, delai = 30_000) {
   const fin = Date.now() + delai;
   for (;;) {
+    await jusqua(page, () => etat.enCours === 0, Math.max(1000, fin - Date.now()));
+    const avant = etat.requetes;
     await page.waitForFunction(() => !document.querySelector("main .skeleton"));
     await page.evaluate(() => new Promise((fini) => {
       let avant = ""; let calme = 0; let depuis = performance.now();
@@ -210,7 +216,8 @@ async function posee(page, etat, delai = 30_000) {
       };
       lire();
     }));
-    if (etat.enCours === 0 && !(await page.locator("main .skeleton").count())) return;
+    // Aucune réponse arrivée pendant le calme : React a eu le temps de tout rendre (dont .zone-message en position fixe).
+    if (etat.enCours === 0 && etat.requetes === avant && !(await page.locator("main .skeleton").count())) return;
     if (Date.now() > fin) throw new Error(`Page jamais posée : ${etat.enCours} lecture(s) en cours après ${delai} ms`);
   }
 }
@@ -230,11 +237,13 @@ const defiler = (page, y = 1e6) => page.evaluate((v) => new Promise((fini) => {
   window.scrollTo(0, v);
   requestAnimationFrame(() => requestAnimationFrame(() => fini(window.scrollY)));
 }), y);
-/** Retour au premier plan : la console relit ses données. Rend la main une fois `table` relue. */
+/** Retour au premier plan : la console relit ses données. Rend la main une fois `table` relue (lecture de l'enfant si usage_daily). */
 async function relire(page, etat, table = "usage_daily") {
-  const n = etat.lues[table] ?? 0;
+  const parEnfant = table === "usage_daily";
+  const compteur = () => (parEnfant ? etat.luesEnfant[table] : etat.lues[table]) ?? 0;
+  const n = compteur();
   await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
-  await jusqua(page, () => (etat.lues[table] ?? 0) > n);
+  await jusqua(page, () => compteur() > n);
   await posee(page, etat);
 }
 /** Attend une condition vérifiée ici, hors de la page. */
@@ -271,13 +280,34 @@ function lireEntete() {
     }
     return bloques.join(", ");
   };
-  // Prénom plus large que la place laissée par la flèche de la liste : il est coupé.
-  const coupe = (liste) => {
-    if (!liste) return false;
-    const s = getComputedStyle(liste);
-    const mesure = document.createElement("canvas").getContext("2d");
-    mesure.font = s.font;
-    return mesure.measureText(liste.selectedOptions[0]?.text ?? "").width > liste.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 0.5;
+  // Vérifie réellement chaque bouton d'enfant : texte non coupé ET bouton entier dans l'écran
+  // et dans tous les conteneurs qui pourraient le rogner (règle 7 : jamais une constante).
+  const verifierBoutonsEnfants = () => {
+    const barre = document.querySelector('[data-testid="child-bar"]');
+    if (!barre) return [];
+    const largeurEcran = document.documentElement.clientWidth;
+    const problemes = [];
+    for (const btn of barre.querySelectorAll(".child-pill")) {
+      const r = btn.getBoundingClientRect();
+      const nom = (btn.textContent ?? "").trim();
+      if (r.width === 0 || r.height === 0) { problemes.push(`« ${nom} » caché`); continue; }
+      if (r.left < -0.5 || r.right > largeurEcran + 0.5) problemes.push(`« ${nom} » sort de l'écran (${Math.round(r.left)}..${Math.round(r.right)} sur ${largeurEcran})`);
+      for (let p = btn.parentElement; p && p !== document.body; p = p.parentElement) {
+        const ox = getComputedStyle(p).overflowX;
+        if (ox !== "visible") {
+          const pr = p.getBoundingClientRect();
+          if (r.left < pr.left - 0.5 || r.right > pr.right + 0.5) {
+            problemes.push(`« ${nom} » rogné par .${[...p.classList].join(".")} (${Math.round(r.right)} > ${Math.round(pr.right)})`);
+            break;
+          }
+        }
+      }
+      const spanNom = btn.querySelector(".child-pill-name");
+      if (spanNom && (spanNom.scrollWidth > spanNom.clientWidth + 1 || spanNom.scrollHeight > spanNom.clientHeight + 2)) {
+        problemes.push(`prénom « ${nom} » coupé`);
+      }
+    }
+    return problemes;
   };
   // Ordinateur : la barre fixe porte tout, il n'y a plus d'en-tête dessous.
   const entete = document.querySelector("header.header");
@@ -300,7 +330,7 @@ function lireEntete() {
     famille: rect(document.querySelector(".family-tag") ?? document.querySelector("#family-picker")?.closest(".picker")),
     enfant: rect(document.querySelector('[data-testid="child-bar"]')),
     enVueTous: !!document.querySelector('[data-testid="overview-short"]'),
-    prenomCoupe: false,
+    enfantsCoupes: verifierBoutonsEnfants(),
     // Le nom de la famille : une seule fois dans tout ce qui précède la page elle-même.
     foisFamille: ((bandeau?.innerText ?? "") + (entete?.innerText ?? "")).split("DURAND").length - 1,
     titre: rect(nomDePage),
@@ -351,21 +381,22 @@ function chevauchements(m) {
 /** L'enfant vient après la famille : à côté, dans le sens de lecture, ou dessous. */
 /** Ordinateur : la barre fixe porte aussi la famille, l'enfant et la ligne du relevé (parent, 25/12/2026). */
 const barreComplete = (taille) => taille.width >= 1024 && taille.height > 500;
-/** Ce qui manque à la barre complète : famille et enfant à la hauteur de « Déconnexion », la phrase sous « Actualiser ». */
+/** Ce qui manque à la barre complète : famille alignée à la hauteur de « Déconnexion », la phrase sous « Actualiser », barre d'enfants pleine largeur dessous. */
 function defautsDeLaBarre(m) {
   const d = [];
   const sortie = m.boutons.find((b) => b.nom === "déconnexion");
   const actualiser = m.boutons.find((b) => b.nom === "actualiser");
-  for (const [quoi, r] of [["famille", m.famille], ["enfant", m.enfant]]) {
-    if (!r) d.push(`${quoi} absent de la barre`);
-    else if (Math.abs(r.h - sortie.h) > 4 || Math.abs(r.b - sortie.b) > 4) d.push(`${quoi} pas à la hauteur de « Déconnexion » (${Math.round(r.h)}–${Math.round(r.b)} au lieu de ${Math.round(sortie.h)}–${Math.round(sortie.b)})`);
-  }
+  if (!m.famille) d.push("famille absente de la barre");
+  else if (!proche(m.famille.h, sortie.h) || !proche(m.famille.b, sortie.b)) d.push(`famille pas à la hauteur de « Déconnexion » (${Math.round(m.famille.h)}–${Math.round(m.famille.b)} au lieu de ${Math.round(sortie.h)}–${Math.round(sortie.b)})`);
+  if (!m.enfant) d.push("barre d'enfants absente");
+  else if (m.enfant.h < m.bandeau.b - 1) d.push("barre d'enfants chevauche le bandeau");
   if (!m.enVueTous) {
     if (!m.releve) d.push("ligne du relevé absente");
-    else if (!proche(m.releve.g, actualiser.g) || m.releve.h < actualiser.b || m.releve.h - actualiser.b > 12) d.push("ligne du relevé pas juste sous « Actualiser »");
+    else if (!proche(m.releve.g, actualiser.g) || m.releve.h < actualiser.b || m.releve.h - actualiser.b > 10) d.push("ligne du relevé pas juste sous « Actualiser »");
     else if (m.releve.b > m.bandeau.b || m.releve.d > m.ligneBoutons.d + 0.5) d.push("ligne du relevé hors de la barre");
   }
   if (m.nomCoupe) d.push("nom de famille coupé");
+  if (m.enfantsCoupes.length) d.push(...m.enfantsCoupes);
   if (m.bandeau.b - m.bandeau.h > 115) d.push(`barre haute de ${Math.round(m.bandeau.b - m.bandeau.h)} px`);
   return d;
 }
@@ -441,13 +472,13 @@ async function controlerTaille(taille) {
     if (m.enfant) {
       enfantRef ??= m.enfant;
       if (!proche(m.enfant.g, enfantRef.g) || !proche(m.enfant.h, enfantRef.h)) defauts.place.push(`${cle} : liste des enfants déplacée`);
-      if (m.prenomCoupe) defauts.place.push(`${cle} : prénom de l'enfant coupé dans la liste`);
+      if (m.enfantsCoupes.length) defauts.place.push(`${cle} : ${m.enfantsCoupes.join(", ")}`);
     }
 
     // « Actualiser » : un seul, dans le bandeau, sur TOUTES les pages (fixe et utilisable : plus bas) ;
-    // il dit de quel enfant il s'agit. La ligne du prochain relevé aussi : à droite, à la hauteur de la
-    // famille, ou dessous.
-    if (m.actualiser.map((b) => b.nom).join() !== "Actualiser maintenant : téléphone de Léa") defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
+    // sur « Tous » il dit « tous les téléphones », sinon le prénom de l'enfant.
+    const attenduActualiser = m.enVueTous ? "Actualiser maintenant : tous les téléphones" : "Actualiser maintenant : téléphone de Léa";
+    if (m.actualiser.map((b) => b.nom).join() !== attenduActualiser) defauts.actualiser.push(`${cle} : ${m.actualiser.length} bouton(s) « ${m.actualiser.map((b) => b.nom).join()} »`);
     if (complete) defauts.actualiser.push(...defautsDeLaBarre(m).map((x) => `${cle} : ${x}`));
     else if (!m.enVueTous && !m.releve) defauts.actualiser.push(`${cle} : ligne du relevé absente`);
     else if (m.releve) {
@@ -505,7 +536,8 @@ async function controlerTaille(taille) {
     });
     if (!s.libelles) defauts.fixe.push(`${cle} : libellé « Actualiser » ou « Déconnexion » masqué ou coupé`);
     if (s.bandeau?.h !== 0) defauts.fixe.push(`${cle} : pas de bandeau fixe en haut`);
-    for (const quoi of complete ? (m.enVueTous ? ["famille", "enfant", "titre"] : ["famille", "enfant", "releve", "titre"]) : ["titre"]) {
+    // Sur ordinateur, la barre d'enfants est pleine largeur juste sous le bandeau (pour ne jamais couper 3 ou 4 enfants).
+    for (const quoi of complete ? (m.enVueTous ? ["famille", "titre"] : ["famille", "releve", "titre"]) : ["titre"]) {
       if (!s[quoi] || !proche(s[quoi].g, m[quoi]?.g) || !proche(s[quoi].h, m[quoi]?.h)) defauts.fixe.push(`${cle} : « ${quoi} » ne reste pas fixe quand la page défile`);
     }
     if (m.date.some((d, i) => !s.date[i] || !proche(d.h, s.date[i].h))) defauts.fixe.push(`${cle} : la ligne de date a bougé`);
@@ -736,7 +768,7 @@ async function controlerApparence(apparence, police) {
     if (barreComplete(taille)) defautsDeLaBarre(m).forEach(dit);
     defautsDuNom(m, taille).forEach(dit);
     if (!barreComplete(taille) && taille.width >= 300 && m.ligneBoutons.b - m.ligneBoutons.h > hauteurDuBandeau(taille)) dit("bandeau sur plus d'une ligne");
-    if (m.prenomCoupe) dit("prénom de l'enfant coupé dans la liste");
+    if (m.enfantsCoupes.length) dit(m.enfantsCoupes.join(", "));
     if (!barreComplete(taille) && (!m.actualiser[0] || (!m.enVueTous && (!m.releve || !proche(m.releve.d, m.entete.d))))) dit("« Actualiser » ou la ligne du relevé pas à leur place");
     const deborde = await page.evaluate(debordementDeLEntete);
     if (deborde > 0) dit(`l'en-tête déborde de ${deborde} px`);
@@ -1092,6 +1124,9 @@ async function controlerDecompteAuDoigt() {
 async function controlerActualiser(taille) {
   const nom = nomTaille(taille);
   const { context, page, erreurs, etat } = await ouvrir(taille);
+  // Sur « Tous », Actualiser interroge tous les téléphones (vérifié par charpente.mjs) ; ici on choisit Léa.
+  await page.getByTestId(`child-pill-${LEA.id}`).click();
+  await posee(page, etat);
   verifier(await page.getByTestId("dashboard-flash").count() === 0 && await page.locator('.message-zone > [role="status"]').count() === 1,
     `${nom} : sans message, la zone est vide, mais déjà connue des lecteurs d'écran`);
   const avant = await positions(page);
@@ -1299,10 +1334,42 @@ async function controlerConnexion(taille) {
   await context.close();
 }
 
+/** 2, 3 (Léa, Hugo, Inès) et 4 enfants avec prénoms longs : aucun bouton coupé de 320 à 1440 px. */
+async function controlerEnfantsMultiples() {
+  const mk = (id, display_name, age_profile = "preteen") => ({ ...LEA, id, display_name, age_profile });
+  const cas = [
+    ["2 enfants", [LEA, HUGO]],
+    ["3 enfants (Léa, Hugo, Inès)", [LEA, HUGO, mk("c0a1b2c3-0000-4000-8000-000000000013", "Inès", "young_child")]],
+    ["4 enfants longs", [
+      mk("c0a1b2c3-0000-4000-8000-000000000021", "Maximilien", "teen"),
+      mk("c0a1b2c3-0000-4000-8000-000000000022", "Marie-Joséphine", "preteen"),
+      mk("c0a1b2c3-0000-4000-8000-000000000023", "Emma", "young_child"),
+      LEA,
+    ]],
+  ];
+  const largeurs = [320, 390, 1024, 1100, 1180, 1440];
+  for (const [libelle, liste] of cas) {
+    const etat = nouvelEtat({ tables: { children: liste } });
+    const { context, page, erreurs } = await ouvrir(t(1440, 900), { etat });
+    const defauts = [];
+    for (const width of largeurs) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.locator(width >= 1024 ? ".header-top.wide" : ".header-top:not(.wide)").waitFor();
+      await posee(page, etat);
+      const m = await page.evaluate(lireEntete);
+      if (m.enfantsCoupes.length) defauts.push(`${width}px : ${m.enfantsCoupes.join(" ; ")}`);
+      if (m.deborde > 0) defauts.push(`${width}px : déborde de ${m.deborde} px`);
+    }
+    sansDefaut([...defauts, ...erreurs], `barre d'enfants (${libelle}) : tous les boutons entiers de 320 à 1440 px`);
+    await context.close();
+  }
+}
+
 /* =============================================================================
    Exécution : quatre consoles ouvertes à la fois, les plus longues d'abord
    ============================================================================= */
 const taches = [
+  ["enfants multiples (2, 3, 4)", () => controlerEnfantsMultiples()],
   ...[t(390, 844), t(640, 400), t(1280, 800)].map((x) => [`infobulles ${nomTaille(x)}`, () => controlerInfobulles(x)]),
   ...TAILLES.map((x) => [`pages ${nomTaille(x)}`, () => controlerTaille(x)]),
   ...[t(320, 568), t(667, 375), t(390, 844), t(1280, 800)].map((x) => [`SOS ${nomTaille(x)}`, () => controlerSos(x)]),

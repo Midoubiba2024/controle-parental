@@ -70,14 +70,13 @@ export function GlanceState({ glance, onOpen, onOpenSos }: {
   );
 }
 
-/** Enfant choisi depuis sa carte : le focus y revient quand la page de cet enfant s'affiche. */
-let focusNext: string | null = null;
-
-/** n° 28 — les enfants côte à côte (à partir de deux). Un appui choisit l'enfant. */
-export function KidCards({ glance, childId, identities, onChoose }: {
+/** n° 28 — les enfants côte à côte (à partir de deux, sur la vue « Tous »). Un appui choisit l'enfant. */
+export function KidCards({ glance, identities, focusChildId = null, onFocusConsumed, onChoose }: {
   glance: Glance;
-  childId: string | null;
   identities?: ReadonlyMap<string, ChildIdentity>;
+  /** Enfant dont la carte doit reprendre le focus au retour sur « Tous ». */
+  focusChildId?: string | null;
+  onFocusConsumed?: () => void;
   onChoose: (childId: string) => void;
 }) {
   const { t } = useI18n();
@@ -87,26 +86,26 @@ export function KidCards({ glance, childId, identities, onChoose }: {
       {glance.cards.map((c, idx) => {
         const identity = identities?.get(c.child.id) ?? defaultIdentityFor(c.child, idx);
         return (
-          <KidCard key={c.child.id} card={c} identity={identity} selected={c.child.id === childId} known={glance.state === "ok"}
-            onChoose={() => { focusNext = c.child.id; onChoose(c.child.id); }} />
+          <KidCard key={c.child.id} card={c} identity={identity} known={glance.state === "ok"}
+            shouldFocus={focusChildId === c.child.id} onFocused={onFocusConsumed}
+            onChoose={() => onChoose(c.child.id)} />
         );
       })}
     </section>
   );
 }
 
-function KidCard({ card: { child, data, things }, identity, selected, known, onChoose }: {
-  card: GlanceCard; identity: ChildIdentity; selected: boolean; known: boolean; onChoose: () => void;
+function KidCard({ card: { child, data, things }, identity, known, shouldFocus, onFocused, onChoose }: {
+  card: GlanceCard; identity: ChildIdentity; known: boolean; shouldFocus: boolean;
+  onFocused?: () => void; onChoose: () => void;
 }) {
   const { t, fmt } = useI18n();
   const ref = useRef<HTMLButtonElement>(null);
-  // Une fois les chiffres de cet enfant affichés (avant, la page va encore être redessinée).
-  const filled = data !== null;
   useEffect(() => {
-    if (focusNext !== child.id || !selected || !filled) return;
-    focusNext = null;
+    if (!shouldFocus) return;
     ref.current?.focus({ preventScroll: true });
-  }, [selected, filled, child.id]);
+    onFocused?.();
+  }, [shouldFocus, onFocused]);
   const unknown = t("views.overview.kids.unknown");
   const daily = data?.daily;
   const report = data?.report;
@@ -120,16 +119,11 @@ function KidCard({ card: { child, data, things }, identity, selected, known, onC
   return (
     <button type="button" ref={ref} className="card kid-card kid-card-tinted"
       style={childColorVars(identity.color)}
-      aria-current={selected ? "true" : undefined}
       data-testid="kid-card" onClick={onChoose}>
       <span className="kid-head">
         <ChildAvatarBadge avatar={identity.avatar} color={identity.color} ageProfile={child.age_profile} size={40} />
         <span className="kid-name">{child.display_name}</span>
-        {selected ? (
-          <span className="badge accent">{t("views.overview.kids.shown")}</span>
-        ) : (
-          <span className="kid-open-ic" aria-hidden="true"><ChevronRight {...icSm} className="flip-rtl" /></span>
-        )}
+        <span className="kid-open-ic" aria-hidden="true"><ChevronRight {...icSm} className="flip-rtl" /></span>
       </span>
       <span className="kid-row">
         <span className="k">{data && data.anchorDay !== dayKey()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Lot 1 « charpente » — Comparaison maquettes vs application réelle</title>
+<title>Lot 1 « charpente » — Comparaison maquettes vs application réelle (3 enfants)</title>
 <style>
   :root {
     --bg: #FAF6EF;
@@ -57,88 +57,96 @@
 </head>
 <body>
   <header>
-    <h1>Lot 1 « charpente » — Captures réelles comparées aux maquettes</h1>
-    <p class="lead">Données fictives uniquement (famille DURAND, Léa et Hugo). Toutes les captures réelles sont issues du build de <code>apps/parent-web</code> piloté par <code>e2e/charpente.mjs</code>.</p>
+    <h1>Lot 1 « charpente » — Captures réelles (3 enfants) comparées aux maquettes</h1>
+    <p class="lead">Données fictives uniquement (famille DURAND : Léa, Hugo et Inès). Toutes les captures réelles sont issues du build de <code>apps/parent-web</code> piloté par <code>e2e/charpente.mjs</code>.</p>
   </header>
 
   <section class="section">
     <h2>1. Accueil court sur « Tous » — Ordinateur 1440 px (Clair)</h2>
-    <p class="note">Sans bandeau « MAQUETTE » ni étiquette SOS fantôme. Hugo sans limite affiche « 40 min aujourd’hui » sans barre ni « / », et sans point sur la carte car son partage est coupé.</p>
+    <p class="note">Trois enfants visibles sans coupure, numéro de version visible sans défiler au pied du menu, Hugo sans limite (« 40 min aujourd’hui ») et sans partage de position.</p>
     <div class="pair">
       <figure>
         <figcaption>Maquette validée (2e clair)</figcaption>
         <img src="../2e-accueil-court/accueil-court-ordinateur-clair.png" alt="Maquette accueil court ordinateur clair" />
       </figure>
       <figure>
-        <figcaption class="real">Application réelle (build Lot 1)</figcaption>
-        <img src="./reel-accueil-court-ordinateur-clair.png" alt="Capture réelle accueil court ordinateur clair" />
+        <figcaption class="real">Application réelle — 1440 px, 3 enfants (Clair)</figcaption>
+        <img src="./reel-accueil-court-1440-clair.png" alt="Capture réelle accueil court 1440 clair" />
       </figure>
     </div>
   </section>
 
   <section class="section">
     <h2>2. Accueil court sur « Tous » — Ordinateur 1440 px (Sombre)</h2>
-    <p class="note">Mode sombre « Amana de nuit », contrastes AA vérifiés sur les cartes, les boutons enfants et la carte Leaflet.</p>
+    <p class="note">Mode sombre « Amana de nuit » : points de position avec l’encre sombre claire de l’enfant et liseré clair sur fond nuit.</p>
     <div class="pair">
       <figure>
         <figcaption>Maquette validée (2e sombre)</figcaption>
         <img src="../2e-accueil-court/accueil-court-ordinateur-sombre.png" alt="Maquette accueil court ordinateur sombre" />
       </figure>
       <figure>
-        <figcaption class="real">Application réelle (build Lot 1)</figcaption>
-        <img src="./reel-accueil-court-ordinateur-sombre.png" alt="Capture réelle accueil court ordinateur sombre" />
+        <figcaption class="real">Application réelle — 1440 px, 3 enfants (Sombre)</figcaption>
+        <img src="./reel-accueil-court-1440-sombre.png" alt="Capture réelle accueil court 1440 sombre" />
       </figure>
     </div>
   </section>
 
   <section class="section">
-    <h2>3. Accueil court sur « Tous » — Téléphone 390 px (Clair et Sombre)</h2>
-    <p class="note">En-tête allégé (Menu, Date et heure toujours visibles hors du menu, Actualiser, Alertes), toutes cibles ≥ 44 px, zéro débordement à 320 / 390 px.</p>
+    <h2>3. Accueil court sur « Tous » — Ordinateur 1024 px (Clair et Sombre)</h2>
+    <p class="note">La barre « Tous · Léa · Hugo · Inès » passe sous l’en-tête sur toute la largeur : aucun prénom ni bouton coupé dès 1024 px.</p>
+    <div class="pair">
+      <figure>
+        <figcaption class="real">Application réelle — 1024 px, 3 enfants (Clair)</figcaption>
+        <img src="./reel-accueil-court-1024-clair.png" alt="Capture réelle accueil court 1024 clair" />
+      </figure>
+      <figure>
+        <figcaption class="real">Application réelle — 1024 px, 3 enfants (Sombre)</figcaption>
+        <img src="./reel-accueil-court-1024-sombre.png" alt="Capture réelle accueil court 1024 sombre" />
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>4. Accueil court sur « Tous » — Téléphone 390 px (Clair et Sombre)</h2>
+    <p class="note">En-tête allégé (Menu, Date et heure toujours visibles hors du menu, Actualiser, Alertes), « Tous · Léa · Hugo · Inès » entiers sur une ligne à 390 px.</p>
     <div class="pair phones">
       <figure>
         <figcaption>Maquette 2e (Clair)</figcaption>
         <img src="../2e-accueil-court/accueil-court-telephone-clair.png" alt="Maquette accueil court téléphone clair" />
       </figure>
       <figure>
-        <figcaption class="real">Réel Lot 1 (Clair)</figcaption>
-        <img src="./reel-accueil-court-telephone-clair.png" alt="Capture réelle accueil court téléphone clair" />
+        <figcaption class="real">Réel 390 px (Clair)</figcaption>
+        <img src="./reel-accueil-court-390-clair.png" alt="Capture réelle accueil court 390 clair" />
       </figure>
       <figure>
         <figcaption>Maquette 2e (Sombre)</figcaption>
         <img src="../2e-accueil-court/accueil-court-telephone-sombre.png" alt="Maquette accueil court téléphone sombre" />
       </figure>
       <figure>
-        <figcaption class="real">Réel Lot 1 (Sombre)</figcaption>
-        <img src="./reel-accueil-court-telephone-sombre.png" alt="Capture réelle accueil court téléphone sombre" />
+        <figcaption class="real">Réel 390 px (Sombre)</figcaption>
+        <img src="./reel-accueil-court-390-sombre.png" alt="Capture réelle accueil court 390 sombre" />
       </figure>
     </div>
   </section>
 
   <section class="section">
-    <h2>4. Détail d’un enfant, tuile « Temps total d’écran » (Audit #7) et bandeau de contexte</h2>
-    <p class="note">Bandeau teinté « Vous réglez le téléphone de Léa » + bouton « Vue « Tous » », écart 1 h 24 / 2 h vs 2 h 05 expliqué d’emblée, sélecteur de période compact « Plus ▾ ».</p>
-    <div class="pair">
+    <h2>5. Accueil court sur « Tous » — Petit téléphone 320 px (Clair et Sombre)</h2>
+    <p class="note">À 320 px, le 3e enfant (Inès) passe proprement à la ligne, toutes cibles ≥ 44 px, zéro débordement horizontal.</p>
+    <div class="pair phones">
       <figure>
-        <figcaption>Maquette audit (#7)</figcaption>
-        <img src="../1-audit-parent/apres/r07-tuiles-accueil-apres.png" alt="Maquette tuiles accueil" />
+        <figcaption class="real">Réel 320 px (Clair)</figcaption>
+        <img src="./reel-accueil-court-320-clair.png" alt="Capture réelle accueil court 320 clair" />
       </figure>
       <figure>
-        <figcaption class="real">Application réelle (détail Léa)</figcaption>
+        <figcaption class="real">Réel 320 px (Sombre)</figcaption>
+        <img src="./reel-accueil-court-320-sombre.png" alt="Capture réelle accueil court 320 sombre" />
+      </figure>
+      <figure>
+        <figcaption class="real">Détail enfant (Léa)</figcaption>
         <img src="./reel-detail-enfant-ordinateur-clair.png" alt="Capture réelle détail enfant" />
       </figure>
-    </div>
-  </section>
-
-  <section class="section">
-    <h2>5. Sélecteur de période « Plus ▾ » (Audit #6) et Applications installées (décision parent)</h2>
-    <p class="note">Le compteur « Applications installées » passe en haut de la page Applications ; « Hier » et « 15 jours » restent accessibles dans « Plus ».</p>
-    <div class="pair">
       <figure>
-        <figcaption>Maquette audit (#6)</figcaption>
-        <img src="../1-audit-parent/apres/r06-selecteur-periode-apres.png" alt="Maquette sélecteur période" />
-      </figure>
-      <figure>
-        <figcaption class="real">Application réelle (Applications, 15 jours actif)</figcaption>
+        <figcaption class="real">Applications (15 jours actif)</figcaption>
         <img src="./reel-applications-ordinateur-clair.png" alt="Capture réelle page Applications" />
       </figure>
     </div>

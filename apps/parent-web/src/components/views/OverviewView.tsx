@@ -33,7 +33,7 @@ import { GlanceState, KidCards } from "./FamilyGlance";
 
 const WhoIsWhere = lazy(() => import("../map/WhoIsWhere").then((m) => ({ default: m.WhoIsWhere })));
 
-export function OverviewView({ obs, child, children = [], identities, allMode = false, viewerId, glance, onNavigate, onOpen, onOpenSos }: {
+export function OverviewView({ obs, child, children = [], identities, allMode = false, focusCardId = null, onCardFocused, viewerId, glance, onNavigate, onOpen, onOpenSos }: {
   obs: ObservationData;
   glance: Glance;
   /** Ouvre une page pour un enfant donné (ou sans en changer). */
@@ -44,6 +44,9 @@ export function OverviewView({ obs, child, children = [], identities, allMode = 
   identities?: ReadonlyMap<string, ChildIdentity>;
   /** Accueil court sur « Tous » (à partir de 2 enfants). */
   allMode?: boolean;
+  /** Carte enfant à refocaliser au retour sur « Tous ». */
+  focusCardId?: string | null;
+  onCardFocused?: () => void;
   viewerId?: string;
   onNavigate: (v: View) => void;
 }) {
@@ -105,7 +108,8 @@ export function OverviewView({ obs, child, children = [], identities, allMode = 
     return (
       <div className="stack overview overview-short" data-testid="overview-short">
         <GlanceState glance={glance} onOpen={onOpen} onOpenSos={onOpenSos} />
-        <KidCards glance={glance} childId={null} identities={identities} onChoose={(id) => onOpen("overview", id)} />
+        <KidCards glance={glance} identities={identities} focusChildId={focusCardId} onFocusConsumed={onCardFocused}
+          onChoose={(id) => onOpen("overview", id)} />
         {viewerId && (
           <Suspense fallback={<ViewSkeleton compact />}>
             <WhoIsWhere children={[...children]} viewerId={viewerId} identities={identities}
@@ -115,6 +119,11 @@ export function OverviewView({ obs, child, children = [], identities, allMode = 
       </div>
     );
   }
+
+  const hasDailyLimit = daily?.limit != null;
+  const screenTimeLabel = hasDailyLimit
+    ? (today === dayKey() ? t("views.overview.tiles.screenTimeToday") : t("views.overview.tiles.screenTimeDate", { date: fmt.dayFull(today) }))
+    : (today === dayKey() ? t("views.overview.tiles.screenTimeNoLimitToday") : t("views.overview.tiles.screenTimeNoLimitDate", { date: fmt.dayFull(today) }));
 
   return (
     <div className="stack overview">
@@ -134,8 +143,8 @@ export function OverviewView({ obs, child, children = [], identities, allMode = 
         </section>
       ) : (
         <>
-          <section className="grid cols-4" aria-label={t("views.overview.tilesLabel")}>
-            <Tile label={today === dayKey() ? t("views.overview.tiles.screenTimeToday") : t("views.overview.tiles.screenTimeDate", { date: fmt.dayFull(today) })} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
+          <section className={`grid ${hasDailyLimit ? "cols-4" : "cols-3"}`} aria-label={t("views.overview.tilesLabel")}>
+            <Tile label={screenTimeLabel} value={daily ? <span className="daily-pair">{daily.label}</span> : t("common.none")} icon={Clock3} tone="accent"
               foot={<>
                 {daily && <div className="daily-meter">
                   {daily.limit == null ? t("views.rules.timeLimits.noLimit")
@@ -154,10 +163,12 @@ export function OverviewView({ obs, child, children = [], identities, allMode = 
                   <span className="trend-caption">{t("views.overview.trend.caption")}</span>
                 </>
               )}</>} />
-            <Tile label={t("views.overview.tiles.totalScreenTime")} value={todayMs > 0 || daily ? fmtDuration(todayMs) : t("common.none")} icon={Timer} tone="plum"
-              foot={daily && daily.exempt > 0
-                ? t("views.overview.tiles.totalScreenTimeExempt", { duration: fmtDuration(daily.exempt) })
-                : t("views.overview.tiles.totalScreenTimeSame")} />
+            {hasDailyLimit && (
+              <Tile label={t("views.overview.tiles.totalScreenTime")} value={todayMs > 0 || daily ? fmtDuration(todayMs) : t("common.none")} icon={Timer} tone="plum"
+                foot={daily && daily.exempt > 0
+                  ? t("views.overview.tiles.totalScreenTimeExempt", { duration: fmtDuration(daily.exempt) })
+                  : t("views.overview.tiles.totalScreenTimeSame")} />
+            )}
             <Tile label={t("views.overview.tiles.battery")} icon={st?.is_charging ? BatteryCharging : Battery} tone="sage"
               value={st?.battery_level != null ? t("views.overview.tiles.batteryValue", { level: fmt.percent(st.battery_level) }) : t("common.none")}
               foot={st?.battery_level != null && (

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { useI18n } from "../i18n";
 import {
   childColorVars,
@@ -155,15 +155,27 @@ export function ChildContextBanner({
   identity,
   showBackToAll,
   onBackToAll,
+  focusOnShow = false,
+  onFocused,
 }: {
   child: Child;
   identity: ChildIdentity;
   showBackToAll: boolean;
   onBackToAll?: () => void;
+  focusOnShow?: boolean;
+  onFocused?: () => void;
 }) {
   const { t } = useI18n();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusOnShow) return;
+    ref.current?.focus({ preventScroll: true });
+    onFocused?.();
+  }, [focusOnShow, child.id, onFocused]);
   return (
     <div
+      ref={ref}
+      tabIndex={-1}
       className="child-context-banner"
       style={childColorVars(identity.color)}
       role="status"

@@ -498,8 +498,13 @@ try {
 
       for (const jours of [7, 30]) {
         const a = attendu(USAGE, jours);
-        const btnName = texte(S.periodDays, { count: jours });
-        await page.getByRole("button", { name: btnName, exact: true }).click();
+        if (jours === 30) {
+          await page.locator(".screen-periods").getByTestId("period-more-btn").click();
+          await page.locator(".screen-periods").getByTestId("period-more-menu").locator('[data-period="30d"]').click();
+        } else {
+          const btnName = texte(S.periodDays, { count: jours });
+          await page.getByRole("button", { name: btnName, exact: true }).click();
+        }
         const chiffre = (await laTuile.locator(".tile-value").innerText()).trim();
         assert.equal(chiffre, nombre(a.total));
         await laTuile.scrollIntoViewIfNeeded();
@@ -789,7 +794,10 @@ try {
         ["calls", '.erase-bar[data-erase="calls"] details.more-menu > summary', '.erase-bar[data-erase="calls"] ~ .tbl-wrap input.row-check:enabled'],
       ]) {
         const { page, fermer } = await openConsole(etat({ tables: alertes }), vue, format);
-        if (vue === "calls") await page.getByRole("button", { name: "Tout", exact: true }).click();
+        if (vue === "calls") {
+          await page.locator(".screen-periods").getByTestId("period-more-btn").click();
+          await page.locator(".screen-periods").getByTestId("period-more-menu").locator('[data-period="all"]').click();
+        }
         await page.locator(selecteurMenu).click();
         await page.getByRole("menuitem", { name: fr.erase.selectMode }).click();
         const lignes = page.locator(selecteurLignes);

@@ -22,6 +22,26 @@ const metres = (a: Placed, b: Placed) => Math.hypot(
   (a.fix.longitude - b.fix.longitude) * 111_000 * Math.cos((a.fix.latitude * Math.PI) / 180),
 );
 
+const readIsDark = () => {
+  const th = document.documentElement.dataset.theme;
+  if (th === "dark") return true;
+  if (th === "light") return false;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+};
+
+function useIsDarkTheme(): boolean {
+  const [dark, setDark] = useState(readIsDark);
+  useEffect(() => {
+    const sync = () => setDark(readIsDark());
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", sync);
+    return () => { obs.disconnect(); mq.removeEventListener("change", sync); };
+  }, []);
+  return dark;
+}
+
 /** n° 29 — tous les enfants sur une seule carte, avec l'heure, la précision et la batterie. */
 export function WhoIsWhere({ children, viewerId, identities, onOpenChild }: {
   children: Child[];
@@ -34,12 +54,13 @@ export function WhoIsWhere({ children, viewerId, identities, onOpenChild }: {
   const { places, failed, retry } = useWhereabouts(children);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [fitAll, setFitAll] = useState(0);
+  const dark = useIsDarkTheme();
   // La position de CHAQUE enfant est consultée : chacune est inscrite au journal.
   useEffect(() => { for (const c of children) reportSensitiveView("location", c.id, viewerId); }, [children, viewerId]);
 
   const colorOf = (child: Child, fallbackIdx: number) => {
     const idn = identities?.get(child.id) ?? defaultIdentityFor(child, fallbackIdx);
-    return identityColors[idn.color][0];
+    return identityColors[idn.color][dark ? 1 : 0];
   };
 
   const markers: MapMarker[] = useMemo(() => {
@@ -56,13 +77,14 @@ export function WhoIsWhere({ children, viewerId, identities, onOpenChild }: {
       return {
         id: `who-${first.child.id}`, lat: first.fix.latitude, lng: first.fix.longitude,
         color: colorOf(first.child, idx) || COLORS[idx % COLORS.length],
+        ringColor: dark ? "#FFFDF9" : undefined,
         kind: "position", stale: g.every((p) => p.old),
         label: g.map((p) => t("views.location.who.point", { name: p.child.display_name, date: fmtDateTime(p.fix.captured_at) })).join(" · "),
         tooltip: g.some((p) => p.old) ? t("views.location.who.oldName", { name: names }) : names,
         tooltipSide: i % 2 ? "bottom" : "top",
       } satisfies MapMarker;
     });
-  }, [places, children, identities, t]);
+  }, [places, children, identities, dark, t]);
 
   if (failed) {
     return (

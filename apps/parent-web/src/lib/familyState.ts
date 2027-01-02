@@ -1,7 +1,7 @@
 // Accueil : « Tout va bien » ou « N choses à regarder », et les enfants côte à côte. Rien de nouveau
 // n'est calculé ici : cloche, SOS, demandes, état des appareils et temps d'écran viennent des mêmes
 // fonctions que les pages détaillées. Les lectures sont groupées (`in`), jamais une par case.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { t } from "../i18n";
 import { alertText, isRead, type AlertsData, type AlertType } from "./alerts";
@@ -142,6 +142,10 @@ export interface Glance {
   things: GlanceThing[];
   /** Vide avec un seul enfant. */
   cards: GlanceCard[];
+  /** Appareils lus pour toute la famille (permet à « Actualiser » sur « Tous » d'interroger chaque enfant). */
+  devices: readonly Device[];
+  /** Relit les données familiales de l'accueil. */
+  reload: () => void;
 }
 
 export function useFamilyGlance({ enabled, familyId, children, childId, obs, alerts, sos, pending }: {
@@ -163,6 +167,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
   const [read, setRead] = useState<FamilyRead | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [token, setToken] = useState(0);
+  const reload = useCallback(() => setToken((n) => n + 1), []);
   useEffect(() => {
     if (!key || !familyId) { setRead(null); setFailed(null); return; }
     let active = true;
@@ -297,7 +302,7 @@ export function useFamilyGlance({ enabled, familyId, children, childId, obs, ale
   for (const c of built) {
     c.things = things.filter((x) => x.childId === c.child.id).length + openSos.filter((s) => s.child_id === c.child.id).length;
   }
-  return { state, sos: openSos, things, cards: cards ? built : [] };
+  return { state, sos: openSos, things, cards: cards ? built : [], devices: data?.devices ?? obs.devices, reload };
 }
 
 /**

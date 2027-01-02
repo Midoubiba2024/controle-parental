@@ -81,6 +81,125 @@ export function useRefreshReport(target: RefreshTarget | null, onReport: () => v
   return { state, start, busy: state.phase === "sending" || state.phase === "waiting" };
 }
 
+export interface NamedRefreshTarget extends RefreshTarget {
+  childName: string;
+}
+
+export type ChildRefreshOutcome =
+  | { status: "waiting"; commandId: string }
+  | { status: "ok"; at: number }
+  | { status: "timeout" }
+  | { status: "failed"; reason: CommandResultCode | "send_failed" | null };
+
+export interface AllRefreshEntry {
+  childId: string;
+  childName: string;
+  outcome: ChildRefreshOutcome;
+}
+
+export type AllRefreshState =
+  | { phase: "idle" }
+  | { phase: "sending"; count: number }
+  | { phase: "waiting"; entries: AllRefreshEntry[]; sentAt: number }
+  | { phase: "done"; entries: AllRefreshEntry[] };
+
+/**
+ * « Actualiser » sur la vue « Tous » : envoie une commande refresh_report à CHAQUE enfant
+ * ayant un téléphone relié, suit chaque réponse indépendamment et nomme chaque enfant
+ * dans le compte rendu (l'échec d'un téléphone ne masque jamais la réussite d'un autre).
+ */
+export function useRefreshAllReports(targets: readonly NamedRefreshTarget[], onAnyReport: () => void) {
+  const [state, setState] = useState<AllRefreshState>({ phase: "idle" });
+  const key = targets.map((x) => `${x.childId}:${x.deviceId}`).join(",");
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const onReportRef = useRef(onAnyReport);
+  onReportRef.current = onAnyReport;
+
+  useEffect(() => { setState({ phase: "idle" }); }, [key]);
+
+  const start = useCallback(async () => {
+    if (targets.length === 0) return;
+    const forKey = keyRef.current;
+    setState({ phase: "sending", count: targets.length });
+    noteSend();
+    const sentAt = Date.now();
+    const entries: AllRefreshEntry[] = await Promise.all(targets.map(async (target) => {
+      try {
+        const { data, error } = await supabase.from("commands").insert({
+          family_id: target.familyId, child_id: target.childId, device_id: target.deviceId,
+          type: "refresh_report", payload: {},
+        }).select("id").single();
+        if (error || !data) {
+          return { childId: target.childId, childName: target.childName, outcome: { status: "failed" as const, reason: "send_failed" as const } };
+        }
+        return { childId: target.childId, childName: target.childName, outcome: { status: "waiting" as const, commandId: (data as { id: string }).id } };
+      } catch {
+        return { childId: target.childId, childName: target.childName, outcome: { status: "failed" as const, reason: "send_failed" as const } };
+      }
+    }));
+    if (keyRef.current !== forKey) return;
+    if (entries.some((e) => e.outcome.status === "waiting")) {
+      setState({ phase: "waiting", entries, sentAt });
+    } else {
+      setState({ phase: "done", entries });
+    }
+  }, [targets]);
+
+  useEffect(() => {
+    if (state.phase !== "waiting") return;
+    const forKey = keyRef.current;
+    let active = true;
+    const id = window.setInterval(async () => {
+      const pending = state.entries.filter((e): e is AllRefreshEntry & { outcome: { status: "waiting"; commandId: string } } =>
+        e.outcome.status === "waiting");
+      if (pending.length === 0) return;
+      const readAt = Date.now();
+      const { data } = await supabase.from("commands")
+        .select("id,status,result_code,expires_at,created_at,acked_at")
+        .in("id", pending.map((p) => p.outcome.commandId));
+      if (!active || keyRef.current !== forKey) return;
+      const rows = (data ?? []) as Pick<Command, "id" | "status" | "result_code" | "expires_at" | "created_at" | "acked_at">[];
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      const timedOut = Date.now() - state.sentAt > REFRESH_GIVE_UP_MS;
+      let anyAcked = false;
+      let changed = false;
+      const nextEntries: AllRefreshEntry[] = state.entries.map((entry) => {
+        if (entry.outcome.status !== "waiting") return entry;
+        const row = byId.get(entry.outcome.commandId);
+        if (row) {
+          const v = commandView(row, Date.now(), readAt);
+          if (v.status === "acked") {
+            anyAcked = true;
+            changed = true;
+            return { ...entry, outcome: { status: "ok" as const, at: reportArrivalMs(row, readAt) } };
+          }
+          if (v.status === "expired") {
+            changed = true;
+            return { ...entry, outcome: { status: "timeout" as const } };
+          }
+          if (v.status === "failed" || v.status === "cancelled") {
+            changed = true;
+            return { ...entry, outcome: { status: "failed" as const, reason: v.reason } };
+          }
+        }
+        if (timedOut) {
+          changed = true;
+          return { ...entry, outcome: { status: "timeout" as const } };
+        }
+        return entry;
+      });
+      if (!changed) return;
+      if (anyAcked) onReportRef.current();
+      const stillWaiting = nextEntries.some((e) => e.outcome.status === "waiting");
+      setState(stillWaiting ? { phase: "waiting", entries: nextEntries, sentAt: state.sentAt } : { phase: "done", entries: nextEntries });
+    }, REFRESH_POLL_MS);
+    return () => { active = false; window.clearInterval(id); };
+  }, [state]);
+
+  return { state, start, busy: state.phase === "sending" || state.phase === "waiting" };
+}
+
 /** Fréquence des relevés de l'enfant (relue à chaque relecture des données). */
 export function useReportInterval(childId: string | null, reloadKey: unknown): number {
   const [minutes, setMinutes] = useState<number>(reportIntervalOf(null));

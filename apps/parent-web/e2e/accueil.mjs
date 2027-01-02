@@ -160,13 +160,19 @@ await essai("Deux enfants : accueil court sur « Tous », deux cartes aux mêmes
   const texteLea = propre(await cartes(page).first().innerText());
   // Lectures groupées : une par table pour les deux enfants (en plus de celle de la page de Léa).
   vrai(s.recues("GET usage_daily").filter((r) => r.params.get("child_id")?.startsWith("in.")).length <= 2, "temps d'écran lu en rafale");
-  // Clavier sur la carte de Tom → ouvre la vue détaillée de Tom avec le bandeau de contexte et les mêmes chiffres.
+  // Clavier sur la carte de Tom → ouvre la vue détaillée de Tom, le focus va au bandeau de contexte.
   await tom.focus();
   await page.keyboard.press("Enter");
-  await page.getByTestId("child-context-banner").waitFor();
-  vrai(/Vous réglez le téléphone de Tom/.test(propre(await page.getByTestId("child-context-banner").innerText())), "bandeau de contexte Tom");
+  const bandeau = page.getByTestId("child-context-banner");
+  await bandeau.waitFor();
+  vrai(/Vous réglez le téléphone de Tom/.test(propre(await bandeau.innerText())), "bandeau de contexte Tom");
+  await jusquA(() => bandeau.evaluate((el) => el === document.activeElement), "focus porté au bandeau de contexte");
   await jusquA(async () => propre(await page.locator(".tile .daily-pair").first().innerText()).startsWith("1 h 35"), "tuile de Tom");
   vrai(texteTom.includes(propre(await page.locator(".tile .daily-pair").first().innerText())), "même temps sur la carte et la tuile de Tom");
+  // Retour sur « Tous » depuis le bandeau : le focus revient à la carte de Tom.
+  await bandeau.getByRole("button", { name: /Tous/ }).click();
+  await page.getByTestId("overview-short").waitFor();
+  await jusquA(() => cartes(page).nth(1).evaluate((b) => b === document.activeElement), "focus rendu à la carte de Tom au retour sur Tous");
   // Passage sur Léa depuis la barre d'enfants : sa tuile correspond à sa carte.
   await page.getByTestId(`child-pill-${LEA.id}`).click();
   await jusquA(async () => /Léa/.test(propre(await page.getByTestId("child-context-banner").innerText())), "bandeau de contexte Léa");

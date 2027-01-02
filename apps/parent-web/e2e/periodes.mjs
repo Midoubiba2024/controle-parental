@@ -11,11 +11,13 @@ async function verifierRangee(page, selector) {
     const actif = el.querySelector("[aria-pressed=true]")?.getBoundingClientRect();
     const cadre = el.getBoundingClientRect();
     return {
+      lignes: new Set(boutons.map((b) => Math.round(b.getBoundingClientRect().y))).size,
       hauteurs: boutons.map((b) => b.getBoundingClientRect().height),
       deborde: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       actifVisible: !!actif && actif.left >= Math.max(0, cadre.left) - 1 && actif.right <= Math.min(innerWidth, cadre.right) + 1,
     };
   });
+  assert.equal(mesure.lignes, 1, `${selector} reste sur une rangée (${mesure.lignes} lignes)`);
   assert.ok(mesure.hauteurs.every((h) => h >= 44), `${selector} garde des cibles de 44 px (${mesure.hauteurs})`);
   assert.ok(mesure.actifVisible, `${selector} garde le choix actif visible`);
   assert.equal(mesure.deborde, 0, `${selector} ne fait pas déborder la page`);
@@ -184,14 +186,22 @@ try {
     assert.deepEqual((await primaires.allInnerTexts()).map((s) => s.replaceAll(" ", " ").trim()),
       ["Aujourd’hui", "7 jours", "Ce mois", "Plus"], vue);
     assert.equal(await primaires.first().getAttribute("aria-pressed"), "true");
-    // Menu « Plus » : Hier, 15 jours, 30 jours (+ De… à… / Tout selon la page) restent présents.
-    await bar.getByTestId("period-more-btn").click();
+    // Menu « Plus » : Hier, 15 jours, 30 jours (+ De… à… / Tout selon la page), clavier flèches + Échap + retour focus.
+    const moreBtn = bar.getByTestId("period-more-btn");
+    await moreBtn.click();
     const menuItems = bar.getByTestId("period-more-menu").getByRole("menuitemradio");
     const secondaires = ["Hier", "15 jours", "30 jours"];
     if (vue === "screen") secondaires.push("De… à…");
     if (vue === "calls") secondaires.push("Tout");
     assert.deepEqual((await menuItems.allInnerTexts()).map((s) => s.replaceAll(" ", " ").trim()), secondaires, `${vue} menu Plus`);
+    // Navigation clavier dans le menu (flèches bas/haut) et retour du focus au bouton « Plus » sur Échap.
+    await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitemradio");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-period")), "15d", `${vue} ArrowDown`);
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-period")), "yesterday", `${vue} ArrowUp`);
     await page.keyboard.press("Escape");
+    assert.equal(await moreBtn.evaluate((b) => b === document.activeElement), true, `${vue} Échap rend le focus à Plus`);
     for (const width of [1280, 390, 360]) {
       await page.setViewportSize({ width, height: 844 });
       if (width <= 390) {
@@ -209,6 +219,7 @@ try {
     }
     await choisirDansPlus(bar, "15d");
     assert.equal(await bar.getByTestId("period-more-btn").getAttribute("aria-pressed"), "true");
+    assert.equal(await bar.getByTestId("period-more-btn").evaluate((b) => b === document.activeElement), true, `${vue} choix rend le focus à Plus`);
     assert.equal((await bar.getByTestId("period-more-btn").innerText()).replaceAll(" ", " ").trim(), "15 jours");
     if (vue === "apps") {
       assert.match(await page.locator(".app-row").first().innerText(), /ouverture/);

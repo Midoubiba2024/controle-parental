@@ -20,8 +20,8 @@ import { useWatchBeat } from "../lib/watchBeat";
 import { latestActiveDevice } from "../lib/devices";
 import { statusAge } from "../lib/reports";
 import { protectionState, type ProtectionKey } from "../lib/protection";
-import { useDeviceReportState, useRefreshReport, useReportInterval, type RefreshState } from "../lib/refreshReport";
-import { RefreshReportButton, refreshMessage, type RefreshHandle } from "./RefreshReport";
+import { useDeviceReportState, useRefreshAllReports, useRefreshReport, useReportInterval, type AllRefreshState, type NamedRefreshTarget, type RefreshState } from "../lib/refreshReport";
+import { RefreshReportButton, refreshAllMessage, refreshMessage, type RefreshHandle } from "./RefreshReport";
 import { MessageZone, ZoneMessage } from "./MessageZone";
 import { ReportPill } from "./ReportPill";
 import { AlertSubjects } from "../lib/alertSubjects";
@@ -157,6 +157,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
   const [childId, setChildId] = useState<string | null>(null);
   // Accueil court sur « Tous » dès qu'il y a au moins 2 enfants (décision parent), mémorisé dans l'onglet.
   const [allOverview, setAllOverview] = useState<boolean>(() => readOverviewAll());
+  // Focus clavier : Entrée sur une carte enfant → bandeau de contexte ; retour sur « Tous » → carte de cet enfant.
+  const [focusBanner, setFocusBanner] = useState(false);
+  const [focusCardId, setFocusCardId] = useState<string | null>(null);
+  const lastCardChildRef = useRef<string | null>(null);
+  const clearFocusBanner = useCallback(() => setFocusBanner(false), []);
+  const clearFocusCard = useCallback(() => setFocusCardId(null), []);
   const identities = useChildrenIdentities(children);
   // Onglet mémorisé entre rafraîchissements (évite de « perdre » la vue Famille au
   // rechargement — les données ne sont jamais perdues, seul l'onglet actif change).
@@ -458,9 +464,22 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     [familyId, childId, refreshDevice],
   );
   const refresh = useRefreshReport(refreshTarget, reloadObs);
+  const reloadGlance = glance.reload;
+  const reloadAll = useCallback(() => { reloadObs(); reloadGlance(); }, [reloadObs, reloadGlance]);
+  const allRefreshTargets = useMemo<NamedRefreshTarget[]>(() => {
+    if (!familyId) return [];
+    return children
+      .map((c) => {
+        const dev = latestActiveDevice(glance.devices.filter((d) => d.child_id === c.id));
+        return dev ? { familyId, childId: c.id, childName: c.display_name, deviceId: dev.id } : null;
+      })
+      .filter((x): x is NamedRefreshTarget => x !== null);
+  }, [familyId, children, glance.devices]);
+  const refreshAll = useRefreshAllReports(allRefreshTargets, reloadAll);
   // Réponse d'« Actualiser » fermée, ou réussite effacée : l'état change à chaque étape, la
   // suivante s'affiche donc.
   const [closedRefresh, setClosedRefresh] = useState<RefreshState | null>(null);
+  const [closedRefreshAll, setClosedRefreshAll] = useState<AllRefreshState | null>(null);
 
   // LOT 31 — `obs.error` s'efface au début de CHAQUE relecture : affiché tel quel, le message
   // clignoterait. Il reste donc jusqu'à une lecture réussie, et un échec déjà fermé par le parent
@@ -553,9 +572,12 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
 
   const youngChild = currentChild?.age_profile === "young_child";
   const refreshNote = refreshMessage(refresh.state, { t, fmt });
+  const refreshAllNote = refreshAllMessage(refreshAll.state, { t, fmt });
 
   const selectAllChildren = () => {
+    const returnTo = lastCardChildRef.current ?? childId;
     setAllOverview(true);
+    if (returnTo) setFocusCardId(returnTo);
     if (view !== "overview") {
       steps.root("overview", childId);
       setView("overview");
@@ -563,41 +585,44 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
     if (drawerOpen) closeDrawer();
     window.scrollTo(0, 0);
   };
-  const selectOneChild = (id: string) => {
+  const selectOneChild = (id: string, fromCard = false) => {
+    if (fromCard) {
+      lastCardChildRef.current = id;
+      setFocusBanner(true);
+    } else {
+      lastCardChildRef.current = id;
+    }
     setAllOverview(false);
     setChildId(id);
   };
 
-  // Famille et boutons « Tous » + enfants : dans la barre fixe sur ordinateur, sinon juste sous le bandeau.
-  const identity = (
-    <>
-      {families.length > 1 ? (
-        <div className="picker">
-          <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
-          <select id="family-picker" value={familyId ?? ""}
-            onChange={(e) => { setFamilyId(e.target.value); setChildId(null); setAllOverview(true); }}>
-            {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
-        </div>
-      ) : currentFamily && (
-        <span className="family-tag" title={t("dashboard.familyBadgeTitle")}>
-          <span className="ic" aria-hidden="true"><House {...ic} size={18} strokeWidth={2} /></span>
-          <span className="visually-hidden">{t("dashboard.familyBadgeTitle")} : </span>
-          <span className="name">{currentFamily.name}</span>
-        </span>
-      )}
-      {showChildPicker && (
-        <ChildBar
-          children={children}
-          identities={identities}
-          childId={childId}
-          allActive={inAllOverview}
-          showAll={hasMultipleChildren}
-          onSelectAll={selectAllChildren}
-          onSelectChild={selectOneChild}
-        />
-      )}
-    </>
+  // Famille dans la barre fixe sur ordinateur ; barre « Tous » + enfants en pleine largeur dessous
+  // pour n'en couper aucun (2, 3, 4+ enfants ou prénoms longs).
+  const familyControl = families.length > 1 ? (
+    <div className="picker">
+      <label htmlFor="family-picker">{t("dashboard.familyLabel")}</label>
+      <select id="family-picker" value={familyId ?? ""}
+        onChange={(e) => { setFamilyId(e.target.value); setChildId(null); setAllOverview(true); }}>
+        {families.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+      </select>
+    </div>
+  ) : currentFamily && (
+    <span className="family-tag" title={t("dashboard.familyBadgeTitle")}>
+      <span className="ic" aria-hidden="true"><House {...ic} size={18} strokeWidth={2} /></span>
+      <span className="visually-hidden">{t("dashboard.familyBadgeTitle")} : </span>
+      <span className="name">{currentFamily.name}</span>
+    </span>
+  );
+  const childBar = showChildPicker && (
+    <ChildBar
+      children={children}
+      identities={identities}
+      childId={childId}
+      allActive={inAllOverview}
+      showAll={hasMultipleChildren}
+      onSelectAll={selectAllChildren}
+      onSelectChild={(id) => selectOneChild(id)}
+    />
   );
   // La ligne du prochain relevé, juste sous « Actualiser » (masquée en mode « Tous » où chaque carte affiche son relevé).
   const reportLine = currentChild && !inAllOverview && (
@@ -743,7 +768,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
               <Menu {...ic} />
               {pendingCount > 0 && <span className="menu-count" aria-hidden="true">{fmt.number(pendingCount)}</span>}
             </button>
-            {wide && <div className="header-ctl">{identity}</div>}
+            {wide && <div className="header-ctl">{familyControl}</div>}
             <div className="header-where">
               {/* Lot A9 : le nom de la page reprend la couleur de son groupe (PC et mobile). */}
               {steps.canGoBack && (
@@ -759,7 +784,11 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
                 Clair/Sombre, Aide et Déconnexion restent accessibles dans le menu. */}
             <div className="header-actions">
               {/* En premier : quand il manque (aucun téléphone relié), les autres ne bougent pas. */}
-              {currentChild && (refreshTarget || obs.loading) && (
+              {inAllOverview ? (
+                (allRefreshTargets.length > 0 || glance.state === "loading") && (
+                  <RefreshReportButton refresh={refreshAll} allMode ready={allRefreshTargets.length > 0 && glance.state !== "loading"} />
+                )
+              ) : currentChild && (refreshTarget || obs.loading) && (
                 <RefreshReportButton refresh={refresh} child={currentChild.display_name} ready={refreshTarget !== null} />
               )}
               {wide && (
@@ -805,14 +834,21 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             <ZoneMessage key={m.id} tone={m.tone} text={m.text} onClose={() => setNotes((cur) => cur.filter((x) => x.id !== m.id))} />
           ))}
           {failures.map((text) => <ZoneMessage key={text} tone="error" text={text} onClose={() => closeFailure(text)} />)}
-          {refreshNote && refresh.state !== closedRefresh && (
-            <ZoneMessage key={refresh.state.phase} tone={refreshNote.tone} text={refreshNote.text}
+          {refreshNote && !inAllOverview && refresh.state !== closedRefresh && (
+            <ZoneMessage key={`one-${refresh.state.phase}`} tone={refreshNote.tone} text={refreshNote.text}
               onClose={() => setClosedRefresh(refresh.state)} />
+          )}
+          {refreshAllNote && inAllOverview && refreshAll.state !== closedRefreshAll && (
+            <ZoneMessage key={`all-${refreshAll.state.phase}`} tone={refreshAllNote.tone} text={refreshAllNote.text}
+              onClose={() => setClosedRefreshAll(refreshAll.state)} />
           )}
         </MessageZone>
 
-        {/* La famille d'abord, à la même place sur toutes les pages, puis « Tous » + les enfants. */}
-        {!wide && <header className="header"><div className="header-ctl">{identity}{reportLine}</div></header>}
+        {/* Ordinateur : barre « Tous » + enfants en pleine largeur sous le bandeau fixe (jamais coupée).
+            Mobile / tablette : famille, relevé et enfants juste sous le bandeau. */}
+        {wide
+          ? (childBar && <div className="child-strip">{childBar}</div>)
+          : <header className="header"><div className="header-ctl">{familyControl}{childBar}{reportLine}</div></header>}
 
         {/* Bandeau « Vous réglez le téléphone de … » teinté de la couleur de l'enfant (2b). */}
         {showChildBanner && currentChild && currentIdentity && (
@@ -821,6 +857,8 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
             identity={currentIdentity}
             showBackToAll={hasMultipleChildren && view === "overview"}
             onBackToAll={selectAllChildren}
+            focusOnShow={focusBanner}
+            onFocused={clearFocusBanner}
           />
         )}
 
@@ -920,9 +958,20 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : obs.loading ? (
             <ViewSkeleton />
           ) : view === "overview" ? <OverviewView obs={obs} child={currentChild} children={children} identities={identities}
-            allMode={inAllOverview} viewerId={session.user.id} glance={glance}
+            allMode={inAllOverview} focusCardId={focusCardId} onCardFocused={clearFocusCard}
+            viewerId={session.user.id} glance={glance}
             onNavigate={(v) => steps.enter(v, childId)}
-            onOpen={(v, c) => (v === "overview" ? go(v, c ?? undefined) : steps.enter(v, c ?? childId))}
+            onOpen={(v, c) => {
+              if (v === "overview" && c) {
+                lastCardChildRef.current = c;
+                setFocusBanner(true);
+                go(v, c);
+              } else if (v === "overview") {
+                go(v);
+              } else {
+                steps.enter(v, c ?? childId);
+              }
+            }}
             onOpenSos={(id) => {
               const s = sosWatch.open.find((x) => x.id === id);
               if (!s) return;
