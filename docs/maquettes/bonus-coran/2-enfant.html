@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amana · Mon Coran · La récitation de Léa · enfant</title>
+<style>
+@font-face{font-family:Nunito;font-weight:400;src:url(../../../apps/child-android/app/src/main/res/font/nunito_regular.ttf)}
+@font-face{font-family:Nunito;font-weight:600;src:url(../../../apps/child-android/app/src/main/res/font/nunito_semibold.ttf)}
+@font-face{font-family:Nunito;font-weight:700;src:url(../../../apps/child-android/app/src/main/res/font/nunito_bold.ttf)}
+@font-face{font-family:Nunito;font-weight:800;src:url(../../../apps/child-android/app/src/main/res/font/nunito_extrabold.ttf)}
+@font-face{font-family:Hafs;src:url(../../../apps/child-android/app/src/main/res/font/coran_hafs.ttf)}
+
+*{box-sizing:border-box}
+:root{--ink:#22343e;--blue:#2d4956;--red:#a54d35;--muted:#4c5b63;--paper:#fffaf0;--cream:#fbf3e6;--line:#e5d3b8;--gold:#f3cd84;--honey:#4a2f06}
+body{margin:0;background:#f1e9db;color:var(--ink);font:700 16px/1.32 Nunito,sans-serif}
+main{width:1660px;padding:34px 42px 44px;margin:auto}
+h1,h2,h3,p{margin:0}
+h1{font-size:38px;letter-spacing:-.8px}
+h2{font-size:23px}
+h3{font-size:20px}
+b,strong{font-weight:800}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+button:focus-visible,select:focus-visible{outline:3px solid #087084;outline-offset:2px}
+button:disabled{cursor:default}
+.icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.logo{width:72px;height:72px;display:block}
+header,.row,.between,.center,.mast,.status,.title,button{display:flex;align-items:center;gap:10px}
+header,.between,.mast,.status{justify-content:space-between}
+.center,button{justify-content:center}
+header{margin-bottom:20px}
+.title{gap:20px}
+header p,.kicker{color:var(--red);font-weight:800;letter-spacing:1.6px;font-size:14px;text-transform:uppercase}
+.family{text-align:right;font-size:20px}
+small,.small{font-size:14px;color:var(--muted);font-weight:700}
+.phone,.desktop{border:8px solid var(--ink);border-radius:44px;background:var(--cream);overflow:hidden;position:relative;box-shadow:0 6px 0 #22343e12}
+.status{font-size:13px;padding:9px 23px 4px;line-height:18px;font-weight:800}
+.battery{display:inline-block;width:19px;height:10px;border:1.5px solid;border-radius:3px;padding:1px;position:relative;margin-left:4px}
+.battery:before{content:'';display:block;background:currentColor;width:87%;height:100%;border-radius:1px}
+.battery:after{content:'';position:absolute;right:-3px;top:2px;height:4px;width:2px;background:currentColor}
+[lang=ar]{font-family:Hafs;font-weight:400}
+.soft{color:var(--muted)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:20px}
+.art{display:block;width:100%;height:100%}
+
+.ages{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.ages+.ages{margin-top:30px}
+.ages h2{display:flex;align-items:center;font-size:21px;gap:12px;margin:0 0 12px 4px;min-height:36px}
+.age{color:white;background:var(--red);font-size:17px;padding:6px 15px;border-radius:22px}
+.older .age{background:var(--blue)}
+.phone{height:810px;display:flex;flex-direction:column;--radius:22px;--button:32px}
+.older .phone{--radius:15px;--button:15px}
+.young .scene{background:radial-gradient(circle at 85% 22%,#fff5c3,transparent 17%),linear-gradient(#baddef,#d9edf7 32%,#fbf3e6 52%)}
+.older .scene{background:linear-gradient(#203946,#334f5c 25%,#8d6260 36%,#e6a674 45%,#fbf3e6 56%)}
+.older .scene .mast,.older .scene .status{color:white}
+.mast{padding:6px 17px 11px;font-size:22px;font-weight:800}
+.mast .icon{width:24px;height:24px}
+.mast .side{font-size:16px}
+.super{margin:0 14px;min-height:36px;border:1px solid #d59d5f;border-radius:16px;background:var(--paper);font-size:14px;display:flex;align-items:center;gap:9px;padding-left:13px;overflow:hidden}
+.super:before{content:'';width:9px;height:9px;background:#27744c;border-radius:50%}
+.super svg{width:66px;height:34px;margin-left:auto;opacity:.65}
+.older .super{border-radius:11px}
+.sky{height:193px;position:relative;flex:none;margin-top:3px}
+.sky .art{position:absolute;inset:0}
+.sky .opened{width:167px;height:108px;position:absolute;top:44px;left:50%;transform:translateX(-50%)}
+.older .opened{width:145px}
+.opened:before{content:'';position:absolute;inset:-26px -4px;border:1.5px solid #fff9;border-radius:50%}
+.young .opened:before{background:#ffffff42;border:3px solid #fffc;inset:-32px -2px}
+.sheet{display:flex;flex-direction:column;flex:1;padding:0 15px 16px;justify-content:space-between}
+.offer,.recap{text-align:center;border-radius:var(--radius);padding:13px 10px 16px}
+.sura{font-size:29px;line-height:1.35}
+.phonetic{font-size:16px}
+.offer p{margin:9px auto 12px;font-size:17px}
+.older .offer p{font-size:16px}
+.trade{display:flex;align-items:center;justify-content:space-evenly;gap:6px;background:var(--blue);color:white;border-radius:calc(var(--radius) - 6px);padding:12px 6px}
+.trade .icon{width:26px;height:26px}
+.trade b{display:block;font-size:24px;line-height:1.15}
+.trade span{font-size:14px}
+.trade .gain{color:#ffdc9a}
+.weekly{padding:10px 13px;border-radius:var(--radius);display:flex;align-items:center;gap:12px;background:#fbe9d2;font-size:15px}
+.weekly>.icon{color:var(--red)}
+.weekly .other{display:flex;align-items:center;gap:8px;line-height:1.4}
+.weekly [lang=ar]{font-size:21px}
+.primary{display:flex;align-items:center;justify-content:center;gap:10px;border-radius:var(--button);height:56px;background:var(--red);color:white;font-size:20px;font-weight:800}
+.older .primary{background:var(--blue);font-size:18px;height:51px}
+.tabs{display:flex;align-items:flex-start;justify-content:space-around;flex:none;background:var(--paper);border-top:1px solid var(--line);padding:10px 6px 12px;color:var(--muted);font-size:12px}
+.tab{display:grid;justify-items:center;gap:4px}
+.tab .icon{width:47px;height:29px;padding:4px 0}
+.tab.current{color:var(--ink);font-weight:800}
+.current .icon{background:#f0d6b0;border-radius:28px}
+.read{background:var(--paper)}.live{display:flex;gap:4px;align-items:center;font-size:13px;font-weight:800;padding:6px 9px;border-radius:20px;background:#deefe5;color:#185537}.live .icon{width:16px;height:16px}
+.read .super{background:var(--cream)}
+.reading{text-align:center;margin:15px 16px 0}
+.verses{font-size:28px;line-height:1.85;margin:13px 0 0;text-align:justify;text-align-last:center}
+.verses .number{font:700 14px Nunito;display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;border:1px solid #b78344;width:24px;height:24px;border-radius:50%;color:#78452b}
+.dock{margin:auto 14px 14px}
+.count{display:grid;grid-template-columns:repeat(3,1fr);padding:10px 0;border-radius:var(--radius);background:#f3eadb}
+.count>div{text-align:center;color:#3a4a53;font-size:13px}
+.count>div+div{border-left:1px solid #d4bea0}
+.count b{display:block;font-size:18px;color:var(--ink)}
+.count>div:last-child b{color:var(--red)}
+.count[hidden]{display:none}
+.toggle{font-size:15px;margin:0 auto;height:46px;color:var(--blue)}
+.actions{display:flex;gap:10px;align-items:center}
+.actions .primary{flex:1;font-size:17px;height:50px}
+.actions .primary:first-child{background:var(--gold);color:var(--honey)}
+.actions .primary:last-child{background:var(--blue)}
+.recap{padding:16px 12px}
+.recap h3{font-size:23px}
+.recap strong{font-size:34px;line-height:1.24;color:var(--red);display:block}
+.recap>p{font-size:16px;margin:5px 0 14px}
+.saved{display:flex;align-items:center;text-align:left;gap:12px;padding:13px 14px;background:var(--blue);color:white;border-radius:calc(var(--radius) - 5px);font-size:15px}
+.saved b{color:#ffdc9a}
+.saved .icon{color:#ffdc9a;width:27px;height:27px}
+.summary{font-size:15px;margin:0 5px}
+.summary [lang=ar]{font-size:21px;line-height:1.1}.summary p{margin-top:6px;font-size:15px}
+.summary .icon{color:var(--red);width:18px;height:18px;margin-right:6px}
+.older .icon{stroke-width:1.65}
+.variant{display:flex;align-items:center;position:relative}
+.variant select{appearance:none;padding-right:25px;font-size:19px;font-weight:800}
+.variant .icon{position:absolute;right:0;pointer-events:none;width:19px}
+.variant option{font-size:16px}
+
+</style>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="M3 10L12 3 21 10V21H15V14H9V21H3Z"/></symbol>
+<symbol id="chat" viewBox="0 0 24 24"><path d="M3 4H21V17H9L3 21Z"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M4 5H5M4 12H5M4 19H5M10 5H21M10 12H21M10 19H21"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/></symbol>
+<symbol id="hide" viewBox="0 0 24 24"><path d="M3 3L21 21M9 5Q17 3 22 12L19 16M5 8L2 12Q8 21 16 18M10 10Q8 15 14 14"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3A9.2 9.2 0 1 0 21 14Z"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="M12 2L15.2 8.6 22 9.5 17 14.5 18.3 21 12 17.8 5.7 21 7 14.5 2 9.5 8.8 8.6Z"/></symbol>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17 6 21Z"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M4 12L10 18 20 6"/></symbol>
+<symbol id="forward" viewBox="0 0 24 24"><path d="M9 5L16 12 9 19"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M5 9L12 16 19 9"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M19 12H4M11 5L4 12 11 19"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12H21M14 5L21 12 14 19"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M10 9V15M14 9V15"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><path d="M9 6A3 3 0 0 1 15 6V12A3 3 0 0 1 9 12ZM5 11V12A7 7 0 0 0 19 12V11M12 19V22M9 22H15"/></symbol>
+<symbol id="screen" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M8 21H16"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12H19"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="M5 6H18Q21 6 21 10V12M8 3L5 6 8 9M19 18H6Q3 18 3 14V12M16 15L19 18 16 21"/></symbol>
+<symbol id="path" viewBox="0 0 24 24"><path d="M4 19H15A3.5 3.5 0 0 0 15 12H9A3.5 3.5 0 0 1 9 5H20M17 2L20 5 17 8"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21L3.5 12Q-1 5 6 3.5Q10 3 12 7Q14 3 18 3.5Q25 5 20.5 12Z"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 11V16M12 8V8.1"/></symbol>
+
+<symbol id="openbook" viewBox="0 0 200 126">
+<ellipse cx="100" cy="114" rx="83" ry="7" fill="#22343e" opacity=".13"/>
+<path d="M12 34Q47 27 100 48Q153 27 188 34L197 101Q149 95 108 111Q100 119 92 111Q51 95 3 101Z" fill="#743726" stroke="#743726" stroke-width="4" stroke-linejoin="round"/>
+<path d="M12 31Q65 27 100 49Q135 27 188 31L197 96Q149 90 108 106Q100 114 92 106Q51 90 3 96Z" fill="#bd6046" stroke="#a54d35" stroke-width="3" stroke-linejoin="round"/>
+<path d="M17 28Q57 21 100 45Q143 21 183 28L190 90Q154 84 100 103Q46 84 10 90Z" fill="#f3cd84" stroke="#cf9c66" stroke-width="2"/>
+<path d="M21 22Q66 15 100 42Q134 15 179 22L186 84Q140 79 100 100Q60 79 14 84Z" fill="#fffaf0" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M27 13Q69 10 100 39V98Q66 72 19 78Z" fill="#fffdf5" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M173 13Q131 10 100 39V98Q134 72 181 78Z" fill="#fff3d6" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M100 39Q121 11 168 5L175 69Q135 70 100 98Z" fill="#fffdf5" stroke="#cf9c66" stroke-width="1.6"/>
+<path d="M100 39L100 99" stroke="#b37c45" stroke-width="2"/>
+<path d="M132 13L143 9L149 60L142 55L136 62Z" fill="#a54d35"/>
+<path d="M139 19L141 32" stroke="#f3cd84" stroke-width="2"/>
+</symbol>
+
+<linearGradient id="coral" x2="0" y2="1"><stop stop-color="#ffbea1"/><stop offset="1" stop-color="#dd775a"/></linearGradient>
+<radialGradient id="pollen"><stop stop-color="#ffeca1"/><stop offset="1" stop-color="#eaa435"/></radialGradient>
+<symbol id="spark" viewBox="0 0 10 10"><path fill="#fff3c8" d="M5 0Q5 5 10 5Q5 5 5 10Q5 5 0 5Q5 5 5 0"/></symbol>
+<symbol id="cloud" viewBox="0 0 80 36"><path fill="white" d="M0 35Q0 14 17 20C22 -4 52 -6 59 14Q80 12 80 35Z"/></symbol>
+<symbol id="birds" viewBox="0 0 360 200">
+<circle cx="297" cy="49" r="36" fill="#fff2b0" opacity=".5"/><circle cx="297" cy="49" r="25" fill="#ffe59e"/>
+<g opacity=".83"><use href="#cloud" x="-14" y="106" width="104" height="48"/><use href="#cloud" x="262" y="52" width="74" height="35"/><use href="#cloud" x="304" y="147" width="80" height="36"/></g>
+<path d="M38 43Q44 35 51 43Q58 35 64 43M69 62Q74 56 79 62Q84 56 89 62M264 110Q270 101 277 110Q284 101 290 110" stroke="#648da2" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+</symbol>
+<symbol id="night" viewBox="0 0 360 200">
+<path fill="#ffdda5" d="M298 27A23 23 0 1 0 325 53A23 23 0 0 1 298 27"/>
+<use href="#spark" x="28" y="102" width="9" height="9"/><use href="#spark" x="64" y="56" width="13" height="13"/><use href="#spark" x="88" y="128" width="6" height="6"/><use href="#spark" x="259" y="28" width="8" height="8"/><use href="#spark" x="285" y="125" width="13" height="13"/><use href="#spark" x="310" y="80" width="7" height="7"/><use href="#spark" x="122" y="9" width="6" height="6"/><use href="#spark" x="32" y="18" width="5" height="5"/><use href="#spark" x="336" y="30" width="9" height="9"/><use href="#spark" x="233" y="155" width="8" height="8"/>
+<g opacity=".2"><use href="#cloud" x="-8" y="125" width="82" height="40"/><use href="#cloud" x="301" y="100" width="80" height="36"/></g>
+</symbol>
+<symbol id="flower" viewBox="0 0 360 200">
+<circle cx="180" cy="100" r="88" stroke="white" stroke-width="5" fill="#fff" fill-opacity=".13"/>
+<path d="M176 164Q185 135 180 87" stroke="#48774b" stroke-width="6" fill="none" stroke-linecap="round"/>
+<path d="M180 145Q167 121 142 127Q153 148 180 145M180 153Q186 130 218 134Q208 156 180 153" fill="#65995a"/>
+<path transform="rotate(0 180 81)" d="M180 83 C140 62 159 22 180 39 C201 22 220 62 180 83Z" fill="url(#coral)" stroke="#b85137" stroke-width="1.5"/><path transform="rotate(60 180 81)" d="M180 83 C140 62 159 22 180 39 C201 22 220 62 180 83Z" fill="url(#coral)" stroke="#b85137" stroke-width="1.5"/><path transform="rotate(120 180 81)" d="M180 83 C140 62 159 22 180 39 C201 22 220 62 180 83Z" fill="url(#coral)" stroke="#b85137" stroke-width="1.5"/><path transform="rotate(180 180 81)" d="M180 83 C140 62 159 22 180 39 C201 22 220 62 180 83Z" fill="url(#coral)" stroke="#b85137" stroke-width="1.5"/><path transform="rotate(240 180 81)" d="M180 83 C140 62 159 22 180 39 C201 22 220 62 180 83Z" fill="url(#coral)" stroke="#b85137" stroke-width="1.5"/><path transform="rotate(300 180 81)" d="M180 83 C140 62 159 22 180 39 C201 22 220 62 180 83Z" fill="url(#coral)" stroke="#b85137" stroke-width="1.5"/>
+<circle cx="180" cy="81" r="14" fill="url(#pollen)" stroke="#d7892e"/>
+</symbol>
+<symbol id="rosette" viewBox="0 0 360 200">
+<circle cx="180" cy="100" r="87" stroke="#ffda98" stroke-width="2" fill="#233946" fill-opacity=".25"/>
+<path transform="rotate(0 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(30 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(60 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(90 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(120 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(150 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(180 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(210 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(240 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(270 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(300 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/><path transform="rotate(330 180 100)" d="M180 100Q147 63 180 28Q213 63 180 100Z" fill="#ffd491" fill-opacity=".26" stroke="#ffe8be" stroke-width="1.6"/>
+<circle cx="180" cy="100" r="6" fill="#fff2d6"/>
+</symbol>
+<symbol id="tile" viewBox="0 0 42 42">
+<g fill="none" stroke="#cf9c66"><path d="M0 21L21 0 42 21 21 42Z M6 6H36V36H6Z"/><circle cx="21" cy="21" r="8"/></g>
+</symbol>
+
+</defs>
+</svg>
+<main>
+<header>
+<div class="title"><img class="logo" src="../logo-amana/logo-amana-choisi.svg" alt="Amana"><div><p>Amana · Application enfant</p><h1>Mon Coran · La récitation de Léa</h1></div></div>
+<div class="family">Famille DURAND<br><small>Léa · Vendredi 1ᵉʳ janvier</small></div>
+</header>
+<section class="ages young"><div><h2><span class="age">6 ans</span><span class="variant"><select aria-label="Avant de réciter · exemple à afficher"><option>Avant · Lecture suivie</option><option>Avant · Passage libre</option><option>Avant · 4ᵉ fois</option><option>Avant · Révision</option><option>Avant · Cette semaine</option><option>Avant · Par cœur</option></select><svg class="icon" aria-hidden="true"><use href="#down"/></svg></span></h2>
+<div class="phone scene">
+<div class="status"><span>15:05</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="side">Léa</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="sky"><svg class="art" aria-hidden="true"><use href="#birds"/></svg><div class="opened"><svg class="art" aria-hidden="true"><use href="#openbook"/></svg></div></div>
+<div class="sheet">
+<div class="offer card"><div lang="ar" dir="rtl" class="sura">الفاتحة</div><div class="phonetic">Al-Fatiha · Ayas 1 à 7</div>
+<p>Tu reprends là où tu t’es arrêtée.<br><b>Chaque minute en vaut 4 !</b></p>
+<div class="trade"><span><b>5 min</b>sans faute</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg><span class="gain"><b>20 min</b>d’écran</span></div>
+</div>
+<div class="weekly"><svg class="icon" aria-hidden="true"><use href="#star"/></svg><div><b>Sourate de la semaine</b>
+<div class="other"><span lang="ar" dir="rtl">الإخلاص</span> Al-Ikhlâs · 5 min → 25 min</div></div></div>
+<div class="primary"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg> Réciter Al-Fatiha</div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+<div><h2>Pendant la récitation</h2>
+<div class="phone read">
+<div class="status"><span>15:08</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="live"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg> Micro actif</div><div class="side">Sortir</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="reading"><div lang="ar" dir="rtl" class="sura">الفاتحة</div><div class="phonetic">Al-Fatiha · Ayas 1 à 7</div>
+<div class="verses" dir="rtl" lang="ar"><span class="aya">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">1</span> <span class="aya">ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ</span> <span class="number">2</span> <span class="aya">ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">3</span> <span class="aya">مَٰلِكِ يَوۡمِ ٱلدِّينِ</span> <span class="number">4</span> <span class="aya">إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُ</span> <span class="number">5</span> <span class="aya">ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ</span> <span class="number">6</span> <span class="aya">صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ</span> <span class="number">7</span></div>
+</div>
+<div class="dock">
+<div class="count"><div><b>4</b>Ayas justes</div><div><b>3 min</b>Lecture</div><div><b>12 min</b>Temps gagné</div></div>
+<button class="toggle" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#hide"/></svg>Masquer les compteurs</button>
+<div class="actions"><div class="primary"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg> Pause</div><div class="primary"><svg class="icon" aria-hidden="true"><use href="#check"/></svg> Terminer</div></div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+<div><h2>Compteurs masqués</h2>
+<div class="phone read">
+<div class="status"><span>15:08</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="live"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg> Micro actif</div><div class="side">Sortir</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="reading"><div lang="ar" dir="rtl" class="sura">الفاتحة</div><div class="phonetic">Al-Fatiha · Ayas 1 à 7</div>
+<div class="verses" dir="rtl" lang="ar"><span class="aya">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">1</span> <span class="aya">ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ</span> <span class="number">2</span> <span class="aya">ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">3</span> <span class="aya">مَٰلِكِ يَوۡمِ ٱلدِّينِ</span> <span class="number">4</span> <span class="aya">إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُ</span> <span class="number">5</span> <span class="aya">ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ</span> <span class="number">6</span> <span class="aya">صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ</span> <span class="number">7</span></div>
+</div>
+<div class="dock">
+<div class="count" hidden><div><b>4</b>Ayas justes</div><div><b>3 min</b>Lecture</div><div><b>12 min</b>Temps gagné</div></div>
+<button class="toggle" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Afficher les compteurs</button>
+<div class="actions"><div class="primary"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg> Pause</div><div class="primary"><svg class="icon" aria-hidden="true"><use href="#check"/></svg> Terminer</div></div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+<div><h2>Après la récitation</h2>
+<div class="phone scene">
+<div class="status"><span>15:10</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="side">Léa</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="sky"><svg class="art" aria-hidden="true"><use href="#birds"/></svg><svg class="art" aria-hidden="true"><use href="#flower"/></svg></div>
+<div class="sheet">
+<div class="recap card">
+<h3>Tu as gagné</h3><strong>20 minutes</strong>
+<p>Bravo Léa ! Tu as récité<br>5 minutes sans faute.</p>
+<div class="saved"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg><span>C’est la pause. Tes 20 min sont<br><b>gardées pour 16 h aujourd’hui.</b></span></div>
+</div>
+<div class="summary"><b>Mon bilan · <span lang="ar" dir="rtl">الفاتحة</span> Al-Fatiha</b>
+<p><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>5 min 30 s de récitation</p>
+<p><svg class="icon" aria-hidden="true"><use href="#bookmark"/></svg>Tu peux revoir l’aya 6 à ton rythme.</p></div>
+<div class="primary"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Revoir l’aya 6</div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+</section><section class="ages older"><div><h2><span class="age">12 ans</span><span class="variant"><select aria-label="Avant de réciter · exemple à afficher"><option>Avant · Lecture suivie</option><option>Avant · Passage libre</option><option>Avant · 4ᵉ fois</option><option>Avant · Révision</option><option>Avant · Cette semaine</option><option>Avant · Par cœur</option></select><svg class="icon" aria-hidden="true"><use href="#down"/></svg></span></h2>
+<div class="phone scene">
+<div class="status"><span>20:55</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="side">Léa</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="sky"><svg class="art" aria-hidden="true"><use href="#night"/></svg><div class="opened"><svg class="art" aria-hidden="true"><use href="#openbook"/></svg></div></div>
+<div class="sheet">
+<div class="offer card"><div lang="ar" dir="rtl" class="sura">الفاتحة</div><div class="phonetic">Al-Fatiha · Ayas 1 à 7</div>
+<p>Tu reprends là où tu t’es arrêtée.<br><b>Lecture suivie · Bonus × 4</b></p>
+<div class="trade"><span><b>5 min</b>sans faute</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg><span class="gain"><b>20 min</b>d’écran</span></div>
+</div>
+<div class="weekly"><svg class="icon" aria-hidden="true"><use href="#star"/></svg><div><b>Sourate de la semaine</b>
+<div class="other"><span lang="ar" dir="rtl">الإخلاص</span> Al-Ikhlâs · 5 min → 25 min</div></div></div>
+<div class="primary"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg> Réciter Al-Fatiha</div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+<div><h2>Pendant la récitation</h2>
+<div class="phone read">
+<div class="status"><span>20:58</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="live"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg> Micro actif</div><div class="side">Sortir</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="reading"><div lang="ar" dir="rtl" class="sura">الفاتحة</div><div class="phonetic">Al-Fatiha · Ayas 1 à 7</div>
+<div class="verses" dir="rtl" lang="ar"><span class="aya">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">1</span> <span class="aya">ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ</span> <span class="number">2</span> <span class="aya">ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">3</span> <span class="aya">مَٰلِكِ يَوۡمِ ٱلدِّينِ</span> <span class="number">4</span> <span class="aya">إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُ</span> <span class="number">5</span> <span class="aya">ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ</span> <span class="number">6</span> <span class="aya">صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ</span> <span class="number">7</span></div>
+</div>
+<div class="dock">
+<div class="count"><div><b>4</b>Ayas justes</div><div><b>3 min</b>Lecture</div><div><b>12 min</b>Temps gagné</div></div>
+<button class="toggle" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#hide"/></svg>Masquer les compteurs</button>
+<div class="actions"><div class="primary"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg> Pause</div><div class="primary"><svg class="icon" aria-hidden="true"><use href="#check"/></svg> Terminer</div></div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+<div><h2>Compteurs masqués</h2>
+<div class="phone read">
+<div class="status"><span>20:58</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="live"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg> Micro actif</div><div class="side">Sortir</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="reading"><div lang="ar" dir="rtl" class="sura">الفاتحة</div><div class="phonetic">Al-Fatiha · Ayas 1 à 7</div>
+<div class="verses" dir="rtl" lang="ar"><span class="aya">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">1</span> <span class="aya">ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ</span> <span class="number">2</span> <span class="aya">ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span> <span class="number">3</span> <span class="aya">مَٰلِكِ يَوۡمِ ٱلدِّينِ</span> <span class="number">4</span> <span class="aya">إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُ</span> <span class="number">5</span> <span class="aya">ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ</span> <span class="number">6</span> <span class="aya">صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ</span> <span class="number">7</span></div>
+</div>
+<div class="dock">
+<div class="count" hidden><div><b>4</b>Ayas justes</div><div><b>3 min</b>Lecture</div><div><b>12 min</b>Temps gagné</div></div>
+<button class="toggle" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Afficher les compteurs</button>
+<div class="actions"><div class="primary"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg> Pause</div><div class="primary"><svg class="icon" aria-hidden="true"><use href="#check"/></svg> Terminer</div></div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+<div><h2>Après la récitation</h2>
+<div class="phone scene">
+<div class="status"><span>21:00</span><span>87 % <i class="battery"></i></span></div><div class="mast"><div class="row"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Mon Coran</div><div class="side">Léa</div></div><div class="super">Supervision active, visible par toi<svg aria-hidden="true"><use href="#tile" x="0" y="-3" width="40" height="40" opacity=".6"/><use href="#tile" x="40" y="-3" width="40" height="40"/></svg></div>
+<div class="sky"><svg class="art" aria-hidden="true"><use href="#night"/></svg><svg class="art" aria-hidden="true"><use href="#rosette"/></svg></div>
+<div class="sheet">
+<div class="recap card">
+<h3>Tu as gagné</h3><strong>20 minutes</strong>
+<p>5 min sans faute × 4 · Lecture suivie</p>
+<div class="saved"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg><span>C’est l’heure du coucher.<br><b>Tes 20 min t’attendent demain.</b></span></div>
+</div>
+<div class="summary"><b>Mon bilan · <span lang="ar" dir="rtl">الفاتحة</span> Al-Fatiha</b>
+<p><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>5 min 30 s de récitation</p>
+<p><svg class="icon" aria-hidden="true"><use href="#bookmark"/></svg>Tu peux revoir l’aya 6 à ton rythme.</p></div>
+<div class="primary"><svg class="icon" aria-hidden="true"><use href="#book"/></svg> Revoir l’aya 6</div>
+</div>
+<div class="tabs"><div class="tab"><svg class="icon" aria-hidden="true"><use href="#home"/></svg>Accueil</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>Échanges</div><div class="tab current"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Mon Coran</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg>Mes données</div><div class="tab"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>Règles</div></div>
+</div></div>
+</section>
+</main>
+<script>
+
+// Variantes de la première vue uniquement. Les autres illustrent la lecture suivie.
+document.querySelectorAll('.variant select').forEach(select => {
+  const view = select.closest('h2').nextElementSibling
+  const reason = view.querySelector('.offer p')
+  const labels = [
+    [reason.innerHTML, 20],
+    ['Tu as choisi ce passage.<br><b>Chaque minute en vaut 2.</b>', 10],
+    ['C’est ta 4ᵉ fois aujourd’hui.<br><b>Chaque minute en vaut une.</b>', 5],
+    ['Tu reviens après 7 jours.<br><b>Chaque minute en vaut 2.</b>', 10],
+    ['C’est la sourate de la semaine.<br><b>Même si tu répètes, bonus × 5.</b>', 25],
+    ['Tu récites la sourate de la semaine<br><b>par cœur, texte caché. Bonus × 10.</b>', 50]
+  ]
+  select.onchange = () => {
+    const n = select.selectedIndex
+    const name = n >= 4 ? 'Al-Ikhlâs' : 'Al-Fatiha'
+    view.querySelector('.sura').textContent = n >= 4 ? view.querySelector('.other span').textContent : 'الفاتحة'
+    view.querySelector('.phonetic').textContent = name + (n >= 4 ? ' · Ayas 1 à 4' : ' · Ayas 1 à 7')
+    reason.innerHTML = labels[n][0]
+    view.querySelector('.gain b').textContent = labels[n][1] + ' min'
+    view.querySelector('.primary').lastChild.textContent = ' Réciter ' + name
+  }
+})
+// Une pression masque ou réaffiche les trois compteurs de la vue choisie.
+document.querySelectorAll('.toggle').forEach(button => {
+  button.onclick = () => {
+    const counters = button.previousElementSibling
+    counters.hidden = !counters.hidden
+    button.setAttribute('aria-expanded', String(!counters.hidden))
+    button.querySelector('use').setAttribute('href', counters.hidden ? '#eye' : '#hide')
+    button.lastChild.textContent = counters.hidden ? 'Afficher les compteurs' : 'Masquer les compteurs'
+  }
+})
+
+</script>
+</body>
+</html>
