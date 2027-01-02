@@ -3,7 +3,9 @@ import { BatteryMedium, ChevronRight, CircleCheck, CircleHelp, Siren, TriangleAl
 import { useI18n } from "../../i18n";
 import { dayKey, fmtAgo, fmtDuration } from "../../lib/format";
 import type { Glance, GlanceCard } from "../../lib/familyState";
+import { childColorVars, defaultIdentityFor, type ChildIdentity } from "../../lib/childIdentityUi";
 import type { View } from "../Dashboard";
+import { ChildAvatarBadge } from "../ChildAvatar";
 import { Meter } from "../Ui";
 import { ic, icSm } from "../icons";
 
@@ -72,23 +74,29 @@ export function GlanceState({ glance, onOpen, onOpenSos }: {
 let focusNext: string | null = null;
 
 /** n° 28 — les enfants côte à côte (à partir de deux). Un appui choisit l'enfant. */
-export function KidCards({ glance, childId, onChoose }: {
-  glance: Glance; childId: string; onChoose: (childId: string) => void;
+export function KidCards({ glance, childId, identities, onChoose }: {
+  glance: Glance;
+  childId: string | null;
+  identities?: ReadonlyMap<string, ChildIdentity>;
+  onChoose: (childId: string) => void;
 }) {
   const { t } = useI18n();
   if (glance.cards.length === 0) return null;
   return (
     <section className="kid-cards" aria-label={t("views.overview.kids.label")}>
-      {glance.cards.map((c) => (
-        <KidCard key={c.child.id} card={c} selected={c.child.id === childId} known={glance.state === "ok"}
-          onChoose={() => { focusNext = c.child.id; onChoose(c.child.id); }} />
-      ))}
+      {glance.cards.map((c, idx) => {
+        const identity = identities?.get(c.child.id) ?? defaultIdentityFor(c.child, idx);
+        return (
+          <KidCard key={c.child.id} card={c} identity={identity} selected={c.child.id === childId} known={glance.state === "ok"}
+            onChoose={() => { focusNext = c.child.id; onChoose(c.child.id); }} />
+        );
+      })}
     </section>
   );
 }
 
-function KidCard({ card: { child, data, things }, selected, known, onChoose }: {
-  card: GlanceCard; selected: boolean; known: boolean; onChoose: () => void;
+function KidCard({ card: { child, data, things }, identity, selected, known, onChoose }: {
+  card: GlanceCard; identity: ChildIdentity; selected: boolean; known: boolean; onChoose: () => void;
 }) {
   const { t, fmt } = useI18n();
   const ref = useRef<HTMLButtonElement>(null);
@@ -102,21 +110,33 @@ function KidCard({ card: { child, data, things }, selected, known, onChoose }: {
   const unknown = t("views.overview.kids.unknown");
   const daily = data?.daily;
   const report = data?.report;
+  // Un enfant sans limite : « 40 min aujourd’hui », sans barre ni « / ».
+  const timeText = !daily ? unknown
+    : daily.limit == null
+      ? (data.anchorDay === dayKey()
+        ? `${fmtDuration(daily.counted)} ${t("views.overview.donutToday")}`
+        : fmtDuration(daily.counted))
+      : daily.label;
   return (
-    <button type="button" ref={ref} className="card kid-card" aria-current={selected ? "true" : undefined}
+    <button type="button" ref={ref} className="card kid-card kid-card-tinted"
+      style={childColorVars(identity.color)}
+      aria-current={selected ? "true" : undefined}
       data-testid="kid-card" onClick={onChoose}>
       <span className="kid-head">
-        <span className="avatar" aria-hidden="true">{child.display_name.trim().charAt(0).toLocaleUpperCase()}</span>
+        <ChildAvatarBadge avatar={identity.avatar} color={identity.color} ageProfile={child.age_profile} size={40} />
         <span className="kid-name">{child.display_name}</span>
-        {selected && <span className="badge accent">{t("views.overview.kids.shown")}</span>}
+        {selected ? (
+          <span className="badge accent">{t("views.overview.kids.shown")}</span>
+        ) : (
+          <span className="kid-open-ic" aria-hidden="true"><ChevronRight {...icSm} className="flip-rtl" /></span>
+        )}
       </span>
       <span className="kid-row">
         <span className="k">{data && data.anchorDay !== dayKey()
           ? t("views.overview.kids.screenTimeDate", { date: fmt.dayFull(data.anchorDay) }) : t("views.overview.kids.screenTime")}</span>
-        <span className="v">{!daily ? unknown : daily.limit == null
-          ? `${fmtDuration(daily.counted)} · ${t("views.rules.timeLimits.noLimit")}` : daily.label}</span>
+        <span className="v">{timeText}</span>
         {daily?.limit != null && <Meter value={daily.counted / 60000} max={daily.limit}
-          color={daily.exceeded ? "var(--c-danger)" : "var(--c-accent)"} />}
+          color={daily.exceeded ? "var(--c-danger)" : "var(--child-ink)"} />}
       </span>
       <span className="kid-row">
         <span className="k">{t("views.overview.kids.lastReport")}</span>
@@ -129,7 +149,7 @@ function KidCard({ card: { child, data, things }, selected, known, onChoose }: {
         <span className="v">{data?.battery == null ? unknown
           : `${t("views.overview.tiles.batteryValue", { level: fmt.percent(data.battery) })}${data.charging ? ` · ${t("views.overview.tiles.charging")}` : ""}`}</span>
       </span>
-      <span className={`kid-todo${things ? " warn" : ""}`}>
+      <span className={`kid-todo${things ? " warn" : known ? " ok" : ""}`}>
         {things ? t("views.overview.state.toCheck", { count: things })
           : known ? t("views.overview.kids.nothing") : t("views.overview.kids.notKnown")}
       </span>

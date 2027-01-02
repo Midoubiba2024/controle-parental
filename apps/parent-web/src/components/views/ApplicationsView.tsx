@@ -3,7 +3,7 @@ import { useStepValue, useAlertSource } from "../../lib/navigationSteps";
 import { PeriodPicker } from "../PeriodPicker";
 import { periodRange, type Period, PERIODS, daysBetween } from "../../lib/periods";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Blocks, Search } from "lucide-react";
+import { Blocks, LayoutGrid, Search } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { byApp, dailyTotals, totalInRange, type ObservationData } from "../../lib/observation";
 import { uniqueActiveApps } from "../../lib/newApps";
@@ -16,7 +16,7 @@ import {
   fmtDuration, fmtDurationShort, shiftDay,
 } from "../../lib/format";
 import { Trans, useI18n } from "../../i18n";
-import { EmptyState, useShowMore } from "../Ui";
+import { EmptyState, Tile, useShowMore } from "../Ui";
 import { SocialVideoHelp } from "../SocialVideoHelp";
 import { icSm } from "../icons";
 import type { AppInventory } from "../../lib/types";
@@ -68,6 +68,9 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
   // période), ou une fois si les durées arrivent après la liste. Dédoublonnée par paquet (un enfant
   // avec plusieurs appareils ou un appareil ré-appairé ne voit chaque application qu'une seule fois).
   const activeApps = useMemo(() => uniqueActiveApps(inventory, devices), [inventory, devices]);
+  const lastInstalled = useMemo(() => activeApps
+    .filter((a) => a.installed_at && !a.is_system)
+    .sort((a, b) => (b.installed_at ?? "").localeCompare(a.installed_at ?? ""))[0] ?? null, [activeApps]);
   const [steady] = useState(steadyOrder);
   const apps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -94,7 +97,19 @@ export function ApplicationsView({ obs, childId = null }: { obs: ObservationData
 
   return (
     <div className="stack" ref={pageRef} style={{ gap: 20 }}>
-      <div className="row">
+      <div className="apps-top-bar">
+        <div className="apps-installed-tile" data-testid="installed-apps-summary">
+          <Tile
+            label={t("views.overview.tiles.installedApps")}
+            value={activeApps.length}
+            icon={LayoutGrid}
+            tone="plum"
+            foot={lastInstalled && t("views.overview.tiles.lastInstalled", {
+              app: appLabelOf(lastInstalled.app_label, lastInstalled.package_name),
+              date: fmt.date(lastInstalled.installed_at!, { day: "numeric", month: "short" }),
+            })}
+          />
+        </div>
         <PeriodPicker value={period} options={PERIODS} onChange={(next) => { setPicked(null); setPeriod(next); }} />
       </div>
 

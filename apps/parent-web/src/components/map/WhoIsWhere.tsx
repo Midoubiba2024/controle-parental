@@ -4,7 +4,9 @@ import { useI18n } from "../../i18n";
 import { fmtAgo, fmtDateTime } from "../../lib/format";
 import { reportSensitiveView } from "../../lib/family";
 import { useWhereabouts, type Whereabout } from "../../lib/whereabouts";
+import { defaultIdentityFor, identityColors, type ChildIdentity } from "../../lib/childIdentityUi";
 import type { Child } from "../../lib/types";
+import { ChildAvatarBadge } from "../ChildAvatar";
 import { MapCanvas, type MapFocus, type MapMarker } from "./MapCanvas";
 import { ViewSkeleton } from "../Ui";
 import { ic, icSm } from "../icons";
@@ -21,9 +23,10 @@ const metres = (a: Placed, b: Placed) => Math.hypot(
 );
 
 /** n° 29 — tous les enfants sur une seule carte, avec l'heure, la précision et la batterie. */
-export function WhoIsWhere({ children, viewerId, onOpenChild }: {
+export function WhoIsWhere({ children, viewerId, identities, onOpenChild }: {
   children: Child[];
   viewerId: string;
+  identities?: ReadonlyMap<string, ChildIdentity>;
   /** Ouvre la position d'un seul enfant (réglage du partage, trajets). */
   onOpenChild: (childId: string) => void;
 }) {
@@ -34,6 +37,11 @@ export function WhoIsWhere({ children, viewerId, onOpenChild }: {
   // La position de CHAQUE enfant est consultée : chacune est inscrite au journal.
   useEffect(() => { for (const c of children) reportSensitiveView("location", c.id, viewerId); }, [children, viewerId]);
 
+  const colorOf = (child: Child, fallbackIdx: number) => {
+    const idn = identities?.get(child.id) ?? defaultIdentityFor(child, fallbackIdx);
+    return identityColors[idn.color][0];
+  };
+
   const markers: MapMarker[] = useMemo(() => {
     const groups: Placed[][] = [];
     for (const p of places ?? []) {
@@ -43,17 +51,18 @@ export function WhoIsWhere({ children, viewerId, onOpenChild }: {
     }
     return groups.map((g, i) => {
       const [first] = g;
+      const idx = Math.max(0, children.findIndex((c) => c.id === first.child.id));
       const names = g.map((p) => p.child.display_name).join(t("views.location.who.and"));
       return {
         id: `who-${first.child.id}`, lat: first.fix.latitude, lng: first.fix.longitude,
-        color: COLORS[children.findIndex((c) => c.id === first.child.id) % COLORS.length],
+        color: colorOf(first.child, idx) || COLORS[idx % COLORS.length],
         kind: "position", stale: g.every((p) => p.old),
         label: g.map((p) => t("views.location.who.point", { name: p.child.display_name, date: fmtDateTime(p.fix.captured_at) })).join(" · "),
         tooltip: g.some((p) => p.old) ? t("views.location.who.oldName", { name: names }) : names,
         tooltipSide: i % 2 ? "bottom" : "top",
       } satisfies MapMarker;
     });
-  }, [places, children, t]);
+  }, [places, children, identities, t]);
 
   if (failed) {
     return (
@@ -85,9 +94,14 @@ export function WhoIsWhere({ children, viewerId, onOpenChild }: {
           <p className="note who-nomap"><MapPinOff {...ic} />{t("views.location.who.noPoint")}</p>
         )}
         <ul className="who-list">
-          {places.map((p, i) => (
+          {places.map((p, i) => {
+            const idn = identities?.get(p.child.id) ?? defaultIdentityFor(p.child, i);
+            return (
             <li key={p.child.id} data-testid="who-child">
-              <h3><span className="who-dot" aria-hidden="true" style={{ background: COLORS[i % COLORS.length] }} />{p.child.display_name}</h3>
+              <h3>
+                <ChildAvatarBadge avatar={idn.avatar} color={idn.color} ageProfile={p.child.age_profile} size={28} />
+                <span>{p.child.display_name}</span>
+              </h3>
               {p.why !== null ? (
                 <>
                   <p className="who-why">{t(`views.location.who.why.${p.why}`)}</p>
@@ -115,7 +129,8 @@ export function WhoIsWhere({ children, viewerId, onOpenChild }: {
                 </>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       </div>
     </section>

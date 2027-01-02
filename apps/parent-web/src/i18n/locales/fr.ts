@@ -10,7 +10,7 @@
 
 const fr = {
   app: {
-    documentTitle: "Application parent — Contrôle parental",
+    documentTitle: "Amana — Application parent",
     loading: "Chargement…",
   },
 
@@ -51,14 +51,21 @@ const fr = {
 
   dashboard: {
     back: "Retour",
-    brand: "Supervision",
+    brand: "Amana",
     brandSub: "Application parent",
     // Bouton qui ferme le message affiché en haut de la console.
     flashClose: "Fermer le message",
     footerTagline: "Contrôle parental transparent.",
     footerPrivacy: "Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
-    // Pied de barre latérale et de l'écran de connexion (phrase de transparence).
-    footerNote: "Contrôle parental transparent. Jamais le contenu de ses messages, appels ou pages web — seulement ce qui est listé dans « Mes données ».",
+    // Pied de barre latérale (court pour ne jamais être coupé au milieu d'un mot).
+    footerNote: "Contrôle parental transparent.",
+    allChildren: "Tous",
+    childBarLabel: "Choisir un enfant ou toute la famille",
+    childContextBanner: "Vous réglez le téléphone de {name}",
+    backToAll: "Vue « Tous »",
+    mfaShortSummary: "Compte protégé par mot de passe seul",
+    addChildAction: "Ajouter un enfant",
+    offlineReassure: "Les règles déjà enregistrées sur le téléphone continuent de fonctionner normalement.",
     // LOT 24 — numéro de version de la console. Compteur PROPRE à la console (numéro de sa
     // publication) : l'appli enfant a le sien, les deux ne se comparent pas. « Version » en
     // toutes lettres et la date de sortie : demande du parent du 25/12/2026. `consoleVersion` :
@@ -3580,6 +3587,7 @@ const fr = {
       kids: {
         label: "Vos enfants côte à côte",
         shown: "Affiché",
+        openDetail: "Voir le détail",
         screenTime: "Temps d’écran aujourd’hui",
         screenTimeDate: "Temps d’écran du {date}",
         lastReport: "Dernier relevé",
@@ -3593,7 +3601,10 @@ const fr = {
       tiles: {
         exempt: "+ {duration} non comptées (téléphone, applications toujours autorisées)",
         screenTimeDate: "Temps d’écran du {date}",
-        screenTimeToday: "Temps d’écran aujourd’hui",
+        screenTimeToday: "Compté dans la limite",
+        totalScreenTime: "Temps total d’écran",
+        totalScreenTimeExempt: "Dont {duration} d’applis toujours autorisées",
+        totalScreenTimeSame: "Identique au temps compté dans la limite",
         installedApps: "Applications installées",
         battery: "Batterie",
         // Niveau de batterie en pourcentage.
@@ -3604,6 +3615,13 @@ const fr = {
         // {app} = nom de l'application ; {date} = date courte.
         lastInstalled: "Dernière installée : {app} · {date}",
       },
+      noDeviceCard: {
+        title: "Reliez le téléphone de {name}",
+        hint: "Dès que son téléphone sera relié, vous verrez ici son temps d’écran, sa batterie et ses demandes.",
+        action: "Créer un code d’appairage",
+        reassure: "Rien n’est collecté tant qu’aucun appareil n’est relié.",
+      },
+      categorySubtitleBreakdown: "{counted} comptées dans la limite + {exempt} toujours autorisées",
       last7Days: "7 derniers jours",
       noScreenTimeTitle: "Pas encore de données de temps d’écran",
       noScreenTimeHint: "Elles apparaîtront après l’activation de l’accès à l’usage sur l’appareil.",
@@ -3720,6 +3738,8 @@ const fr = {
         yesterday: "Hier",
         label: "Période",
         month: "Ce mois-ci",
+        monthShort: "Ce mois",
+        more: "Plus",
         all: "Tout",
         custom: "De… à…",
         from: "Du",
@@ -4138,6 +4158,8 @@ const fr = {
       help: "Active ou coupe le mode aide : une fois activé, toucher un bouton explique ce qu’il fait au lieu de le lancer.",
       signout: "Déconnecte votre compte parent sur cet appareil. Aucune règle de votre enfant n’est modifiée.",
       menu: "Ouvre ou ferme le menu de navigation.",
+      child_select: "Choisit toute la famille (« Tous ») ou un enfant précis pour afficher ses données et ses réglages.",
+      period_more: "Ouvre les autres périodes disponibles (Hier, 15 jours, 30 jours, Tout ou dates au choix).",
       lock_now: "Éteint l’écran du téléphone de l’enfant tout de suite (il peut le rouvrir avec son code). Action visible et inscrite au journal.",
       block_phone: "Bloque le téléphone jusqu’à ce que vous le débloquiez. L’enfant voit l’écran de blocage ; le 112 et le bouton SOS restent accessibles.",
       unblock_phone: "Lève le blocage du téléphone immédiatement. L’enfant retrouve l’accès à ses applications selon ses règles habituelles.",

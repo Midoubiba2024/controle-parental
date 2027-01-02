@@ -73,6 +73,7 @@ function ViewFailed({ onRetry }: { onRetry: () => void }) {
       <div className="empty">
         <span className="empty-ic"><TriangleAlert {...ic} size={22} /></span>
         <p className="empty-title">{t("dashboard.viewError")}</p>
+        <p className="empty-hint">{t("dashboard.offlineReassure")}</p>
         <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
           <button type="button" onClick={onRetry}><RotateCcw {...ic} size={18} />{t("common.retry")}</button>
           <button type="button" className="ghost" onClick={() => window.location.reload()}>
