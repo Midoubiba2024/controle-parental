@@ -608,6 +608,8 @@ class CoranTabTest {
     fun suiteDeLaPageNeFaitPasSauterLaHauteurDuContenu() {
         afficher(CoranFixtures.ui().copy(open = 67, bookMode = true))
         compose.onNodeWithTag("coran-suite-page").assertIsDisplayed()
+        // À taille normale, l'enfant lit qu'il peut aussi glisser pour choisir plusieurs ayas.
+        compose.onNodeWithTag("coran-etat").assertTextEquals(contexte.getString(R.string.coran_choose_hint))
         val hauteurEnHaut = compose.onNodeWithTag("coran-page-zone-0").fetchSemanticsNode().boundsInRoot.height
         assertTrue("hauteur utile mesurée en haut", hauteurEnHaut > 100f)
 

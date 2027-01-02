@@ -705,9 +705,11 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
         ) {
             val idlePrompt = now.step == ListeningStep.IDLE && chosen == null
             val fullChooseHint = stringResource(R.string.coran_choose_hint)
+            // Texte agrandi : consigne courte, pour laisser la place au Coran.
+            val largeText = LocalDensity.current.fontScale > 1.25f
             val status = when (now.step) {
                 ListeningStep.IDLE -> when {
-                    chosen == null -> stringResource(R.string.coran_choose_hint_short)
+                    chosen == null -> if (largeText) stringResource(R.string.coran_choose_hint_short) else fullChooseHint
                     chosen.first == chosen.last -> stringResource(R.string.coran_chosen_one, chosen.first)
                     else -> stringResource(R.string.coran_chosen_many, chosen.first, chosen.last)
                 }
