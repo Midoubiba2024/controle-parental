@@ -79,6 +79,8 @@ export interface AlertsData {
   alerts: ParentAlert[];
   unread: number;
   loading: boolean;
+  /** Les alertes affichées sont bien celles de la famille choisie, déjà lues. */
+  ready: boolean;
   error: string | null;
   live: boolean;
   reload: () => void;
@@ -285,7 +287,7 @@ export function useAlerts(familyId: string | null, obscured: boolean) {
     return until ? mark(rows.filter(a => a.last_occurred_at <= until), until, true) : { error: null };
   };
 
-  return { alerts, unread, loading, error, live, reload, markRead, markAllRead, subjects, setTarget };
+  return { alerts, unread, loading, ready: familyId !== null && snapshot.family === familyId, error, live, reload, markRead, markAllRead, subjects, setTarget };
 }
 
 /* ------------------------------ Texte d'une alerte ------------------------ */

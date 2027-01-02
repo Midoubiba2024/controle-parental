@@ -11,8 +11,16 @@ import type { SosEvent } from "./types";
 /** SOS ouvert, avec le prénom de l'enfant (y compris d'une autre famille du parent). */
 export type OpenSos = SosEvent & { children?: { display_name: string } | null };
 
-export function useOpenSos(): { open: OpenSos[]; reload: () => void } {
+export interface SosWatch {
+  open: OpenSos[];
+  /** « error » : la dernière lecture a échoué ; on ne sait pas s'il y a un SOS. */
+  read: "loading" | "ok" | "error";
+  reload: () => void;
+}
+
+export function useOpenSos(): SosWatch {
   const [open, setOpen] = useState<OpenSos[]>([]);
+  const [read, setRead] = useState<SosWatch["read"]>("loading");
   const [token, setToken] = useState(0);
   const reload = useCallback(() => setToken((v) => v + 1), []);
 
@@ -21,7 +29,11 @@ export function useOpenSos(): { open: OpenSos[]; reload: () => void } {
     void (async () => {
       const { data, error } = await supabase.from("sos_events").select("*, children(display_name)")
         .in("status", ["active", "acked"]).order("started_at", { ascending: false }).limit(20);
-      if (active && !error) setOpen((data ?? []) as OpenSos[]);
+      if (!active) return;
+      setRead(error ? "error" : "ok");
+      // Même contenu : même liste, la console n'est pas redessinée toutes les 20 s.
+      const rows = (data ?? []) as OpenSos[];
+      if (!error) setOpen((cur) => (JSON.stringify(cur) === JSON.stringify(rows) ? cur : rows));
     })();
     return () => { active = false; };
   }, [token]);
@@ -41,7 +53,7 @@ export function useOpenSos(): { open: OpenSos[]; reload: () => void } {
     };
   }, [reload]);
 
-  return { open, reload };
+  return { open, read, reload };
 }
 
 /** Un parent a le SOS sous les yeux (bandeau affiché dans un onglet visible). */

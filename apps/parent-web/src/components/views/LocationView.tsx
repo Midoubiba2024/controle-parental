@@ -15,6 +15,7 @@ import { PeriodPicker } from "../map/PeriodPicker";
 import { TrackSteps, stepPoints, useStepTexts } from "../map/TrackSteps";
 import { LocateStatus } from "../map/LocateStatus";
 import { TripsHistoryCard } from "../map/TripsHistoryCard";
+import { WhoIsWhere } from "../map/WhoIsWhere";
 import { adressePourPosition } from "../../lib/adresses";
 import { useStepValue } from "../../lib/navigationSteps";
 import { periodRange, type Period as SharedPeriod } from "../../lib/periods";
@@ -56,7 +57,34 @@ const MAX_DOTS = 400;
 // Jours listés d'emblée dans « Historique des positions » ; le reste à la demande.
 const FIRST_DAYS = 14;
 
-export function LocationView({ familyId, child }: { familyId: string; child: Child }) {
+export function LocationView({ familyId, child, children, viewerId, onOpenChild }: {
+  familyId: string; child: Child; children: Child[]; viewerId: string;
+  /** Affiche la position de cet enfant seul. */
+  onOpenChild: (childId: string) => void;
+}) {
+  const { t } = useI18n();
+  const [everyone, setEveryone] = useStepValue("location.everyone", false, "filter");
+  // « Qui est où » n'a de sens qu'à partir de deux enfants.
+  if (children.length < 2) return <ChildLocation familyId={familyId} child={child} />;
+  return (
+    <div className="stack" style={{ gap: 20 }}>
+      <div className="seg who-seg" role="group" aria-label={t("views.location.who.choice")}>
+        <button type="button" className={everyone ? "" : "on"} aria-pressed={!everyone} onClick={() => setEveryone(false)}>
+          {child.display_name}
+        </button>
+        <button type="button" className={everyone ? "on" : ""} aria-pressed={everyone} onClick={() => setEveryone(true)}>
+          {t("views.location.who.title")}
+        </button>
+      </div>
+      {everyone
+        ? <WhoIsWhere children={children} viewerId={viewerId}
+            onOpenChild={(id) => { if (id === child.id) setEveryone(false); else onOpenChild(id); }} />
+        : <ChildLocation familyId={familyId} child={child} />}
+    </div>
+  );
+}
+
+function ChildLocation({ familyId, child }: { familyId: string; child: Child }) {
   const { t, fmt, locale } = useI18n();
   const loc = useLocation(familyId, child.id);
   const days = useLocationDays(child.id);
