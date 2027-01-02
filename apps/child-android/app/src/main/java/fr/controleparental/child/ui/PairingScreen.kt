@@ -19,7 +19,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,8 +48,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Écran d'appairage (LOT 12, docs/14-APPAIRAGE.md §1) : code de 10 caractères
- * Crockford, normalisé à la frappe (majuscules, O→0, I/L→1, espaces et tirets
- * ignorés, U refusé), affiché `XXXXX-XXXXX`, collage tolérant.
+ * Crockford, normalisé à l'affichage et à l'envoi, affiché `XXXXX-XXXXX`.
  *
  * [notice] : raison d'un désenrôlement subi (session perdue, appareil retiré),
  * affichée en tête jusqu'au prochain essai. Appareil retiré avec statut de
@@ -66,13 +64,6 @@ fun PairingScreen(
     legacyBlocked: Boolean = false,
     topBanner: (@Composable () -> Unit)? = null,
 ) {
-    // Champ conservé à la rotation / recréation de l'activité.
-    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
-    var rejectedChar by rememberSaveable { mutableStateOf(false) }
-    var pasteRejected by rememberSaveable { mutableStateOf(false) }
-    // Dernière erreur déjà traitée (vidage du champ) : survit à la rotation, pour
-    // ne pas effacer de nouveau une saisie en cours.
-    var handledErrorSeq by rememberSaveable { mutableIntStateOf(0) }
     // Appel en cours / dernière erreur : niveau processus (survit à la recréation).
     val pairing by PairingController.state.collectAsState()
     var blockedUntil by remember { mutableLongStateOf(store.pairingBlockedUntil) }
@@ -81,20 +72,10 @@ fun PairingScreen(
     // Fin d'un démontage (statut de propriétaire éventuellement rendu) : message relu.
     val teardownsDone by Unenrollment.finished.collectAsState()
 
-    // Nouvelle erreur : relire le blocage ; après un code expiré/déjà utilisé,
-    // VIDER le champ, une seule fois par erreur (l'ancien code est définitivement
-    // inutilisable ; une sélection serait perdue avec le focus du champ désactivé).
+    // Nouvelle erreur : relire le blocage.
     LaunchedEffect(pairing.errorSeq) {
         blockedUntil = store.pairingBlockedUntil
         now = System.currentTimeMillis()
-        if (pairing.errorSeq != handledErrorSeq) {
-            if (pairing.errorCode == "code_expired" || pairing.errorCode == "code_already_used") {
-                field = TextFieldValue("")
-                rejectedChar = false
-                pasteRejected = false
-            }
-            handledErrorSeq = pairing.errorSeq
-        }
     }
 
     // Compte à rebours `too_many_attempts` : Valider reste désactivé jusqu'au terme.
@@ -108,15 +89,6 @@ fun PairingScreen(
     }
 
     val busy = pairing.busy
-    val code = field.text
-    val canSubmit = PairingCode.isValid(code) && !busy && !blocked && !legacyBlocked
-
-    fun submit() {
-        if (!canSubmit) return
-        store.acknowledgeUnenrolled()
-        PairingController.submit(context, store, code)
-    }
-
     val errorCode = pairing.errorCode
     val shownError = when {
         blocked -> errorMessage(
@@ -166,50 +138,9 @@ fun PairingScreen(
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = field,
-            onValueChange = { input ->
-                // Sélection conservée ; un code valide collé remplace tout le champ.
-                val edit = PairingCode.applyEdit(
-                    field.text, field.selection.min, field.selection.max,
-                    input.text, input.selection.min, input.selection.max,
-                )
-                rejectedChar = edit.rejected
-                pasteRejected = edit.pasteRejected
-                field = TextFieldValue(edit.code, TextRange(edit.selStart, edit.selEnd))
-            },
-            label = { Text(stringResource(R.string.pairing_code_label)) },
-            supportingText = {
-                when {
-                    pasteRejected ->
-                        Text(stringResource(R.string.pairing_code_paste_rejected), modifier = announce)
-                    rejectedChar ->
-                        Text(stringResource(R.string.pairing_code_rejected_char), modifier = announce)
-                    else -> Text(stringResource(R.string.pairing_code_hint))
-                }
-            },
-            isError = rejectedChar || pasteRejected || shownError != null,
-            singleLine = true,
-            enabled = !busy && !legacyBlocked,
-            textStyle = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.fillMaxWidth(),
-            visualTransformation = GroupedCodeTransformation,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Characters,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Ascii,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-        )
-        Spacer(Modifier.height(16.dp))
-        Button(
-            enabled = canSubmit,
-            onClick = { submit() },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Text(stringResource(if (busy) R.string.pairing_submitting else R.string.pairing_submit), style = MaterialTheme.typography.labelLarge)
+        PairingForm(pairing, blocked, legacyBlocked, shownError != null) { code ->
+            store.acknowledgeUnenrolled()
+            PairingController.submit(context, store, code)
         }
 
         shownError?.let {
@@ -227,15 +158,121 @@ fun PairingScreen(
     }
 }
 
-/** Affichage groupé `XXXXX-XXXXX` : tiret après le 5e caractère (non saisi). */
-private object GroupedCodeTransformation : VisualTransformation {
+/** Formulaire indépendant du stockage et du réseau, utilisable avec le clavier Android en test. */
+@Composable
+internal fun PairingForm(
+    pairing: PairingController.State,
+    blocked: Boolean,
+    legacyBlocked: Boolean,
+    hasError: Boolean,
+    onSubmit: (String) -> Unit,
+) {
+    // Champ conservé à la rotation / recréation de l'activité.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    var rejectedChar by rememberSaveable { mutableStateOf(false) }
+    var pasteRejected by rememberSaveable { mutableStateOf(false) }
+    // Dernière erreur déjà traitée (vidage du champ) : survit à la rotation, pour
+    // ne pas effacer de nouveau une saisie en cours.
+    var handledErrorSeq by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(pairing.errorSeq) {
+        if (pairing.errorSeq != handledErrorSeq) {
+            if (pairing.errorCode == "code_expired" || pairing.errorCode == "code_already_used") {
+                field = TextFieldValue("")
+                rejectedChar = false
+                pasteRejected = false
+            }
+            handledErrorSeq = pairing.errorSeq
+        }
+    }
+
+    val busy = pairing.busy
+    val canSubmit = PairingCode.isValid(field.text) && !busy && !blocked && !legacyBlocked
+
+    fun submit() {
+        if (!canSubmit) return
+        onSubmit(PairingCode.normalize(field.text))
+    }
+
+    val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    OutlinedTextField(
+        value = field,
+        onValueChange = { input ->
+            val edit = PairingCode.applyEdit(
+                field.text, field.selection.start, field.selection.end,
+                input.text, input.selection.start, input.selection.end,
+                keepTypedLetters = true,
+            )
+            rejectedChar = edit.rejected
+            pasteRejected = edit.pasteRejected
+            val selection = TextRange(edit.selStart, edit.selEnd)
+            // Le clavier renvoie le mot entier. Sans sa composition, Compose ajoute
+            // chaque préfixe au précédent au lieu de le remplacer (1, 3, 6, 10).
+            field = when {
+                edit.code == input.text -> input
+                // Même un séparateur peut faire partie du mot en cours. On ne
+                // le retire qu'une fois le mot validé par le clavier.
+                input.composition != null && !edit.rejected && !edit.pasteRejected &&
+                    input.text.filterNot(PairingCode::isSeparator) == edit.code -> input
+                edit.code == field.text && selection == field.selection -> field
+                else -> TextFieldValue(edit.code, selection)
+            }
+        },
+        label = { Text(stringResource(R.string.pairing_code_label)) },
+        supportingText = {
+            when {
+                pasteRejected ->
+                    Text(stringResource(R.string.pairing_code_paste_rejected), modifier = announce)
+                rejectedChar ->
+                    Text(stringResource(R.string.pairing_code_rejected_char), modifier = announce)
+                else -> Text(stringResource(R.string.pairing_code_hint))
+            }
+        },
+        isError = rejectedChar || pasteRejected || hasError,
+        singleLine = true,
+        enabled = !busy && !legacyBlocked,
+        textStyle = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.fillMaxWidth(),
+        visualTransformation = GroupedCodeTransformation,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Ascii,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+    )
+    Spacer(Modifier.height(16.dp))
+    Button(
+        enabled = canSubmit,
+        onClick = { submit() },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Text(stringResource(if (busy) R.string.pairing_submitting else R.string.pairing_submit), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Affichage uniquement : les positions du clavier restent celles du texte saisi. */
+internal object GroupedCodeTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
-        val mapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = PairingCode.originalToGrouped(offset, raw.length)
-            override fun transformedToOriginal(offset: Int) = PairingCode.groupedToOriginal(offset, raw.length)
+        val code = PairingCode.normalize(raw)
+        // Pendant une composition, plusieurs positions peuvent correspondre
+        // au même emplacement visible (espaces ou tirets du clavier).
+        val positions = IntArray(raw.length + 1)
+        raw.forEachIndexed { index, c ->
+            positions[index + 1] = positions[index] + if (PairingCode.isSeparator(c)) 0 else 1
         }
-        return TransformedText(AnnotatedString(PairingCode.grouped(raw)), mapping)
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) =
+                PairingCode.originalToGrouped(positions[offset], code.length)
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val target = PairingCode.groupedToOriginal(offset, code.length)
+                return positions.indexOfLast { it == target }
+            }
+        }
+        return TransformedText(AnnotatedString(PairingCode.grouped(code)), mapping)
     }
 }
 
