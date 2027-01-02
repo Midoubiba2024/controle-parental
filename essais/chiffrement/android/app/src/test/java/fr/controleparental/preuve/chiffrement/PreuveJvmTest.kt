@@ -267,7 +267,13 @@ class PreuveJvmTest {
         val ivs = HashSet<String>()
         var dernier: MessageriePreuve.ResultatMessageChiffre? = null
         repeat(15) {
-            val res = MessageriePreuve.chiffrerMessage(cleEpoque, sigPair.private, entete, "Test Léa #$it")
+            val res = MessageriePreuve.chiffrerMessage(
+                cleEpoque,
+                sigPair.private,
+                entete,
+                "Test Léa #$it",
+                empreintesDescripteurs = listOf(MessageriePreuve.sha256("descripteur fictif".toByteArray())),
+            )
             ivs.add(FormatBinaire.octetsVersHex(res.iv12))
             val ouvert = MessageriePreuve.dechiffrerEtVerifierMessage(
                 cleEpoque,
