@@ -30,13 +30,15 @@ En ligne depuis le 2 janvier 2027, 2 h 54 (application enfant, version 632).
 
 ## 2. Des règles plus claires pour l'enfant
 
-- 🔨 n° 2 : « Est-ce que je peux jouer maintenant ? », la raison du blocage et l'heure de retour
-- 🔨 n° 3 : fin du temps plus jolie et plus calme
-- 🔨 n° 4 : écouter ses règles avec un haut-parleur
-- 🔨 n° 26 : bouton « J'ai fini », pour la fierté, sans bonus
-- 🔨 Message « Bravo ! Tu as choisi de faire une pause avant la fin » : gardé, le parent l'active ou l'éteint pour chaque enfant dans son application
-- 🔨 n° 37 : petite note du parent sur une règle (« pourquoi », « jusqu'à quand »)
-- 🔨 n° 38 : « Tu es attendue à 17 h » sur l'accueil de l'enfant
+En ligne depuis le 2 janvier 2027, 6 h 16 (application enfant, version 676).
+
+- ✅ n° 2 : « Est-ce que je peux jouer maintenant ? », la raison du blocage et l'heure de retour
+- ✅ n° 3 : fin du temps plus jolie et plus calme
+- ✅ n° 4 : écouter ses règles avec un haut-parleur
+- ✅ n° 26 : bouton « J'ai fini », pour la fierté, sans bonus
+- ✅ Message « Bravo ! Tu as choisi de faire une pause avant la fin » : gardé, le parent l'active ou l'éteint pour chaque enfant dans son application
+- ✅ n° 37 : petite note du parent sur une règle (« pourquoi », « jusqu'à quand »)
+- ✅ n° 38 : « Tu es attendue à 17 h » sur l'accueil de l'enfant
 
 ## 3. Messagerie moderne (enfant, puis parent)
 
@@ -158,7 +160,7 @@ Dessins : `docs/maquettes/design-parent-2/` (validés par le parent le 2 janvier
 - ✅ Troisième téléphone ajouté le 1er janvier 2027, mode Renforcé actif ; 112, SOS, filtre et désinstallation refusée contrôlés
 - 🔨 Même chose sur le téléphone de la deuxième fille, puis sur celui de la première
 - ⬜ Association par Wi-Fi avec un QR code dans l'assistant et le guide, quand le câble ne marche pas
-- 🔨 Code d'appairage : les lettres s'écrivent avec tous les claviers
+- ✅ Code d'appairage : les lettres s'écrivent avec tous les claviers
 - 🔨 Réveil instantané : les ordres du parent arrivent tout de suite (application enfant, version 676 ; enregistré sur les trois téléphones le 2 janvier à 7 h 19 ; il reste à voir « Actif » à l'écran)
 - 🔨 Filtre Internet : ne plus se couper quelques minutes quand le téléphone dort (défaut trouvé le 2 janvier ; correction écrite, en essai, livrée avec la messagerie de l'enfant)
 - ⬜ Première fille : installer la nouvelle application, sa fiche et son historique restent
