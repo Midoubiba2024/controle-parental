@@ -2,8 +2,9 @@ package fr.controleparental.child.coran
 
 /** Codes de la couche de repères produite par outils/coran/tajwid.py. */
 enum class Tajwid(val code: Char) {
-    MADD_2('2'), MADD_45('4'), MADD_6('6'), STOP('A'), GHUNNA('G'),
-    IDGHAM('D'), IKHFA('K'), IQLAB('I'), QALQALA('Q'), SILENT('S'),
+    MADD_2('2'), MADD_45('4'), MUNFASIL('F'), MADD_6('6'), STOP('A'), GHUNNA('G'),
+    IDGHAM('D'), IDGHAM_PLAIN('P'), MUTAJANISAYN('J'), MUTAQARIBAYN('R'), IDGHAM_SHAF('M'),
+    IKHFA('K'), IKHFA_SHAF('H'), IQLAB('I'), QALQALA('Q'), SILENT('S'), WASL('W'), SOLAR('L'),
 }
 
 data class RuleSpan(val rule: Tajwid, val start: Int, val end: Int)

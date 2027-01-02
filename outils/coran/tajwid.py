@@ -29,22 +29,22 @@ SOURCES = {
 # Identifiant stable de l'application et nom de contrôle dans la seconde édition.
 REGLES = {
     "madd_2": ("2", "madda_normal"),
-    "madd_munfasil": ("4", "madda_obligatory"),
+    "madd_munfasil": ("F", "madda_obligatory"),
     "madd_muttasil": ("4", "madda_obligatory"),
     "madd_6": ("6", "madda_necessary"),
     "madd_246": ("A", "madda_permissible"),
     "ghunnah": ("G", "ghunnah"),
     "idghaam_ghunnah": ("D", "idgham_ghunnah"),
-    "idghaam_no_ghunnah": ("D", "idgham_wo_ghunnah"),
-    "idghaam_mutajanisayn": ("D", "idgham_mutajanisayn"),
-    "idghaam_mutaqaribayn": ("D", "idgham_mutaqaribayn"),
-    "idghaam_shafawi": ("D", "idgham_shafawi"),
+    "idghaam_no_ghunnah": ("P", "idgham_wo_ghunnah"),
+    "idghaam_mutajanisayn": ("J", "idgham_mutajanisayn"),
+    "idghaam_mutaqaribayn": ("R", "idgham_mutaqaribayn"),
+    "idghaam_shafawi": ("M", "idgham_shafawi"),
     "ikhfa": ("K", "ikhafa"),
-    "ikhfa_shafawi": ("K", "ikhafa_shafawi"),
+    "ikhfa_shafawi": ("H", "ikhafa_shafawi"),
     "iqlab": ("I", "iqlab"),
     "qalqalah": ("Q", "qalaqah"),
-    "hamzat_wasl": ("S", "ham_wasl"),
-    "lam_shamsiyyah": ("S", "laam_shamsiyah"),
+    "hamzat_wasl": ("W", "ham_wasl"),
+    "lam_shamsiyyah": ("L", "laam_shamsiyah"),
     "silent": ("S", "slnt"),
 }
 
@@ -251,6 +251,16 @@ def produire():
     bilan_madd = Counter()
     ecarts_madd = Counter()
     bilan_partiel = Counter()
+    # Quran.com emploie madda_normal pour les petites lettres, pas pour les
+    # porteuses pleines. Refuser silencieusement une nouvelle convention serait risqué.
+    controles = Counter()
+    for verset in verification:
+        for segment in re.findall(r"<tajweed class=madda_normal>(.*?)</tajweed>", verset["text_uthmani_tajweed"]):
+            petits = [x for x in segment if x in "ٰٲۥۦۧ"]
+            if len(petits) != 1 or any(x in "اوي" for x in segment):
+                raise ValueError(f"madda_normal à examiner : {verset['verse_key']}")
+            controles[petits[0]] += 1
+    print("Quran.com, madda_normal par petite lettre", dict(controles))
     verifier = ligatures.detecteur(ASSETS.parent.parent / "res/font/coran_hafs.ttf")
     sortie, page = [], 0
     for ligne, r, v in zip(lignes, regles, verification, strict=True):

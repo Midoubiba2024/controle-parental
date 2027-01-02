@@ -15,6 +15,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,14 +35,22 @@ import fr.controleparental.child.ui.theme.ChildThemeColors
 import fr.controleparental.child.ui.theme.ink
 
 @Composable
-internal fun RuleLabel(rule: Tajwid) {
+internal fun RuleLabel(rule: Tajwid, details: Boolean = true) {
     val label = when (rule) {
         Tajwid.MADD_2 -> R.string.coran_madd2
-        Tajwid.MADD_45 -> R.string.coran_madd45
+        Tajwid.MADD_45 -> if (details) R.string.coran_muttasil else R.string.coran_madd45
+        Tajwid.MUNFASIL -> R.string.coran_munfasil
+        Tajwid.IDGHAM_PLAIN -> R.string.coran_merge_plain
+        Tajwid.MUTAJANISAYN -> R.string.coran_mutajanisayn
+        Tajwid.MUTAQARIBAYN -> R.string.coran_mutaqaribayn
+        Tajwid.IDGHAM_SHAF -> R.string.coran_merge_lips
+        Tajwid.IKHFA_SHAF -> R.string.coran_hide_lips
+        Tajwid.WASL -> R.string.coran_wasl
+        Tajwid.SOLAR -> R.string.coran_solar
         Tajwid.MADD_6 -> R.string.coran_madd6
         Tajwid.STOP -> R.string.coran_madd_stop
         Tajwid.GHUNNA -> R.string.coran_ghunna
-        Tajwid.IDGHAM -> R.string.coran_idgham
+        Tajwid.IDGHAM -> if (details) R.string.coran_merge_nose else R.string.coran_idgham
         Tajwid.IKHFA -> R.string.coran_ikhfa
         Tajwid.IQLAB -> R.string.coran_iqlab
         Tajwid.QALQALA -> R.string.coran_qalqala
@@ -61,6 +71,7 @@ internal fun TajwidLegend(
     changeNaturalMadd: (Boolean) -> Unit,
     close: () -> Unit,
 ) {
+    val details = rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).readableWidth()
         .padding(horizontal = ScreenPadding).testTag("coran-legende")) {
@@ -91,7 +102,12 @@ internal fun TajwidLegend(
                 )
             }
             Text(stringResource(R.string.coran_legend_hint), style = MaterialTheme.typography.bodySmall)
-            for (rule in Tajwid.entries) RuleLabel(rule)
+            TextButton(onClick = { details.value = !details.value }, modifier = Modifier.testTag("coran-details")) {
+                Text(stringResource(if (details.value) R.string.coran_families else R.string.coran_details))
+            }
+            val families = listOf(Tajwid.MADD_2, Tajwid.STOP, Tajwid.MADD_45, Tajwid.MADD_6, Tajwid.GHUNNA,
+                Tajwid.IDGHAM, Tajwid.IKHFA, Tajwid.IQLAB, Tajwid.QALQALA, Tajwid.SILENT)
+            for (rule in if (details.value) Tajwid.entries else families) RuleLabel(rule, details.value)
         }
     }
 }
