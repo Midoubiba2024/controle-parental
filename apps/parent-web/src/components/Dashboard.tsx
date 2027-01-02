@@ -818,7 +818,7 @@ export function Dashboard({ session, onEnableMfa, notice, onNoticeShown }: {
           ) : view === "rules" ? (
             <RulesView familyId={familyId!} child={currentChild} children={children} obs={obs} />
           ) : view === "messages" ? (
-            <MessagesView familyId={familyId!} child={currentChild} obs={obs} />
+            <MessagesView familyId={familyId!} child={currentChild} viewerId={viewerId} obs={obs} />
           ) : view === "filter" ? (
             <FilteringView familyId={familyId!} child={currentChild} />
           ) : view === "location" ? (

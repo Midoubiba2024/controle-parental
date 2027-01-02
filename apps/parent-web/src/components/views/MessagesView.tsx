@@ -10,6 +10,9 @@ import {
   ArrowDown, Check, CheckCheck, FileText, Film, MessageCircle, Mic, Palette, Paperclip,
   Search, Send, Smartphone, Volume2, VolumeX, X,
 } from "lucide-react";
+import { BubbleMenu, BubbleMenuButton, BubbleQuote, BubbleReactions } from "../messages/BubbleActions";
+import { useMessageReactions } from "../../lib/messageReactions";
+import { useCitedMessages } from "../../lib/citedMessages";
 import {
   ATTACHMENT_ACCEPT, MAX_AUDIO_SEC, fmtFileSize, loadAttachmentsByMessage, preparePendingFiles,
   purgeExpiredAttachments, uploadAttachmentsForMessage,
@@ -112,7 +115,9 @@ function playDiscreetChime(ctxRef: { current: AudioContext | null }): void {
   } catch { /* audio non disponible (mode silencieux ou navigateur sans AudioContext) */ }
 }
 
-export function MessagesView({ familyId, child, obs }: { familyId: string; child: Child; obs?: ObservationData }) {
+export function MessagesView({ familyId, child, viewerId, obs }: {
+  familyId: string; child: Child; viewerId: string; obs?: ObservationData;
+}) {
   const { t, fmt } = useI18n();
   const childId = child.id;
   const [messages, setMessages] = useState<Message[]>([]);
@@ -147,6 +152,11 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   const [announce, setAnnounce] = useState("");
   const loadedRef = useRef(false);
   const [selecting, setSelecting] = useState(false);
+  // Répondre et réagir (0121). Sur un serveur plus ancien, aucune de ces actions n'apparaît.
+  const { available: canReact, rows: reactionRows, reload: reloadReactions, react } = useMessageReactions(childId);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
 
   // P21 — Période « Aujourd'hui » par défaut (modèle partagé), recherche (retour d'étape), thème et son discret.
   const { watch } = useAlertSubjects();
@@ -252,6 +262,16 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
   const screenPayload = messagePayload(cutText(body.trim(), MESSAGE_MAX), level, sound);
   const sameWaits = target != null && samePendingMessage(r.commands, target, screenPayload, now, readAt) != null;
 
+  const { cited, citedIdOf, forget: forgetCited } = useCitedMessages(childId, messages);
+  const canReply = useMemo(() => messages.some((m) => m.reply_to !== undefined), [messages]);
+  const reactionsByMsg = useMemo(() => {
+    const map = new Map<string, typeof reactionRows>();
+    for (const r of reactionRows) map.set(r.message_id, [...(map.get(r.message_id) ?? []), r]);
+    return map;
+  }, [reactionRows]);
+  const authorName = (m: Message) => (m.sender === "child" ? child.display_name
+    : t(m.created_by === viewerId ? "views.messages.reply.you" : "views.messages.reply.parent"));
+
   const mergeRow = useCallback((row: Message, added: boolean) => {
     received.current.push({ row, added });
     setMessages((cur) => {
@@ -272,6 +292,8 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       if (error) return false;
       const list = received.current.reduce(withRow, latestMessages((data ?? []) as Message[]));
       setMessages(list);
+      forgetCited();
+      void reloadReactions();
       loadedRef.current = true;
       setLoaded(true);
       void loadAttachmentsByMessage(childId).then((m) => {
@@ -279,7 +301,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       });
       return true;
     });
-  }, [childId, reads]);
+  }, [childId, reads, reloadReactions, forgetCited]);
   const { erased, onErased: onMessagesErased, page, kept: thread } = useErased(load);
   const onErased = useCallback(() => {
     onMessagesErased();
@@ -290,6 +312,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     childRef.current = childId; loadedRef.current = false; setLoaded(false); setAnnounce("");
     markingReadRef.current.clear();
     pendingScrollToIdRef.current = null;
+    setReplyTo(null); setMenuFor(null); setFlashId(null);
     setPendingFiles((prev) => { prev.forEach((p) => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); }); return []; });
     void load();
     void purgeExpiredAttachments(familyId, childId);
@@ -341,11 +364,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       prevScrollScopeRef.current = scrollScope;
       prevLastIdRef.current = lastVisibleId;
       prevCountRef.current = visibleMessages.length;
-      const node = el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(targetId)}"]`);
-      if (node) {
-        const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 48;
-        el.scrollTop = Math.max(0, top);
-        atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+      if (scrollToMessage(targetId)) {
         setNewBelow(0);
         return;
       }
@@ -382,6 +401,59 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
     atBottomRef.current = nearBottom;
     if (nearBottom && newBelow > 0) setNewBelow(0);
+  };
+
+  const scrollToMessage = (id: string) => {
+    const el = thread.current;
+    const node = el?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(id)}"]`);
+    if (!el || !node) return false;
+    const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 48;
+    el.scrollTop = Math.max(0, top);
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+    return true;
+  };
+
+  // Citation touchée : au message cité, même s'il faut élargir la période ou quitter la recherche.
+  const jumpTo = (id: string) => {
+    setFlashId(id);
+    if (visibleIds.has(id)) { scrollToMessage(id); return; }
+    pendingScrollToIdRef.current = id;
+    setHistoryPeriod("all");
+    if (searchOpen) { setSearchQuery(""); setSearchOpen(false); }
+  };
+
+  useEffect(() => {
+    if (!flashId || !visibleIds.has(flashId)) return;
+    thread.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(flashId)}"]`)?.focus({ preventScroll: true });
+    const timer = window.setTimeout(() => setFlashId(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [flashId, visibleIds, thread]);
+
+  // Un message effacé entre-temps n'est plus proposé à la réponse.
+  useEffect(() => {
+    if (replyTo && loaded && !messages.some((m) => m.id === replyTo.id)) setReplyTo(null);
+  }, [messages, loaded, replyTo]);
+
+  const focusTrigger = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-menu-for="${CSS.escape(`bubble-menu-${id}`)}"]`)?.focus({ preventScroll: true });
+  const closeMenu = (back: boolean) => {
+    if (back && menuFor) focusTrigger(menuFor);
+    setMenuFor(null);
+  };
+
+  const startReply = (m: Message) => {
+    setMenuFor(null);
+    setReplyTo(m);
+    setMode("conversation");
+    field.current?.focus();
+  };
+
+  const sendReaction = async (id: string, emoji: string | null) => {
+    focusTrigger(id);
+    setMenuFor(null);
+    setSendErr(null);
+    const error = await react(id, emoji);
+    if (error && childRef.current === childId) setSendErr(errorMessage(error));
   };
 
   const scrollToBottom = () => {
@@ -445,10 +517,20 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
     setBusy(true); setSendErr(null);
     justSentRef.current = true;
     const caption = text || t("views.messages.attachments.defaultCaption");
+    const answered = replyTo;
     const { data, error } = await supabase.from("messages").insert({
       family_id: familyId, child_id: childId, sender: "parent", body: caption,
+      ...(answered ? { reply_to: answered.id } : {}),
     }).select();
-    if (error) { setBusy(false); justSentRef.current = false; setSendErr(errorMessage(error)); return; }
+    if (error) {
+      setBusy(false); justSentRef.current = false;
+      if (error.message === "invalid_reply_to") {
+        setReplyTo(null);
+        setSendErr(t("views.messages.reply.goneOnSend"));
+        void load();
+      } else setSendErr(errorMessage(error));
+      return;
+    }
     const created = (data as Message[] | null)?.[0];
     if (created && pendingFiles.length > 0) {
       const up = await uploadAttachmentsForMessage(childId, created.id, pendingFiles);
@@ -462,6 +544,7 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
       setPendingFiles([]);
     }
     setBusy(false);
+    setReplyTo((cur) => (cur === answered ? null : cur));
     clearSentTextarea(field.current, () => setBody((cur) => (cur === body ? "" : cur)));
     (data as Message[] | null)?.forEach((row) => mergeRow(row, true));
     void load();
@@ -607,15 +690,36 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                 {group.items.map(({ msg: m, groupedWithPrev, groupedWithNext, emojiOnly }, idx) => {
                   const mine = m.sender === "parent";
                   const atts = attachmentsByMsg.get(m.id) ?? [];
-                  const bigEmoji = emojiOnly && atts.length === 0;
+                  const citedId = citedIdOf(m);
+                  const quoted = citedId ? cited(citedId) : undefined;
+                  const bigEmoji = emojiOnly && atts.length === 0 && !citedId;
+                  const reactions = reactionsByMsg.get(m.id) ?? [];
+                  const myReaction = reactions.find((r) => r.user_id === viewerId)?.emoji ?? null;
+                  const menuId = `bubble-menu-${m.id}`;
                   const nextMsg = group.items[idx + 1]?.msg;
                   const receiptDiffers = mine && groupedWithNext && Boolean(m.read_at) !== Boolean(nextMsg?.read_at);
                   return (
-                    <div key={m.id} ref={loaded && !mine && childId === m.child_id ? watch({ kind: "message", child: m.child_id, id: m.id, at: m.created_at }) : undefined} data-msg-id={m.id} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}`}>
-                      <div className={`bubble${bigEmoji ? " is-emoji-only" : ""}`}>
-                        {m.body}
-                        {atts.length > 0 && <MessageAttachmentsList items={atts} />}
+                    <div key={m.id} ref={loaded && !mine && childId === m.child_id ? watch({ kind: "message", child: m.child_id, id: m.id, at: m.created_at }) : undefined} data-msg-id={m.id} tabIndex={-1} className={`bubble-wrap ${mine ? "mine" : "theirs"}${groupedWithPrev ? " is-grouped-prev" : ""}${groupedWithNext ? " is-grouped-next" : ""}${flashId === m.id ? " is-cited-target" : ""}`}>
+                      <div className="bubble-row">
+                        <div className={`bubble${bigEmoji ? " is-emoji-only" : ""}`}>
+                          {citedId && quoted !== undefined && (
+                            <BubbleQuote author={quoted ? authorName(quoted) : null}
+                              text={quoted ? firstGraphemes(quoted.body, 120) : null}
+                              onJump={quoted && messages.some((x) => x.id === quoted.id) ? () => jumpTo(quoted.id) : null} />
+                          )}
+                          {m.body}
+                          {atts.length > 0 && <MessageAttachmentsList items={atts} />}
+                        </div>
+                        {(canReact || canReply) && (
+                          <BubbleMenuButton menuId={menuId} open={menuFor === m.id}
+                            label={t("views.messages.actions.open", { text: firstGraphemes(m.body, 40) })}
+                            onToggle={() => setMenuFor((cur) => (cur === m.id ? null : m.id))} />
+                        )}
                       </div>
+                      {canReact && (
+                        <BubbleReactions reactions={reactions} viewerId={viewerId} childName={child.display_name}
+                          onRemove={() => void sendReaction(m.id, null)} />
+                      )}
                       {(!groupedWithNext || selecting || m.source_command_id || receiptDiffers) && (
                         <div className="bubble-meta">
                           {selecting && (
@@ -639,6 +743,11 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                             )
                           )}
                         </div>
+                      )}
+                      {menuFor === m.id && (
+                        <BubbleMenu id={menuId} mine={myReaction} onClose={closeMenu}
+                          onReact={canReact ? (emoji) => void sendReaction(m.id, emoji) : null}
+                          onReply={canReply ? () => startReply(m) : null} />
                       )}
                     </div>
                   );
@@ -782,6 +891,21 @@ export function MessagesView({ familyId, child, obs }: { familyId: string; child
                 </li>
               ))}
             </ul>
+          )}
+
+          {mode === "conversation" && replyTo && (
+            <div className="composer-reply" data-testid="composer-reply">
+              <span className="composer-reply-text" role="status">
+                <strong>{replyTo.sender === "parent" && replyTo.created_by === viewerId
+                  ? t("views.messages.reply.toMine") : t("views.messages.reply.to", { name: authorName(replyTo) })}</strong>
+                <span className="bubble-quote-text">{firstGraphemes(replyTo.body, 120)}</span>
+              </span>
+              <button type="button" className="icon-btn sm" data-help="chat_cancel_reply" disabled={busy}
+                aria-label={t("views.messages.reply.cancel")}
+                onClick={() => { setReplyTo(null); field.current?.focus(); }}>
+                <X {...ic} size={16} />
+              </button>
+            </div>
           )}
 
           <ChatComposerField ref={field} aria-label={t("views.messages.placeholder")} placeholder={t("views.messages.placeholder")}
