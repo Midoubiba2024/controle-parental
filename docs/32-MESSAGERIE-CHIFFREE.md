@@ -113,3 +113,32 @@ L’authentification n’empêche pas de renvoyer **les mêmes octets**. Disting
 3. Dédupliquer localement par fil et UUID, y compris entre réponse réseau, temps réel, commande, redémarrage et relecture. Conserver le dernier curseur confirmé, les identifiants déjà traités et les suppressions pendant la fenêtre de rejeu. Rechercher les trous auprès de la source autorisée sans exposer un message masqué. Refuser les réinsertions après suppression par marque temporaire minimale et rejet des époques d’écriture closes. Une page historique ne redéclenche jamais d’effet. L’ordre attribué après chiffrement reste une information du serveur. Un client neuf sans état fiable ne peut pas prouver que le serveur lui montre tout le fil ni la vue la plus récente.
 
 Le lu, les réactions et le masquage évoluent séparément. Les modifier ne requiert jamais de réécrire le contenu signé.
+
+## 5. Photos, vidéos, documents et vocaux
+
+Les limites suivantes viennent de [0115](../supabase/migrations/0115_lot_b_pieces_jointes.sql), de [la préparation web](../apps/parent-web/src/lib/attachments.ts) et de [MessageAttachments.kt](../apps/child-android/app/src/main/java/fr/controleparental/child/data/MessageAttachments.kt). Elles s’appliquent aux octets utiles, après préparation. Un Mio vaut 1 048 576 octets.
+
+| Par message, sans mélanger les catégories | Limite par pièce | Contrôle du contenu |
+|---|---|---|
+| 1 à 3 images | 5 Mio chacune | Réduire, réencoder, retirer les EXIF. Côté web, grande dimension de 1 600 pixels au plus. |
+| 1 vidéo | 20 Mio, 30 secondes | MP4, QuickTime, WebM ou 3GPP, durée mesurable |
+| 1 son ou vocal | 10 Mio, 60 secondes | Liste audio fermée de 0115, durée mesurable |
+| 1 document | 10 Mio | PDF, Word, Excel, PowerPoint ou texte brut |
+
+Conserver les sélecteurs système et le dictaphone externe de Léa. Aucun nouvel accès caméra, micro ou fichiers côté enfant. Pour le parent, enregistrement volontaire, préécoute et décision d’envoi séparée. Ne jamais transmettre un original au serveur pour le réduire, le convertir ou le prévisualiser.
+
+### Un objet privé par pièce, traité par morceaux
+
+1. Réserver les identifiants et un chemin opaque aléatoire sans nom ni extension révélatrice. Préparer localement une clé de fichier aléatoire indépendante de 32 octets. Découper en blocs de 256 Kio, dernier bloc éventuellement court. Aucune pièce vide. Chiffrer chaque bloc par AES-256-GCM sous cette clé, avec un IV de 96 bits égal à son indice entier non signé en ordre réseau, de zéro à 79 au plus. AAD de bloc identique sur les deux plateformes, contenant l’en-tête du message, le domaine « bloc », l’identifiant de pièce, l’indice, le nombre total de blocs, la longueur utile du bloc et celle du fichier. Un seul chiffrement par indice. Réémettre les octets déjà produits ou recommencer avec une clé et un identifiant neufs.
+2. Concaténer les blocs avec leurs étiquettes de 16 octets dans un objet binaire privé. Le descripteur chiffré séparé contient la clé du fichier, son nom nettoyé, son type précis, sa durée, ses dimensions éventuelles, ses longueurs, son nombre de blocs et le SHA-256 de l’objet complet. Son empreinte est signée avec le message. Aucun secret de fichier dans le corps conservé 90 jours.
+3. **Adapter le stockage avant activation.** Une vidéo de 20 Mio donne 80 blocs, donc 1 280 octets supplémentaires et **20 972 800 octets** stockés. Le compartiment de 0115 s’arrête à 20 971 520 et sa liste MIME exclut le binaire générique. Prévoir un compartiment privé dédié aux objets chiffrés en `application/octet-stream`, ce nouveau plafond et des contraintes de table et RPC compatibles. Maintenir les règles des anciens objets. Réserver et compter les octets réels, étiquettes comprises, sous verrou. Vérifier la taille exacte à la finalisation et refuser le remplacement d’un objet.
+4. Appliquer ensemble aux deux formats les **20 pièces par expéditeur sur 24 heures glissantes** et **700 Mio par famille**, réservations comprises, sans compter les blocs comme des pièces. Actuellement 0115 compte par `sender_user_id`, donc par session anonyme pour l’enfant. Pour tenir la limite par personne sur plusieurs téléphones, agréger par enfant et par compte adulte. Protéger la réservation contre les envois concurrents. Le serveur vérifie la catégorie déclarée, les combinaisons et les tailles possibles. Il ne peut garantir ni le type réel ni la durée d’un fichier chiffré.
+5. Avant publication, valider le rattachement de **toutes** les pièces au même auteur, enfant et message. Remplacer pour ce format la succession actuelle de préparation, dépôt et rattachement après insertion par une finalisation atomique en base après dépôt. L’expéditeur voit la progression et les erreurs. En cas d’abandon, reprendre ou purger les orphelins après deux heures. Aucun destinataire ne voit une bulle vide présentée comme complète.
+
+### Réception et suppression
+
+Télécharger sous contrôle d’accès privé, avec un lien court si nécessaire (cinq minutes actuellement sur le web), sans persister son URL. Ne pas traiter un lien déjà signé comme révocable instantanément. Revalider le droit juste avant ouverture. Lire par blocs bornés, vérifier les étiquettes, l’ordre, la fin exacte et l’empreinte de l’ensemble. Ne rien ouvrir tant que la vérification n’est pas terminée. Pour un gros fichier, utiliser un temporaire privé chiffré ou une seconde lecture vérifiée, sans copie publique.
+
+**Après déchiffrement**, comparer les octets réels au type annoncé, à l’extension et aux listes communes. Vérifier le décodage, les dimensions, le conteneur, la durée et les tailles décompressées. Refuser type ambigu, durée inconnue, archive démesurée, APK, exécutable, script, SVG ou contenu actif. Ne jamais interpréter le texte comme HTML. Pas d’ouverture automatique de documents ni de macros. Un fichier authentique peut rester dangereux. Signaler un format non pris en charge sans faire disparaître la bulle.
+
+Créer les **vignettes uniquement en mémoire sur l’appareil** après validation, sans service de transformation distant. Révoquer les URL locales et supprimer temporaires et vignettes à la fermeture, au retrait, au masquage ou à l’effacement. À 30 jours au plus depuis la réservation, rendre la pièce inaccessible, supprimer le descripteur et mettre l’objet en purge vérifiée (§ 7). La bulle reste avec « Pièce jointe expirée ». Une pièce illisible avant son échéance mérite une erreur distincte.
