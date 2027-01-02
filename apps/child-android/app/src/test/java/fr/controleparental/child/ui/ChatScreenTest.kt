@@ -2,6 +2,14 @@ package fr.controleparental.child.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +21,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +33,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
+import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.ui.model.ChatReaction
@@ -30,12 +41,17 @@ import fr.controleparental.child.ui.model.ChatUi
 import fr.controleparental.child.ui.model.HideMessages
 import fr.controleparental.child.ui.tabs.MessagesTab
 import fr.controleparental.child.ui.theme.ChildTheme
+import java.io.File
+import java.io.FileOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -283,5 +299,126 @@ class ChatScreenTest {
         val champ = compose.onNodeWithTag("messages-champ").fetchSemanticsNode().boundsInRoot
         val envoyer = compose.onNodeWithTag("messages-envoyer").fetchSemanticsNode().boundsInRoot
         assertTrue("$champ | $envoyer", champ.bottom <= envoyer.top)
+    }
+
+    @Test fun `en lecture moderne, une réponse sans quote affiche Message effacé même si le message est en liste`() {
+        val cible = ChatFixtures.message("c1", "Texte disparu côté serveur")
+        val reponse = ChatFixtures.message("r2", "Ma réponse", mine = true, replyTo = "c1", quote = null)
+        afficher(depart = ChatUi(listOf(reponse, cible), loaded = true, modern = true))
+        compose.onNodeWithText("En réponse à : Message effacé", substring = true).assertExists()
+    }
+
+    @Test fun `TalkBack - un seul arrêt en sélection, préfixe sur la citation, champ toujours nommé et Retour annule la réponse`() {
+        var back: (() -> Unit)? = null
+        compose.setContent {
+            val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            back = { dispatcher?.onBackPressed() }
+            ChildTheme(young = false) { MessagesTab(chat, gestes) }
+        }
+        compose.waitForIdle()
+
+        // Citation préfixée pour TalkBack et libellé de saut.
+        val citation = compose.onNodeWithText("En réponse à : On part dans dix minutes !").fetchSemanticsNode()
+        assertEquals("Aller au message cité", citation.config[SemanticsActions.OnClick].label)
+
+        // Champ toujours nommé même après saisie.
+        compose.onNodeWithTag("messages-champ").performTextInput("Bonjour")
+        compose.onNodeWithContentDescription("Ton message").assertExists()
+
+        // Retour annule d'abord la réponse en cours.
+        appuyer("Merci 👍")
+        dansLeDialogue("Répondre à ce message").performClick()
+        compose.onNodeWithContentDescription("Annuler").assertExists()
+        compose.runOnUiThread { back?.invoke() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Annuler").assertDoesNotExist()
+
+        // Sélection : un seul arrêt TalkBack (aucune case à cocher séparée) et libellés explicites.
+        appuyer("Merci 👍")
+        dansLeDialogue("Choisir plusieurs messages").performScrollTo().performClick()
+        assertEquals(0, compose.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
+        val choisie = compose.onNodeWithText("Merci 👍").fetchSemanticsNode()
+        assertEquals("Ne plus choisir ce message", choisie.config[SemanticsActions.OnClick].label)
+        val autre = compose.onNodeWithText("Voici le programme de samedi").fetchSemanticsNode()
+        assertEquals("Choisir ce message", autre.config[SemanticsActions.OnClick].label)
+    }
+
+    @Test fun `rotation conserve la réponse en cours et le filtre de recherche`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { ChildTheme(young = false) { MessagesTab(chat, gestes) } }
+        compose.waitForIdle()
+
+        appuyer("Merci 👍")
+        dansLeDialogue("Répondre à ce message").performClick()
+        compose.onNodeWithContentDescription("Annuler").assertExists()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Annuler").assertExists()
+        compose.onNodeWithTag("messages-champ").performTextInput("Après rotation")
+        compose.onNodeWithTag("messages-envoyer").performClick()
+        assertEquals(listOf<Pair<String, String?>>("Après rotation" to "e1"), envois)
+
+        decrit("Chercher")
+        compose.onNode(hasSetTextAction()).performTextInput("programme")
+        compose.onNodeWithText("Voici le programme de samedi").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithText("Voici le programme de samedi").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Merci 👍").fetchSemanticsNodes().size)
+    }
+
+    @Test fun `rotation pendant la prise de photo garde le chemin, joint la photo et nettoie le fichier brut`() {
+        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = File(context.cacheDir, "msg-capture").apply { mkdirs() }
+        val vieux = File(dir, "capture-vieux.jpg").apply { writeBytes(byteArrayOf(9, 9)) }
+        var launchedRc: Int? = null
+        var createdFile: File? = null
+        val registry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(
+                requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+            ) {
+                launchedRc = requestCode
+                val uri = input as Uri
+                val f = File(dir, requireNotNull(uri.lastPathSegment))
+                createdFile = f
+                FileOutputStream(f).use { out ->
+                    Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+            }
+        }
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry = registry
+        }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                ChildTheme(young = false) { MessagesTab(chat, gestes) }
+            }
+        }
+        compose.waitForIdle()
+        // Le vieux fichier orphelin est nettoyé au démarrage.
+        compose.waitUntil(3_000L) { !vieux.exists() }
+
+        decrit("Joindre")
+        dansLeDialogue("Appareil photo").performScrollTo().performClick()
+        assertNotNull(launchedRc)
+        assertTrue(createdFile!!.exists())
+
+        // Rotation pendant que l'appareil photo est ouvert, puis retour ok = true.
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.runOnUiThread { registry.dispatchResult(launchedRc!!, true) }
+        compose.waitUntil(5_000L) {
+            compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFalse("Le fichier temporaire brut doit être nettoyé", createdFile!!.exists())
+
+        // Une nouvelle rotation avec une pièce en attente prévient l'enfant de la rechoisir.
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithText("choisis de nouveau ta pièce jointe", substring = true).assertIsDisplayed()
     }
 }

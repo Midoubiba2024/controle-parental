@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -70,6 +72,52 @@ internal class ChatControls {
         jump = id
     }
 }
+
+/** Garde la réponse en cours, le filtre, la sélection et la confirmation à la rotation. */
+internal val ChatControlsSaver: Saver<ChatControls, Any> = listSaver<ChatControls, Any?>(
+    save = { s ->
+        listOf(
+            s.reply,
+            s.filter != null,
+            s.filter?.query,
+            s.filter?.unread ?: false,
+            s.filter?.files ?: false,
+            s.filter?.from?.toString(),
+            s.filter?.until?.toString(),
+            s.selection?.let { ArrayList(it) },
+            s.emoji,
+            when (val c = s.confirm) {
+                is HideMessages.Until -> "U:${c.createdAt}"
+                is HideMessages.Selected -> "S:${c.ids.joinToString(",")}"
+                null -> null
+            },
+        )
+    },
+    restore = { raw ->
+        ChatControls().apply {
+            reply = raw.getOrNull(0) as? String
+            if (raw.getOrNull(1) == true) {
+                filter = ChatFilter(
+                    query = (raw.getOrNull(2) as? String).orEmpty(),
+                    unread = raw.getOrNull(3) == true,
+                    files = raw.getOrNull(4) == true,
+                    from = (raw.getOrNull(5) as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                    until = (raw.getOrNull(6) as? String)?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                )
+            }
+            @Suppress("UNCHECKED_CAST")
+            selection = (raw.getOrNull(7) as? List<String>)?.toSet()
+            emoji = raw.getOrNull(8) == true
+            val conf = raw.getOrNull(9) as? String
+            confirm = when {
+                conf == null -> null
+                conf.startsWith("U:") -> HideMessages.Until(conf.removePrefix("U:"))
+                conf.startsWith("S:") -> HideMessages.Selected(conf.removePrefix("S:").split(",").filter(String::isNotBlank).toSet())
+                else -> null
+            }
+        }
+    },
+)
 
 @Composable
 internal fun ChatHeader(chat: ChatUi, state: ChatControls, results: Int) {

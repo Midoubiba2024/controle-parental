@@ -116,16 +116,20 @@ private val DOC_MIMES = arrayOf(
 fun MessagesTab(chat: ChatUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     val list = rememberLazyListState()
-    val state = remember { ChatControls() }
+    val state = rememberSaveable(saver = ChatControlsSaver) { ChatControls() }
     val filter = state.filter
     val shown = remember(chat.items, filter, chat.openedUnread) {
         val zone = java.time.ZoneId.systemDefault()
         chat.items.asReversed().filter { filter == null || filter.matches(it, chat.openedUnread, zone) }
     }
-    BackHandler(filter != null || state.selection != null || state.emoji) {
-        state.filter = null
-        state.selection = null
-        state.emoji = false
+    BackHandler(state.reply != null || filter != null || state.selection != null || state.emoji) {
+        if (state.reply != null) {
+            state.reply = null
+        } else {
+            state.filter = null
+            state.selection = null
+            state.emoji = false
+        }
     }
     DisposableEffect(Unit) { onDispose { MessageReader.stop() } }
     LaunchedEffect(chat.hideCount) { state.selection = null }
@@ -320,10 +324,21 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     var pending by remember { mutableStateOf<List<MessageAttachments.PendingFile>>(emptyList()) }
+    var hadPending by rememberSaveable { mutableStateOf(false) }
     var preparing by remember { mutableStateOf(false) }
     var attachErr by remember { mutableStateOf<Int?>(null) }
-    var captureUri by remember { mutableStateOf<Uri?>(null) }
-    var captureFile by remember { mutableStateOf<File?>(null) }
+    var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (hadPending && pending.isEmpty()) {
+            hadPending = false
+            attachErr = R.string.messages_attach_rechoose
+        }
+        val activeCapture = capturePath
+        if (pending.isEmpty()) {
+            withContext(Dispatchers.IO) { MessageAttachments.cleanupStaleCaptures(context, activeCapture) }
+        }
+    }
 
     fun errorRes(err: MessageAttachments.ValidationError): Int = when (err) {
         MessageAttachments.ValidationError.TYPE_FORBIDDEN -> R.string.messages_attach_err_type
@@ -361,6 +376,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                 MessageAttachments.cleanupCaptureFile(tempFile)
             }
             pending = cur
+            hadPending = cur.isNotEmpty()
             attachErr = errId
             preparing = false
         }
@@ -372,12 +388,15 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
     ) { uris -> if (uris.isNotEmpty()) addUris(uris) }
 
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val uri = captureUri
-        val file = captureFile
-        captureUri = null
-        captureFile = null
-        if (ok && uri != null) addUris(listOf(uri), tempFile = file)
-        else MessageAttachments.cleanupCaptureFile(file)
+        val file = capturePath?.let(::File)
+        capturePath = null
+        if (ok && file != null && file.exists()) {
+            val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file) }.getOrNull()
+            if (uri != null) addUris(listOf(uri), tempFile = file)
+            else MessageAttachments.cleanupCaptureFile(file)
+        } else {
+            MessageAttachments.cleanupCaptureFile(file)
+        }
     }
 
     val pickDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -414,6 +433,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
             if (clean == chat.sentText || (clean == null && chat.sentText == defaultCaption)) {
                 text = ""
                 pending = emptyList()
+                hadPending = false
                 attachErr = null
                 MessageAttachments.cleanupCaptureDir(context)
             }
@@ -447,13 +467,11 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                     val file = MessageAttachments.newCaptureFile(context)
                     created = file
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
-                    captureFile = file
-                    captureUri = uri
+                    capturePath = file.absolutePath
                     takePicture.launch(uri)
                 }.onFailure {
                     MessageAttachments.cleanupCaptureFile(created)
-                    captureFile = null
-                    captureUri = null
+                    capturePath = null
                     attachErr = R.string.messages_attach_err_unavailable
                 }
             })
@@ -535,12 +553,14 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                                 if (f.kind == MessageAttachments.Kind.AUDIO && f.bytes != null) {
                                     AudioPreview(f.bytes) {
                                         pending = pending.filterNot { it.id == f.id }
+                                        hadPending = pending.isNotEmpty()
                                         attachErr = R.string.messages_audio_unreadable
                                     }
                                 }
                             }
                             TextButton(enabled = ready, onClick = {
                                 pending = pending.filterNot { it.id == f.id }
+                                hadPending = pending.isNotEmpty()
                                 if (pending.isEmpty()) MessageAttachments.cleanupCaptureDir(context)
                             }) {
                                 Text(stringResource(R.string.messages_attach_remove))
@@ -567,6 +587,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                 }
             }
         }
+        val fieldLabel = stringResource(R.string.messages_write_label)
         val field: @Composable (Modifier) -> Unit = { place ->
             Surface(place, shape = RoundedCornerShape(26.dp), color = c.neutralBg) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -575,10 +596,12 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
                         onValueChange = { text = Conversation.safeTake(it, Conversation.MAX_TEXT) },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.neutralInk),
                         maxLines = 3, enabled = !chat.sending,
-                        modifier = Modifier.weight(1f).testTag("messages-champ").padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier.weight(1f).testTag("messages-champ")
+                            .semantics { contentDescription = fieldLabel }
+                            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
                         decorationBox = { inner ->
-                            if (text.isEmpty()) Text(stringResource(R.string.messages_write_label),
-                                style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            if (text.isEmpty()) Text(fieldLabel, Modifier.clearAndSetSemantics {},
+                                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             inner()
                         },
                     )
@@ -757,7 +780,12 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unrea
     }
     val selection = state.selection
     val chosen = selection?.contains(m.id) == true
-    val label = stringResource(if (state.filter != null) R.string.chat_jump else R.string.chat_actions)
+    val label = stringResource(when {
+        selection != null && chosen -> R.string.chat_unselect_message
+        selection != null -> R.string.chat_select_message
+        state.filter != null -> R.string.chat_jump
+        else -> R.string.chat_actions
+    })
     fun act() {
         when {
             selection != null -> state.toggle(m.id)
@@ -765,14 +793,24 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unrea
             else -> state.message = m.id
         }
     }
-    Row(Modifier.fillMaxWidth().background(if (chosen) c.brandSoft else Color.Transparent, RoundedCornerShape(16.dp)),
-        verticalAlignment = Alignment.CenterVertically) {
-    if (selection != null) Checkbox(chosen, { act() })
+    val rowModifier = Modifier.fillMaxWidth()
+        .background(if (chosen) c.brandSoft else Color.Transparent, RoundedCornerShape(16.dp))
+        .then(
+            if (selection != null) Modifier
+                .semantics(mergeDescendants = true) { selected = chosen }
+                .clickable(onClickLabel = label, onClick = ::act)
+            else Modifier,
+        )
+    Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
+    if (selection != null) Checkbox(chosen, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
     Box(Modifier.weight(1f), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface(
             modifier = Modifier.widthIn(max = 310.dp).then(if (last) Modifier.testTag("messages-dernier") else Modifier)
-                .semantics { if (selection != null) selected = chosen }
-                .combinedClickable(onClickLabel = label, onLongClickLabel = label, onLongClick = ::act, onClick = ::act),
+                .then(
+                    if (selection == null) Modifier.combinedClickable(
+                        onClickLabel = label, onLongClickLabel = label, onLongClick = ::act, onClick = ::act,
+                    ) else Modifier,
+                ),
             shape = shape,
             color = if (m.mine) c.homeMessage else MaterialTheme.colorScheme.surface,
             contentColor = if (m.mine) c.onHomeCard else MaterialTheme.colorScheme.onSurface,
@@ -781,11 +819,20 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unrea
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (m.replyTo != null) {
                     val cited = chat.items.find { it.id == m.replyTo }
-                    val body = cited?.body ?: m.quote?.body
-                    Surface(shape = RoundedCornerShape(8.dp), color = c.neutralBg, contentColor = c.neutralInk,
-                        modifier = if (cited == null || selection != null) Modifier else Modifier.clickable { state.reveal(cited.id) }) {
-                        Text(body ?: stringResource(R.string.chat_deleted), Modifier.padding(6.dp),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val body = Conversation.quoteBody(m, chat.items, chat.modern)
+                    val quoteText = body ?: stringResource(R.string.chat_deleted)
+                    val quoteSemantics = stringResource(R.string.chat_reply_prefix, quoteText)
+                    val jumpId = if (body != null && selection == null) cited?.id else null
+                    val jumpLabel = stringResource(R.string.chat_quote_jump)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp), color = c.neutralBg, contentColor = c.neutralInk,
+                        modifier = if (jumpId == null) Modifier
+                        else Modifier.heightIn(min = 48.dp).clickable(onClickLabel = jumpLabel) { state.reveal(jumpId) },
+                    ) {
+                        Box(Modifier.padding(6.dp), contentAlignment = Alignment.CenterStart) {
+                            Text(quoteText, Modifier.clearAndSetSemantics { text = AnnotatedString(quoteSemantics) },
+                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 val word = state.filter?.query.orEmpty().trim()

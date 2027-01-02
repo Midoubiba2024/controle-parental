@@ -5,6 +5,7 @@ import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.ui.model.ChatReaction
 import fr.controleparental.child.ui.model.ChatUi
 import fr.controleparental.child.ui.model.ParentMessages
+import fr.controleparental.child.ui.model.Quote
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -14,7 +15,7 @@ object ChatFixtures {
 
     fun message(
         id: String, body: String, mine: Boolean = false, read: Boolean = true, yesterday: Boolean = false,
-        minute: Int = 12 * 60, replyTo: String? = null, reactions: List<ChatReaction> = emptyList(),
+        minute: Int = 12 * 60, replyTo: String? = null, quote: Quote? = null, reactions: List<ChatReaction> = emptyList(),
         attachments: List<MessageAttachments.AttachmentUi> = emptyList(),
     ): ChatMessageUi {
         val date = if (yesterday) AUJOURDHUI.minusDays(1) else AUJOURDHUI
@@ -23,7 +24,7 @@ object ChatFixtures {
         return ChatMessageUi(
             id, body, mine, sentAtMs = at, read = read,
             sentWhen = ParentMessages.When(day, date.dayOfMonth, date.monthValue, minute),
-            replyTo = replyTo, reactions = reactions, attachments = attachments,
+            replyTo = replyTo, quote = quote, reactions = reactions, attachments = attachments,
         )
     }
 
@@ -34,7 +35,10 @@ object ChatFixtures {
     val conversation = ChatUi(
         loaded = true, modern = true, more = true,
         items = listOf(
-            message("r1", "Je mets mes chaussures 👟", mine = true, read = false, minute = 17 * 60 + 41, replyTo = "p2"),
+            message(
+                "r1", "Je mets mes chaussures 👟", mine = true, read = false, minute = 17 * 60 + 41,
+                replyTo = "p2", quote = Quote("On part dans dix minutes !", mine = false),
+            ),
             message("p2", "On part dans dix minutes !", read = false, minute = 17 * 60 + 40),
             message(
                 "v1", "Pièce jointe", read = false, minute = 16 * 60 + 58,
