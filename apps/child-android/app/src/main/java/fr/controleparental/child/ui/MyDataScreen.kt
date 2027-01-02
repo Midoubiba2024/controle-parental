@@ -84,6 +84,12 @@ import fr.controleparental.child.service.FgsPolicy
 import fr.controleparental.child.service.SupervisionService
 import fr.controleparental.child.sync.DeviceWakeClient
 import fr.controleparental.child.ui.model.ChatUi
+import fr.controleparental.child.ui.model.Conversation
+import fr.controleparental.child.ui.model.HideMessages
+import fr.controleparental.child.data.SupabaseClient
+import fr.controleparental.child.data.MessageAttachments
+import fr.controleparental.child.NotificationGroups
+import fr.controleparental.child.attention.MessageReader
 import fr.controleparental.child.NotificationIds
 import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.ui.model.ChildTab
@@ -313,6 +319,7 @@ fun MyDataScreen(
         }
     }
     val chatLifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    var legacy by remember { mutableStateOf(false) }
     val chatLock = remember { Mutex() }
     suspend fun readMessages(older: Boolean = false, opening: Boolean = false) = chatLock.withLock {
         val before = if (older) chat.items.lastOrNull() else null
@@ -337,7 +344,7 @@ fun MyDataScreen(
         val opened = if (tab == ChildTab.MESSAGES) {
             ((if (opening) emptySet() else chat.openedUnread) + unread.map { it.id }).intersect(items.map { it.id }.toSet())
         } else emptySet()
-        chat = chat.copy(items = items, loaded = true, offline = false, loadingOlder = false, modern = page.modern,
+        chat = chat.copy(items = items, loaded = true, offline = false, loadingOlder = false, modern = page.modern && !legacy,
             more = if (!older && previous.isNotEmpty()) chat.more else page.more, openedUnread = opened)
         if (tab != ChildTab.MESSAGES || unread.isEmpty()) return@withLock
         val ids = unread.map { it.id }.toSet()
@@ -1049,41 +1056,84 @@ fun MyDataScreen(
             scope.launch { readMessages(older = true) }
         }
 
-        override fun sendMessage(text: String) {
-            if (chat.sending) return
-            // Même texte après un échec : même identifiant, le serveur n'en garde qu'un.
-            val id = unsent?.takeIf { it.second == text }?.first ?: UUID.randomUUID().toString()
-            unsent = id to text
-            chat = chat.copy(sending = true, sendFailed = false)
+        override fun sendMessage(text: String) = post(text, emptyList(), null)
+
+        override fun sendMessageWithAttachments(text: String, files: List<MessageAttachments.PendingFile>) =
+            post(text, files, null)
+
+        override fun post(text: String, files: List<MessageAttachments.PendingFile>, replyTo: String?) {
+            if (chat.sending || chat.changing || (replyTo != null && !chat.modern)) return
+            val retryKey = listOf(replyTo, files.map { it.id }, text).toString()
+            val id = unsent?.takeIf { it.second == retryKey }?.first ?: UUID.randomUUID().toString()
+            unsent = id to retryKey
+            chat = chat.copy(sending = true, sendFailed = false, invalidReply = false, actionError = null)
             scope.launch {
-                val ok = runCatching { messageClient.sendMessage(id, text) }.getOrDefault(false)
-                if (ok) unsent = null
-                chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
-                else chat.copy(sending = false, sendFailed = true)
-                if (ok) readMessages()
+                val result = runCatching { messageClient.postMessage(context, id, text, files, replyTo) }.getOrNull()
+                if (result is SupabaseClient.Result.Ok) {
+                    unsent = null
+                    chat = chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
+                    readMessages()
+                    if (files.isNotEmpty()) runCatching { messageClient.purgeExpiredAttachments() }
+                } else {
+                    val code = (result as? SupabaseClient.Result.Error)?.code.orEmpty()
+                    if ("PGRST204" in code || "42703" in code) legacy = true
+                    chat = chat.copy(sending = false, sendFailed = true, modern = chat.modern && !legacy,
+                        invalidReply = replyTo != null && "22023" in code)
+                }
             }
         }
 
-        override fun sendMessageWithAttachments(
-            text: String,
-            files: List<fr.controleparental.child.data.MessageAttachments.PendingFile>,
-        ) {
-            if (chat.sending) return
-            // Point B10 : même texte + mêmes pièces après un échec d'envoi -> même identifiant
-            // de message (upsert idempotent : jamais de texte en double à la reprise).
-            val retryKey = text + "|" + files.joinToString(",") { it.id }
-            val id = unsent?.takeIf { it.second == retryKey }?.first ?: UUID.randomUUID().toString()
-            unsent = id to retryKey
-            chat = chat.copy(sending = true, sendFailed = false)
+        override fun react(id: String, emoji: String?) = change(null, id, emoji)
+
+        override fun hideMessages(target: HideMessages) = change(target, null, null)
+
+        private fun change(target: HideMessages?, id: String?, emoji: String?) {
+            if (!chat.modern || chat.changing || chat.sending) return
+            chat = chat.copy(changing = true, actionError = null)
             scope.launch {
-                val ok = runCatching { messageClient.sendMessageWithAttachments(context, id, text, files) }.getOrDefault(false)
-                if (ok) unsent = null
-                chat = if (ok) chat.copy(sending = false, sentText = text, sentCount = chat.sentCount + 1)
-                else chat.copy(sending = false, sendFailed = true)
-                if (ok) {
-                    runCatching { messageClient.purgeExpiredAttachments() }
-                    readMessages()
+                chatLock.withLock {
+                    val result = runCatching {
+                        if (target != null) messageClient.hide(target)
+                        else messageClient.react(requireNotNull(id), emoji)
+                    }.getOrNull()
+                    if (result is SupabaseClient.GetResult.Ok &&
+                        (target == null || result.body.trim().toIntOrNull() != null)) {
+                        if (target != null) {
+                            val removed = chat.items.filter(target::includes)
+                            chat = chat.without(target)
+                            if (removed.any { it.id == unsent?.first }) unsent = null
+                            val nm = NotificationManagerCompat.from(context)
+                            for (message in removed) {
+                                nm.cancel(NotificationIds.parentMessage(message.id))
+                                message.sourceCommandId?.let { command ->
+                                    nm.cancel(NotificationIds.parentMessage(command))
+                                    fr.controleparental.child.attention.AttentionCoordinator.forgetMessage(context, command)
+                                }
+                            }
+                            nm.cancel(NotificationGroups.SUMMARY_TAG, NotificationIds.PARENT_MESSAGE_COMMAND)
+                            MessageReader.stop()
+                            withContext(Dispatchers.IO) { MessageAttachments.cleanupCaptureDir(context) }
+                        } else {
+                            chat = chat.copy(items = chat.items.map { m ->
+                                if (m.id != id) m else m.copy(reactions = m.reactions.filterNot { it.mine } +
+                                    listOfNotNull(emoji?.let { fr.controleparental.child.ui.model.ChatReaction(it, true) }))
+                            })
+                        }
+                    } else {
+                        val code = (result as? SupabaseClient.GetResult.Error)?.code.orEmpty()
+                        legacy = code.startsWith("http_404") || "PGRST202" in code
+                        chat = chat.copy(modern = !legacy, actionError = when {
+                            legacy -> R.string.chat_legacy
+                            "42501" in code -> R.string.chat_forbidden
+                            "22023" in code && target != null -> R.string.chat_bad_scope
+                            "22023" in code -> R.string.chat_bad_reaction
+                            target != null -> R.string.chat_hide_failed
+                            else -> R.string.chat_react_failed
+                        })
+                    }
+                    chat = chat.copy(changing = false)
                 }
+                readMessages()
             }
         }
 

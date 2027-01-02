@@ -255,6 +255,18 @@ object AttentionCoordinator {
         main.post { tick(app) }     // message suivant éventuel
     }
 
+    /** Miroir masqué : retirer aussi la commande locale, sans accusé de lecture. */
+    fun forgetMessage(context: Context, id: String) {
+        val app = context.applicationContext ?: context
+        val queue = pending(app)
+        if (queue.none { it.id == id }) return
+        remove(app, id)
+        if (overlay?.kind == AttentionOverlay.Kind.MESSAGE && overlay?.messageId == id) overlay?.hide()
+        displayed.remove(id)
+        if (queue.firstOrNull()?.id == id) runCatching { notificationManager(app).cancel(NOTIF_ID) }
+        main.post { tick(app) }
+    }
+
     private fun remove(app: Context, id: String) {
         synchronized(lock) {
             val prefs = prefs(app) ?: return

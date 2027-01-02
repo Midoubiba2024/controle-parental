@@ -4,6 +4,9 @@ import android.content.Context
 import fr.controleparental.child.ui.model.ParentMessages
 import fr.controleparental.child.ui.model.Conversation
 import fr.controleparental.child.ui.model.ChatPage
+import fr.controleparental.child.ui.model.ChatReaction
+import fr.controleparental.child.ui.model.HideMessages
+import fr.controleparental.child.ui.model.Quote
 import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.data.Http
 import fr.controleparental.child.data.MessageAttachments
@@ -276,11 +279,44 @@ class PolicyClient(private val store: SupervisionStore) {
                 )
             }
         }
+        val reactions = mutableMapOf<String, MutableList<ChatReaction>>()
+        val quotes = mutableMapOf<String, Quote>()
+        var available = modern
+        if (modern) {
+            for (chunk in messageIds.chunked(40)) {
+                val result = client.get("message_reactions",
+                    "child_id=eq.${e.childId}&message_id=in.(${chunk.joinToString(",")})&select=message_id,emoji,author_kind")
+                val rows = rows(result)
+                if (rows == null) {
+                    available = false
+                    break
+                }
+                for (o in rows.objects()) {
+                    reactions.getOrPut(o.getString("message_id")) { mutableListOf() } +=
+                        ChatReaction(o.getString("emoji"), o.getString("author_kind") == "child")
+                }
+            }
+            fun rememberQuote(o: JSONObject) {
+                quotes[o.getString("id")] = Quote(o.getString("body"), o.getString("sender") == "child")
+            }
+            thread.objects().forEach(::rememberQuote)
+            val outside = thread.objects().mapNotNull { if (it.isNull("reply_to")) null else it.getString("reply_to") }
+                .distinct().filterNot(quotes::containsKey)
+            for (chunk in outside.chunked(40)) {
+                // Une réponse vide signifie « effacé », une panne ne le signifie pas.
+                val cited = rows(client.get("messages",
+                    "child_id=eq.${e.childId}&created_at=gt.$since&id=in.(${chunk.joinToString(",")})&select=id,body,sender"))
+                    ?: return null
+                cited.objects().forEach(::rememberQuote)
+            }
+        }
         val combined = Conversation.combine(
             thread.objects().mapNotNull { o ->
                 val sent = ParentMessages.epochMs(o.optString("created_at")) ?: return@mapNotNull null
                 val id = o.optString("id")
                 ChatMessageUi(id, o.optString("body"), o.optString("sender") == "child", sent, !o.isNull("read_at"), createdAt = o.getString("created_at"),
+                    replyTo = if (o.isNull("reply_to")) null else o.getString("reply_to"),
+                    quote = quotes[o.optString("reply_to")], reactions = reactions[id].orEmpty(),
                     sourceCommandId = o.optString("source_command_id").takeUnless { o.isNull("source_command_id") },
                     attachments = byMsg[id].orEmpty())
             },
@@ -293,21 +329,27 @@ class PolicyClient(private val store: SupervisionStore) {
                 ChatMessageUi(cid, body, mine = false, sentAtMs = sent, read = true, createdAt = o.getString("created_at"))
             },
         )
-        return ChatPage(combined.take(Conversation.MAX_SHOWN), combined.size > Conversation.MAX_SHOWN, modern)
+        return ChatPage(combined.take(Conversation.MAX_SHOWN), combined.size > Conversation.MAX_SHOWN, available)
     }
 
-    /** Lot B3 : envoie un message avec ses pièces jointes et purge les anciens fichiers expirés. */
-    suspend fun sendMessageWithAttachments(
-        context: Context,
-        id: String,
-        body: String,
-        files: List<MessageAttachments.PendingFile>,
-    ): Boolean {
-        val e = store.load() ?: return false
-        if (!sendMessage(id, body)) return false
-        if (files.isEmpty()) return true
-        return MessageAttachments.uploadAll(context, client, e.childId, id, files)
+    /** Seule frontière de la conversation pour le texte, les citations et les fichiers. */
+    suspend fun postMessage(
+        context: Context, id: String, body: String, files: List<MessageAttachments.PendingFile>, replyTo: String?,
+    ): SupabaseClient.Result {
+        val e = store.load() ?: return SupabaseClient.Result.Error("not_enrolled")
+        val row = JSONObject().put("id", id).put("family_id", e.familyId).put("child_id", e.childId)
+            .put("sender", "child").put("body", body)
+        if (replyTo != null) row.put("reply_to", replyTo)
+        val result = client.upsert("messages", JSONArray().put(row), onConflict = "id", ignoreDuplicates = true)
+        if (result !is SupabaseClient.Result.Ok || files.isEmpty()) return result
+        return if (MessageAttachments.uploadAll(context, client, e.childId, id, files)) result
+        else SupabaseClient.Result.Error("attachment")
     }
+
+    suspend fun react(id: String, emoji: String?) = client.rpc("message_react",
+        JSONObject().put("p_message", id).put("p_emoji", emoji ?: JSONObject.NULL))
+
+    suspend fun hide(scope: HideMessages) = client.rpc("messages_hide_for_child", hideArguments(scope))
 
     /** Lot B3 : lien signé court pour ouvrir une pièce jointe de la famille. */
     suspend fun signAttachmentUrl(storagePath: String): String? =
@@ -325,14 +367,6 @@ class PolicyClient(private val store: SupervisionStore) {
     private fun isMissingColumn(res: SupabaseClient.GetResult, col: String): Boolean {
         val code = (res as? SupabaseClient.GetResult.Error)?.code ?: return false
         return "42703" in code || col in code || code.startsWith("http_400:PGRST204")
-    }
-
-    /** Message de l'enfant à ses parents. [id] : généré par l'écran, un nouvel essai ne fait pas de doublon. */
-    suspend fun sendMessage(id: String, body: String): Boolean {
-        val e = store.load() ?: return false
-        val row = JSONObject().put("id", id).put("family_id", e.familyId).put("child_id", e.childId)
-            .put("sender", "child").put("body", body)
-        return client.upsert("messages", JSONArray().put(row), onConflict = "id", ignoreDuplicates = true) is SupabaseClient.Result.Ok
     }
 
     /** Accuse la LECTURE (read_at) des messages que l'enfant a ouverts dans l'onglet « Messages ». */
@@ -479,4 +513,9 @@ class PolicyClient(private val store: SupervisionStore) {
             return RuleSet(policy, weekday, appRules, schedules, grants)
         }
     }
+}
+
+internal fun hideArguments(scope: HideMessages): JSONObject = when (scope) {
+    is HideMessages.Until -> JSONObject().put("p_until", scope.createdAt)
+    is HideMessages.Selected -> JSONObject().put("p_ids", JSONArray(scope.ids.toList()))
 }

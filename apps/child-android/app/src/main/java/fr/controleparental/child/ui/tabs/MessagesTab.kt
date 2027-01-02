@@ -8,7 +8,21 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.DisposableEffect
+import fr.controleparental.child.attention.MessageReader
+import fr.controleparental.child.ui.model.HideMessages
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,24 +35,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +56,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -66,14 +64,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import fr.controleparental.child.R
 import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.ui.ChildActions
-import fr.controleparental.child.ui.components.BlockGap
-import fr.controleparental.child.ui.components.CardTitle
-import fr.controleparental.child.ui.components.ChildCard
-import fr.controleparental.child.ui.components.IconBadge
 import fr.controleparental.child.ui.components.ListenButton
-import fr.controleparental.child.ui.components.PrimaryButton
-import fr.controleparental.child.ui.components.ScreenHeader
-import fr.controleparental.child.ui.components.ScreenPadding
 import fr.controleparental.child.ui.components.readableWidth
 import fr.controleparental.child.ui.model.ChatMessageUi
 import fr.controleparental.child.ui.model.ChatUi
@@ -108,10 +99,39 @@ private val DOC_MIMES = arrayOf(
 fun MessagesTab(chat: ChatUi, actions: ChildActions) {
     val c = ChildThemeColors.current
     val list = rememberLazyListState()
-    val shown = chat.items.asReversed()
+    val state = remember { ChatControls() }
+    val filter = state.filter
+    val shown = remember(chat.items, filter, chat.openedUnread) {
+        val zone = java.time.ZoneId.systemDefault()
+        chat.items.asReversed().filter { filter == null || filter.matches(it, chat.openedUnread, zone) }
+    }
+    BackHandler(filter != null || state.selection != null || state.emoji) {
+        state.filter = null
+        state.selection = null
+        state.emoji = false
+    }
+    DisposableEffect(Unit) { onDispose { MessageReader.stop() } }
+    LaunchedEffect(chat.hideCount) { state.selection = null }
+    LaunchedEffect(chat.sentCount) { state.reply = null }
+    LaunchedEffect(chat.items, chat.modern) {
+        val ids = chat.items.map { it.id }.toSet()
+        if (!chat.modern || state.reply?.let { it !in ids } == true) state.reply = null
+        if (state.message?.let { it !in ids } == true) state.message = null
+        state.selection = if (chat.modern) state.selection?.intersect(ids) else null
+    }
     val unread = shown.filter { !it.mine && (!it.read || it.id in chat.openedUnread) }
     var opened by remember { mutableStateOf(false) }
-    LaunchedEffect(chat.loaded, chat.items.firstOrNull()?.id) {
+    LaunchedEffect(state.jump, filter, chat.loaded, chat.items.firstOrNull()?.id) {
+        if (state.jump != null) {
+            val position = shown.indexOfFirst { it.id == state.jump }
+            if (position >= 0) list.scrollToItem(position + 1)
+            state.jump = null
+            return@LaunchedEffect
+        }
+        if (filter != null) {
+            list.scrollToItem(0)
+            return@LaunchedEffect
+        }
         if (shown.isNotEmpty()) {
             val first = unread.firstOrNull()
             if (!opened || shown.last().mine || !list.canScrollForward) {
@@ -122,24 +142,23 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
         }
     }
     Column(Modifier.fillMaxSize().readableWidth().imePadding()) {
-        Surface {
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(color = c.brandSoft, shape = CircleShape) {
-                    Text(stringResource(R.string.chat_family), Modifier.padding(8.dp), fontSize = 22.sp)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.chat_parents), style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.semantics { heading() })
-                    if (!c.young) Text(stringResource(R.string.chat_private), style = MaterialTheme.typography.bodySmall)
-                }
+        ChatHeader(chat, state, shown.size)
+        ChatMenus(chat, state, actions)
+        chat.actionError?.let {
+            Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                color = c.sosText, style = MaterialTheme.typography.labelSmall)
+        }
+        if (filter != null && chat.more) {
+            OutlinedButton(actions::olderMessages, Modifier.align(Alignment.CenterHorizontally), enabled = !chat.loadingOlder) {
+                Text(stringResource(if (chat.loadingOlder) R.string.chat_loading else R.string.chat_older),
+                    style = MaterialTheme.typography.labelSmall)
             }
         }
         if (chat.offline) Text(stringResource(R.string.messages_offline), style = MaterialTheme.typography.bodySmall)
         if (shown.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                if (chat.loaded) {
+                if (chat.loaded && filter == null) {
                     Text(stringResource(R.string.chat_empty), fontSize = 52.sp)
                     Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.titleSmall)
                     if (c.young) {
@@ -152,7 +171,7 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.Bottom)) {
             item {
-                if (chat.more) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (filter == null && chat.more) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     OutlinedButton(actions::olderMessages, enabled = !chat.loadingOlder) {
                         Text(stringResource(if (chat.loadingOlder) R.string.chat_loading else R.string.chat_older),
                             style = MaterialTheme.typography.labelSmall)
@@ -181,11 +200,20 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
                             HorizontalDivider(Modifier.weight(1f), color = c.sosText)
                         }
                     }
-                    Bubble(m, actions, m == chat.lastFromParents, m in unread)
+                    Bubble(m, actions, m == chat.lastFromParents, m in unread, state, chat)
+                    if (filter != null) TextButton({ state.reveal(m.id) }) { Text(stringResource(R.string.chat_jump)) }
                 }
             }
         }
-        WriteCard(chat, actions)
+        val selected = state.selection
+        if (selected != null) {
+            Button({ state.confirm = HideMessages.Selected(selected) }, Modifier.fillMaxWidth().padding(8.dp),
+                enabled = selected.isNotEmpty() && !chat.changing,
+                colors = ButtonDefaults.buttonColors(containerColor = c.sos, contentColor = c.onSos)) {
+                Text(stringResource(R.string.chat_delete_n, selected.size))
+            }
+        }
+        WriteCard(chat, actions, state)
     }
 }
 
@@ -193,7 +221,6 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
 internal fun RoundAction(icon: ImageVector, label: Int, enabled: Boolean = true, send: Boolean = false,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = ChildThemeColors.current
-    val colors = MaterialTheme.colorScheme
     FilledIconButton(onClick, modifier.size(if (c.young) 52.dp else 48.dp), enabled = enabled,
         colors = IconButtonDefaults.filledIconButtonColors(
             containerColor = if (send) c.homeCoran else c.neutralBg,
@@ -216,7 +243,8 @@ internal fun ChatSheet(close: () -> Unit, content: @Composable ColumnScope.() ->
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WriteCard(chat: ChatUi, actions: ChildActions) {
+private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) {
+    val focus = LocalFocusManager.current
     val c = ChildThemeColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -323,7 +351,8 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
     }
 
     var attach by remember { mutableStateOf(false) }
-    val ready = !chat.sending && !preparing
+    if (state.selection != null || state.filter != null) return
+    val ready = !chat.sending && !preparing && !chat.changing
     fun record() {
         attach = false
         attachErr = null
@@ -369,7 +398,14 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
             }
         }
     }
-    Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().heightIn(max = if (state.emoji) 340.dp else 250.dp).verticalScroll(rememberScrollState())) {
+        chat.items.find { it.id == state.reply }?.let { quote ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(quote.body, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                IconButton({ state.reply = null }) { Icon(ChildIcons.Close, stringResource(R.string.chat_cancel)) }
+            }
+        }
         if (pending.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 pending.forEach { f ->
@@ -422,12 +458,12 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
 
-        if (pending.isEmpty()) {
+        if (pending.isEmpty() && !state.emoji && state.reply == null) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
                 QUICK.forEach { res ->
                     val message = stringResource(res)
-                    OutlinedButton({ actions.sendMessage(message) }, enabled = ready,
+                    OutlinedButton({ actions.post(message, emptyList(), state.reply) }, enabled = ready,
                         contentPadding = PaddingValues(horizontal = 10.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(message, style = MaterialTheme.typography.labelSmall)
                     }
@@ -439,30 +475,41 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 RoundAction(ChildIcons.Add, R.string.chat_attach, ready) { attach = true }
                 Surface(Modifier.weight(1f), shape = RoundedCornerShape(26.dp), color = c.neutralBg) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(
                         value = text,
                         onValueChange = { text = Conversation.safeTake(it, Conversation.MAX_TEXT) },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.neutralInk),
                         maxLines = 3, enabled = !chat.sending,
-                        modifier = Modifier.testTag("messages-champ").padding(horizontal = 12.dp, vertical = 12.dp),
+                        modifier = Modifier.weight(1f).testTag("messages-champ").padding(start = 10.dp, top = 12.dp, bottom = 12.dp),
                         decorationBox = { inner ->
                             if (text.isEmpty()) Text(stringResource(R.string.messages_write_label),
                                 style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                             inner()
                         },
                     )
+                    IconButton({
+                        focus.clearFocus()
+                        state.emoji = !state.emoji
+                    }, enabled = ready) { Icon(ChildIcons.Smile, stringResource(R.string.chat_emojis)) }
+                    }
                 }
                 RoundAction(ChildIcons.Microphone, R.string.messages_attach_audio, ready && pending.isEmpty()) { record() }
                 RoundAction(ChildIcons.Send, if (chat.sending) R.string.messages_sending else R.string.messages_send,
                     ready && (Conversation.clean(text) != null || pending.isNotEmpty()), send = true,
                     modifier = Modifier.testTag("messages-envoyer")) {
                     val clean = Conversation.clean(text)
-                    if (pending.isNotEmpty()) actions.sendMessageWithAttachments(clean ?: defaultCaption, pending)
-                    else if (clean != null) actions.sendMessage(clean)
+                    focus.clearFocus()
+                    state.emoji = false
+                    actions.post(clean ?: defaultCaption, pending, state.reply)
                 }
             }
         }
+        if (state.emoji) EmojiPanel { emoji ->
+            if (text.length + emoji.length <= Conversation.MAX_TEXT) text += emoji
+        }
         val status = when {
+            chat.sendFailed && chat.invalidReply -> R.string.chat_invalid_reply
             chat.sendFailed -> R.string.messages_send_failed
             !chat.sending && chat.sentCount > 0 -> R.string.messages_sent
             else -> null
@@ -536,29 +583,67 @@ private fun AttachmentsList(items: List<MessageAttachments.AttachmentUi>, action
 }
 
 /** Un message passé : ceux des parents à gauche, ceux de l'enfant à droite ; l'auteur est toujours écrit. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unread: Boolean) {
+private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unread: Boolean,
+    state: ChatControls, chat: ChatUi) {
     val c = ChildThemeColors.current
     val shape = if (m.mine) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
     } else {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
+    val selection = state.selection
+    val chosen = selection?.contains(m.id) == true
+    val label = stringResource(if (state.filter != null) R.string.chat_jump else R.string.chat_actions)
+    fun act() {
+        when {
+            selection != null -> state.toggle(m.id)
+            state.filter != null -> state.reveal(m.id)
+            else -> state.message = m.id
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (selection != null) Checkbox(chosen, { act() })
+    Box(Modifier.weight(1f), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface(
-            modifier = Modifier.widthIn(max = 310.dp).then(if (last) Modifier.testTag("messages-dernier") else Modifier),
+            modifier = Modifier.widthIn(max = 310.dp).then(if (last) Modifier.testTag("messages-dernier") else Modifier)
+                .semantics { if (selection != null) selected = chosen }
+                .combinedClickable(onClickLabel = label, onLongClickLabel = label, onLongClick = ::act, onClick = ::act),
             shape = shape,
             color = if (m.mine) c.homeMessage else MaterialTheme.colorScheme.surface,
             contentColor = if (m.mine) c.onHomeCard else MaterialTheme.colorScheme.onSurface,
-            border = if (m.mine) null else BorderStroke(if (unread) 2.dp else 1.dp, if (unread) c.sosText else c.border),
+            border = if (chosen) BorderStroke(3.dp, c.gold) else if (m.mine) null else BorderStroke(if (unread) 2.dp else 1.dp, if (unread) c.sosText else c.border),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(m.body, style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
-                if (m.attachments.isNotEmpty()) AttachmentsList(m.attachments, actions)
+                if (m.replyTo != null) {
+                    val cited = chat.items.find { it.id == m.replyTo }
+                    val body = cited?.body ?: m.quote?.body
+                    Surface(shape = RoundedCornerShape(8.dp), color = c.neutralBg, contentColor = c.neutralInk,
+                        modifier = if (cited == null || selection != null) Modifier else Modifier.clickable { state.reveal(cited.id) }) {
+                        Text(body ?: stringResource(R.string.chat_deleted), Modifier.padding(6.dp),
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                val word = state.filter?.query.orEmpty().trim()
+                val match = m.body.indexOf(word, ignoreCase = true)
+                Text(buildAnnotatedString {
+                    append(m.body)
+                    if (word.isNotEmpty() && match >= 0) addStyle(SpanStyle(color = c.onGold, background = c.gold), match, match + word.length)
+                }, style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+                if (m.attachments.isNotEmpty() && selection == null) AttachmentsList(m.attachments, actions)
                 Text(meta(m), style = MaterialTheme.typography.labelSmall, fontSize = 12.sp)
-                if (c.young && !m.mine) ListenButton(m.id, m.body)
+                if (c.young && !m.mine && selection == null) ListenButton(m.id, m.body)
+                if (m.reactions.isNotEmpty()) Row {
+                    for (reaction in m.reactions) {
+                        val who = stringResource(if (reaction.mine) R.string.messages_author_me else R.string.messages_author_parents)
+                        val desc = stringResource(R.string.chat_reaction_by, who, reaction.emoji)
+                        Text(reaction.emoji, Modifier.clearAndSetSemantics { contentDescription = desc })
+                    }
+                }
             }
         }
+    }
     }
 }
 

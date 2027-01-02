@@ -77,4 +77,82 @@
     <string name="chat_video">Une vidéo</string>
     <string name="chat_image">Une image</string>
     <string name="chat_picture">Prendre une photo</string>
+    <string name="chat_legacy">Le serveur ne propose pas encore ces actions.</string>
+    <string name="chat_forbidden">Ce message n’est plus disponible.</string>
+    <string name="chat_bad_scope">Choisis de nouveau les messages à effacer.</string>
+    <string name="chat_bad_reaction">Ce smiley ne peut pas servir de réaction.</string>
+    <string name="chat_hide_failed">Rien n’a été effacé sur ton téléphone. Vérifie ta connexion et réessaie.</string>
+    <string name="chat_react_failed">Ta réaction n’est pas partie. Vérifie ta connexion.</string>
+    <string name="chat_invalid_reply">Le message cité a été effacé. Retire la citation pour envoyer ton texte.</string>
+    <string name="chat_search">Chercher</string>
+    <string name="chat_period">Choisir les jours</string>
+    <string name="chat_unread">Messages non lus</string>
+    <string name="chat_files">Photos, vidéos et documents</string>
+    <string name="chat_day">Aujourd’hui</string>
+    <string name="chat_week">7 jours</string>
+    <string name="chat_month">30 jours</string>
+    <string name="chat_any">Tout</string>
+    <string name="chat_dates">Dates…</string>
+    <string name="chat_results">%1$d résultat(s) sur %2$d messages chargés</string>
+    <string name="chat_jump">Voir dans la conversation</string>
+    <string name="chat_actions">Actions du message</string>
+    <string name="chat_reply">Répondre</string>
+    <string name="chat_reply_to">Répondre à ce message</string>
+    <string name="chat_copy">Copier le texte</string>
+    <string name="chat_deleted">Message effacé</string>
+    <string name="chat_select">Choisir plusieurs</string>
+    <string name="chat_all">Tout choisir</string>
+    <string name="chat_selected">%1$d choisis</string>
+    <string name="chat_delete">Effacer</string>
+    <string name="chat_delete_n">Effacer (%1$d)</string>
+    <string name="chat_delete_all">Tout effacer</string>
+    <string name="chat_confirm_one">Effacer ce message ?</string>
+    <string name="chat_confirm_many">Effacer ces %1$d messages ?</string>
+    <string name="chat_confirm_all">Effacer tout l’historique ?</string>
+    <string name="chat_warning">Ce message disparaît de ton téléphone. Mais tes parents gardent leur copie.</string>
+    <string name="chat_warning_many">Ces messages disparaissent de ton téléphone. Mais tes parents gardent leur copie.</string>
+    <string name="chat_warning_all">Tous ces messages disparaissent de ton téléphone. Mais tes parents gardent leur copie.</string>
+    <string name="chat_keep">Non, je le garde</string>
+    <string name="chat_cancel">Annuler</string>
+    <string name="chat_confirm">Oui, effacer</string>
+    <string name="chat_react">Réagir avec %1$s</string>
+    <string name="chat_remove_reaction">Retirer ma réaction %1$s</string>
+    <string name="chat_reaction_by">%1$s · %2$s</string>
+    <string name="chat_emojis">Ajouter un smiley</string>
+    <string name="chat_recent">Derniers utilisés</string>
+    <string name="chat_recent_icon">🕘</string>
+    <string name="chat_no_recent">Choisis un smiley pour le retrouver ici.</string>
+    <string-array name="chat_reactions">
+        <item>❤️</item><item>👍</item><item>😂</item><item>🤲</item><item>😮</item>
+    </string-array>
+    <string-array name="chat_emoji_groups">
+        <item>faces</item>
+        <item>gestures</item>
+        <item>hearts</item>
+        <item>family</item>
+        <item>activities</item>
+        <item>nature</item>
+        <item>food</item>
+        <item>signs</item>
+    </string-array>
+    <string-array name="chat_emoji_labels">
+        <item>Smileys</item>
+        <item>Gestes</item>
+        <item>Cœurs</item>
+        <item>Famille et école</item>
+        <item>Activités</item>
+        <item>Nature</item>
+        <item>À table</item>
+        <item>Signes</item>
+    </string-array>
+    <string-array name="chat_emoji_data">
+        <item>😀 😃 😄 😁 😆 😅 😂 🤣 😊 🙂 😉 😍 🥰 😘 😋 😜 🤗 🤔 😎 🤩 🥳 😇 😴 😮 😳 😢 😭 😡 😱 🤒 🤧 🙄</item>
+        <item>👍 👎 👌 ✌️ 🤞 👏 🙌 🙏 💪 👋 🤝 ✋ 👉 👈 👆 👇 ☝️ ✊ 👊 🤙 🤟 🙋 🤷 🙅</item>
+        <item>❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💕 💖 💗 💓 💞 💘 💝 💔</item>
+        <item>👪 👩 👨 👧 👦 👶 👵 👴 🏠 🏫 🎒 📚 📖 ✏️ 📝 🚌 🚗 🚲 ⏰ 🛏️ 🛁 🍽️ 📱 🔑</item>
+        <item>⚽ 🏀 🎾 🏊 🚴 🛹 🎮 🧩 🎲 🎯 🎨 🎵 🎸 🎹 🎤 🎬 📺 📷 🎉 🎂 🎁 🎈 🏆 🥇</item>
+        <item>🐶 🐱 🐰 🐻 🐼 🦊 🐴 🦄 🐥 🐢 🐬 🦋 🐞 🌳 🌸 🌻 🌈 ☀️ 🌙 ⭐ ☁️ 🌧️ ❄️ ⛄</item>
+        <item>🍎 🍌 🍓 🍇 🍉 🥕 🥦 🍞 🧀 🍝 🍕 🍔 🍟 🥗 🍚 🍳 🥞 🍪 🍫 🍬 🍦 🍰 🥛 💧</item>
+        <item>✅ ❌ ❓ ❗ ⚠️ 🚫 🆗 💯 ✨ 🔥 ⚡ 💤 👀 🔔 🔕 ⏳ 🕐 📍 🔒 🔓 ➡️ ⬅️ ⬆️ ⬇️</item>
+    </string-array>
 </resources>

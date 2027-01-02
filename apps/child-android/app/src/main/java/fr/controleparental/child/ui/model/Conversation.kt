@@ -16,11 +16,46 @@ data class ChatMessageUi(
     /** Message de l'enfant : un parent l'a ouvert. Message d'un parent : l'enfant l'a ouvert. */
     val read: Boolean,
     val sentWhen: ParentMessages.When? = null,
-    /** Lot B3 : pièces jointes associées au message (images, courte vidéo, vocal, document). */
+    /** Horodatage PostgREST intact, notamment pour messages_hide_for_child. */
     val createdAt: String = ParentMessages.iso(sentAtMs),
+    val replyTo: String? = null,
+    val quote: Quote? = null,
+    val reactions: List<ChatReaction> = emptyList(),
     val sourceCommandId: String? = null,
     val attachments: List<MessageAttachments.AttachmentUi> = emptyList(),
 )
+
+data class Quote(val body: String, val mine: Boolean)
+data class ChatReaction(val emoji: String, val mine: Boolean)
+
+sealed interface HideMessages {
+    data class Selected(val ids: Set<String>) : HideMessages
+    data class Until(val createdAt: String) : HideMessages
+
+    fun includes(message: ChatMessageUi): Boolean = when (this) {
+        is Selected -> message.id in ids
+        is Until -> java.time.OffsetDateTime.parse(message.createdAt).toInstant() <=
+            java.time.OffsetDateTime.parse(createdAt).toInstant()
+    }
+}
+
+data class ChatFilter(
+    val query: String = "",
+    val unread: Boolean = false,
+    val files: Boolean = false,
+    val from: java.time.LocalDate? = null,
+    val until: java.time.LocalDate? = null,
+) {
+    fun matches(m: ChatMessageUi, openedUnread: Set<String>, zone: java.time.ZoneId): Boolean {
+        if (unread && (m.mine || (m.read && m.id !in openedUnread))) return false
+        if (files && m.attachments.none { !it.expired }) return false
+        val day = java.time.Instant.ofEpochMilli(m.sentAtMs).atZone(zone).toLocalDate()
+        if (from != null && day < from || until != null && day > until) return false
+        val word = query.trim()
+        return m.body.contains(word, ignoreCase = true) ||
+            m.attachments.any { it.fileName.contains(word, ignoreCase = true) }
+    }
+}
 
 data class ChatPage(val items: List<ChatMessageUi>, val more: Boolean, val modern: Boolean)
 
@@ -30,6 +65,10 @@ data class ChatUi(
     val more: Boolean = false,
     val loadingOlder: Boolean = false,
     val modern: Boolean = false,
+    val changing: Boolean = false,
+    val actionError: Int? = null,
+    val hideCount: Int = 0,
+    val invalidReply: Boolean = false,
     val openedUnread: Set<String> = emptySet(),
     val loaded: Boolean = false,
     /** Dernière lecture impossible (hors ligne) : on le dit, l'affichage reste. */
@@ -40,6 +79,15 @@ data class ChatUi(
     val sentText: String? = null,
     val sentCount: Int = 0,
 ) {
+    fun without(scope: HideMessages): ChatUi {
+        val remaining = items.filterNot(scope::includes)
+        val removed = (items - remaining.toSet()).map { it.id }.toSet()
+        return copy(
+            items = remaining.map { if (it.replyTo?.let(removed::contains) == true || scope is HideMessages.Until) it.copy(quote = null) else it },
+            openedUnread = openedUnread - removed, sentText = null, hideCount = hideCount + 1,
+        )
+    }
+
     val unread: Int get() = items.count { !it.mine && !it.read }
 
     /** Montré en grand, tout en haut : le dernier message d'un parent. */

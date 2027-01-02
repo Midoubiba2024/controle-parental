@@ -166,6 +166,7 @@ object Unenrollment {
         runCatching { fr.controleparental.child.compliance.CallConsentNotice.clear(context) }
         // Lot B1 : effacement de l'abonnement de réveil push (avec le jeton capturé avant vidage) et cache pièces jointes.
         runCatching { fr.controleparental.child.sync.DeviceWakeClient.unregister(context, previousEnrollment = previousEnrollment) }
+        context.getSharedPreferences("chat_emoji", Context.MODE_PRIVATE).edit().clear().apply()
         runCatching { java.io.File(context.cacheDir, "msg-capture").deleteRecursively() }
         // 5. Information visible, puis arrêt de la supervision (overlay masqué à l'arrêt).
         //    Reprise d'un démontage interrompu : le motif PERSISTÉ avec le drapeau fait
