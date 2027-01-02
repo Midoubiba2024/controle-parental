@@ -89,8 +89,10 @@ la dernière couleur est visible et le toucher donne les deux règles.
   allongements naturels calculés et 17 n’ont aucune couleur. L’interrupteur « Allongements
   naturels » dans la légende (allumé par défaut, local au téléphone) active ou coupe cette couche
   indépendamment.
-- Une portion de page par élément de liste dans la sourate ouverte. La navigation entre
-  pages, le plein écran et le compteur restent pour la suite.
+- **Mode de lecture local au téléphone** : « Défiler » (par défaut, une portion de page par élément
+  de liste) ou « Comme un livre » (pages de Médine tournées de gauche à droite, effet léger coupé
+  automatiquement si le système réduit les animations, défilement vertical dans la page en cas de
+  zoom). Le plein écran et le compteur restent pour la suite.
 
 Relancer `python -B outils/coran/tajwid.py` pour reproduire les repères et le rapport.
 Le script vérifie les empreintes des quatre sources et du CSV. Les couleurs, activées par
