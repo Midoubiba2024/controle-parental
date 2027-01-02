@@ -1,7 +1,7 @@
 /* =============================================================================
    Message cité par une réponse (messages.reply_to). S'il est plus ancien que le
-   fil chargé, il est lu à part par lots de 40 ; s'il n'existe plus, on écrit
-   « Message effacé ». Une panne passagère est réessayée automatiquement.
+   fil chargé, il est lu à part par lots de 40 en parallèle ; s'il n'existe plus,
+   on écrit « Message effacé ». Une panne passagère est réessayée automatiquement.
    ============================================================================= */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabase";
@@ -38,29 +38,37 @@ export function useCitedMessages(childId: string, messages: readonly Message[]) 
     let stale = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const ids = wanted.split(",");
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += CITED_CHUNK) chunks.push(ids.slice(i, i + CITED_CHUNK));
     const onOnline = () => {
       if (!stale) setRetryTick((n) => n + 1);
     };
 
-    void (async () => {
-      let failed = false;
-      for (let i = 0; i < ids.length; i += CITED_CHUNK) {
-        if (stale) return;
-        const chunk = ids.slice(i, i + CITED_CHUNK);
+    void Promise.all(
+      chunks.map(async (chunk) => {
         const { data, error } = await supabase.from("messages").select("*").eq("child_id", childId).in("id", chunk);
-        if (stale) return;
+        return { chunk, data, error };
+      }),
+    ).then((results) => {
+      if (stale) return;
+      let failed = false;
+      const updates: [string, Message | null][] = [];
+      for (const { chunk, data, error } of results) {
         if (error) {
           failed = true;
           continue;
         }
         const found = new Map(((data ?? []) as Message[]).map((m) => [m.id, m]));
+        for (const id of chunk) updates.push([id, found.get(id) ?? null]);
+      }
+      if (updates.length > 0) {
         setCache((cur) => {
           const next = new Map(cur.childId === childId ? cur.map : undefined);
-          for (const id of chunk) next.set(id, found.get(id) ?? null);
+          for (const [id, msg] of updates) next.set(id, msg);
           return { childId, map: next };
         });
       }
-      if (!failed || stale) return;
+      if (!failed) return;
       const delay = RETRY_DELAYS_MS[attempts.current];
       if (delay !== undefined) {
         attempts.current += 1;
@@ -69,7 +77,7 @@ export function useCitedMessages(childId: string, messages: readonly Message[]) 
         }, delay);
       }
       window.addEventListener("online", onOnline);
-    })();
+    });
 
     return () => {
       stale = true;

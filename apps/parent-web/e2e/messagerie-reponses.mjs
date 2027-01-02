@@ -283,6 +283,11 @@ try {
         { ...reaction("m-rep-0", "child", "telephone-de-lea", "❤️"), created_at: il(5 * JOUR) },
       ];
     });
+    s.rpc.message_react = ({ p_message, p_emoji }, tables) => {
+      tables.message_reactions = tables.message_reactions.filter((r) => !(r.message_id === p_message && r.user_id === USER.id));
+      if (p_emoji) tables.message_reactions.push(reaction(p_message, "parent", USER.id, p_emoji));
+      return null;
+    };
     s.tempsReel = true;
     // Coupure réseau passagère sur la 1re lecture des citations hors fenêtre et des réactions.
     const panneCitations = s.refuser((r) => r.nom === "GET messages" && r.params.get("id")?.startsWith("in."), { statut: 503, fois: 1 });
@@ -319,6 +324,17 @@ try {
       const m = /^in\.\(([^)]+)\)$/.exec(r.params.get("message_id") ?? "");
       assert.ok(m && m[1].split(",").length <= 40, `lot de réactions ≤ 40 (${r.params.get("message_id")})`);
     }
+
+    // Un clic sur une réaction ne déclenche qu'UNE lecture (sur ce seul message), sans relire les 8 lots.
+    const avantClic = s.recues("GET message_reactions").length;
+    await bulle(page, "m-rep-0").hover();
+    await actions(page, "m-rep-0").click();
+    await bulle(page, "m-rep-0").getByRole("button", { name: "Réagir avec 👍" }).click();
+    await bulle(page, "m-rep-0").getByRole("button", { name: /Retirer la vôtre/ }).waitFor();
+    const apresClic = s.recues("GET message_reactions").slice(avantClic);
+    assert.equal(apresClic.length, 1, `un clic sur une réaction ne doit relire qu'un message (${apresClic.length})`);
+    assert.equal(apresClic[0].params.get("message_id"), "eq.m-rep-0");
+    assert.match(await bulle(page, "m-rep-0").getByTestId("message-reactions").textContent(), /❤️[\s\S]*👍|👍[\s\S]*❤️/);
 
     // Message cité effacé avant l'envoi : invalid_reply_to retire la citation et informe le parent.
     await bulle(page, "m-rep-0").hover();

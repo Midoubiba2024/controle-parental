@@ -1,7 +1,8 @@
 /* =============================================================================
    Réactions aux messages de la conversation (docs/31-MESSAGERIE-ENFANT.md).
    Une réaction par personne et par message ; ni notification ni alerte.
-   Chargées par lots de 40 pour les messages affichés.
+   Chargées par lots de 40 en parallèle pour les messages affichés ; un clic sur
+   une réaction ne relit ensuite que ce message.
    Serveur antérieur à 0121 (table absente) : « available » reste faux, sans
    message d'erreur ; une coupure réseau passagère est réessayée automatiquement.
    ============================================================================= */
@@ -59,12 +60,15 @@ export function useMessageReactions(childId: string, messageIds: readonly string
       setState((cur) => (cur.childId === childId && cur.status === "available" ? { ...cur, rows: [] } : cur));
       return "ok";
     }
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += REACTIONS_CHUNK) chunks.push(ids.slice(i, i + REACTIONS_CHUNK));
+    const results = await Promise.all(
+      chunks.map((chunk) =>
+        supabase.from("message_reactions").select("*").eq("child_id", childId).in("message_id", chunk)),
+    );
+    if (turn !== latest.current || current.current !== childId) return "stale";
     const collected: MessageReaction[] = [];
-    for (let i = 0; i < ids.length; i += REACTIONS_CHUNK) {
-      const chunk = ids.slice(i, i + REACTIONS_CHUNK);
-      const { data, error } = await supabase.from("message_reactions").select("*")
-        .eq("child_id", childId).in("message_id", chunk);
-      if (turn !== latest.current || current.current !== childId) return "stale";
+    for (const { data, error } of results) {
       if (error) {
         if (isMissingTable(error)) {
           setState({ childId, status: "missing", rows: [] });
@@ -141,12 +145,21 @@ export function useMessageReactions(childId: string, messageIds: readonly string
     return () => { void supabase.removeChannel(channel); };
   }, [available, childId]);
 
-  /** Pose, remplace ou (emoji = null) retire sa réaction. */
+  /** Pose, remplace ou (emoji = null) retire sa réaction, puis ne relit que ce message. */
   const react = useCallback(async (messageId: string, emoji: string | null) => {
     const { error } = await supabase.rpc("message_react", { p_message: messageId, p_emoji: emoji });
-    if (!error) await fetchForIds(idsRef.current);
+    if (!error) {
+      const { data, error: readErr } = await supabase.from("message_reactions").select("*")
+        .eq("child_id", childId).eq("message_id", messageId);
+      if (!readErr && current.current === childId) {
+        const fresh = (data ?? []) as MessageReaction[];
+        setState((cur) => (cur.childId === childId && cur.status === "available"
+          ? { ...cur, rows: [...cur.rows.filter((r) => r.message_id !== messageId), ...fresh] }
+          : cur));
+      }
+    }
     return error;
-  }, [fetchForIds]);
+  }, [childId]);
 
   return { available, rows: available ? state.rows : [], reload, react };
 }
