@@ -9,6 +9,10 @@ package fr.controleparental.child.filter
  * jusqu'au redémarrage. Avant le LOT 23, rien ne surveillait que le tunnel SERVAIT
  * encore : la veille ne regardait que « établi ou pas ».
  *
+ * Toutes les durées sont en temps ÉVEILLÉ ([AwakeClock]) : un téléphone qui dort n'est
+ * pas une panne. Si Android a gelé l'application entière, la veille a été gelée avec le
+ * fil de lecture : elle ne conclut rien à son premier passage ([monitorWasFrozen]).
+ *
  * Le service relève des FAITS toutes les [CHECK_EVERY_MS] ; cette politique décide :
  *   * boucle de lecture figée → relancer un fil de lecture sur le même tunnel ; boucle
  *     morte (sortie sur erreurs) → reconstruire le tunnel (fermer + rétablir, le
@@ -31,6 +35,8 @@ object TunnelHealthPolicy {
     const val CHECK_EVERY_MS = 15_000L
     /** La boucle de lecture « bat » au moins toutes les POLL_MS (1 s) ; au-delà, elle est figée. */
     const val LOOP_STALE_MS = 10_000L
+    /** Veille en retard de plus que cela sur sa cadence : elle a été gelée, elle aussi. */
+    const val MONITOR_LATE_MS = 5_000L
     const val MIN_FAILURES = 3
     const val UPSTREAM_DOWN_MS = 30_000L
     /** Après une reconstruction pour l'amont, délai laissé avant de conclure à l'échec. */
@@ -43,8 +49,10 @@ object TunnelHealthPolicy {
         val nowMs: Long,
         /** Le fil de lecture n'est pas sorti de sa boucle. */
         val loopAlive: Boolean,
-        /** Dernier « battement » de la boucle de lecture. */
-        val lastLoopBeatMs: Long,
+        /** Temps éveillé écoulé depuis le dernier « battement » de la boucle de lecture. */
+        val loopSilentMs: Long,
+        /** Temps éveillé écoulé depuis la fin du passage précédent de la veille. */
+        val monitorRestMs: Long,
         /** Dernière réponse valable de l'amont (ou début de l'épisode). */
         val upstreamOkMs: Long,
         /** Échecs COMPLETS (aucun serveur n'a répondu) depuis. */
@@ -88,13 +96,20 @@ object TunnelHealthPolicy {
      */
     fun loopRepair(loopAlive: Boolean): LoopRepair = if (loopAlive) LoopRepair.RESTART_READER else LoopRepair.REESTABLISH
 
-    fun loopHealthy(f: Facts): Boolean = f.loopAlive && f.nowMs - f.lastLoopBeatMs in 0 until LOOP_STALE_MS
+    fun loopHealthy(f: Facts): Boolean = f.loopAlive && f.loopSilentMs in 0 until LOOP_STALE_MS
+
+    /**
+     * La veille passe bien après l'heure prévue : Android avait gelé l'application, fil de
+     * lecture compris. Son silence ne prouve rien ; le passage suivant, à l'heure, tranchera.
+     */
+    fun monitorWasFrozen(f: Facts): Boolean = f.monitorRestMs >= CHECK_EVERY_MS + MONITOR_LATE_MS
 
     fun upstreamDown(f: Facts): Boolean =
         f.upstreamFailures >= MIN_FAILURES && f.nowMs - f.upstreamOkMs >= UPSTREAM_DOWN_MS
 
     fun decide(f: Facts): Action {
         if (!loopHealthy(f)) {
+            if (f.loopAlive && monitorWasFrozen(f)) return Action.OK
             return if (f.recentLoopRebuilds < MAX_LOOP_REBUILDS || f.lockdown) Action.REBUILD_LOOP else Action.SUSPEND
         }
         if (!upstreamDown(f)) {
