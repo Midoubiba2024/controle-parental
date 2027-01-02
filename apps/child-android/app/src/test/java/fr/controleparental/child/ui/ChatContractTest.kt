@@ -115,4 +115,13 @@ class ChatContractTest {
         // Lors d'une revalidation qui ne renvoie plus m0, m0 est bien signalé disparu.
         assertEquals(listOf("m2", "m0"), Conversation.disappeared(before, listOf(m3, m1), page, older = false, opening = false, revalidatedOlderIds = emptySet()).map { it.id })
     }
+
+    @Test fun `actionError reste affiché au moins 8 s sauf si des messages ont disparu`() {
+        val err = 42
+        assertNull(Conversation.actionErrorAfterRead(null, 1_000L, 2_000L, disappeared = false))
+        assertEquals(err, Conversation.actionErrorAfterRead(err, 1_000L, 1_500L, disappeared = false))
+        assertEquals(err, Conversation.actionErrorAfterRead(err, 1_000L, 8_999L, disappeared = false))
+        assertNull(Conversation.actionErrorAfterRead(err, 1_000L, 9_000L, disappeared = false))
+        assertNull(Conversation.actionErrorAfterRead(err, 1_000L, 1_100L, disappeared = true))
+    }
 }

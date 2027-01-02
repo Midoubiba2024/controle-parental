@@ -323,6 +323,7 @@ fun MyDataScreen(
     val chatLifecycle = @Suppress("DEPRECATION") androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     var legacy by remember { mutableStateOf(false) }
     var lastOlderRevalidatedAtMs by remember { mutableLongStateOf(0L) }
+    var actionErrorAtMs by remember { mutableLongStateOf(0L) }
     val chatLock = remember { Mutex() }
     fun cancelRemovedNotifications(removed: List<fr.controleparental.child.ui.model.ChatMessageUi>) {
         if (removed.isEmpty()) return
@@ -336,7 +337,7 @@ fun MyDataScreen(
         }
         nm.cancel(NotificationGroups.SUMMARY_TAG, NotificationIds.PARENT_MESSAGE_COMMAND)
     }
-    suspend fun readMessages(older: Boolean = false, opening: Boolean = false, clearError: Boolean = true) = chatLock.withLock {
+    suspend fun readMessages(older: Boolean = false, opening: Boolean = false) = chatLock.withLock {
         val beforeItems = chat.items
         val before = if (older) beforeItems.lastOrNull() else null
         // Onglet quitté en pleine lecture : ce n'est pas une panne de réseau.
@@ -377,12 +378,16 @@ fun MyDataScreen(
         val opened = if (tab == ChildTab.MESSAGES) {
             ((if (opening) emptySet() else chat.openedUnread) + unread.map { it.id }).intersect(items.map { it.id }.toSet())
         } else emptySet()
+        val keptError = Conversation.actionErrorAfterRead(
+            chat.actionError, actionErrorAtMs, nowElapsed, disappeared.isNotEmpty(),
+        )
+        if (keptError == null) actionErrorAtMs = 0L
         chat = chat.copy(
             items = items, loaded = true, offline = false, loadingOlder = false,
             modern = page.modern && !legacy,
             more = if (!older && previous.isNotEmpty()) chat.more else page.more,
             openedUnread = opened,
-            actionError = if (clearError) null else chat.actionError,
+            actionError = keptError,
         )
         if (tab != ChildTab.MESSAGES || unread.isEmpty()) return@withLock
         val ids = unread.map { it.id }.toSet()
@@ -1105,6 +1110,7 @@ fun MyDataScreen(
             val id = unsentId?.takeIf { unsentKey == retryKey } ?: UUID.randomUUID().toString()
             unsentId = id
             unsentKey = retryKey
+            actionErrorAtMs = 0L
             chat = chat.copy(sending = true, sendFailed = false, invalidReply = false, actionError = null)
             scope.launch {
                 val result = runCatching { messageClient.postMessage(context, id, text, files, replyTo) }.getOrNull()
@@ -1129,9 +1135,9 @@ fun MyDataScreen(
 
         private fun change(target: HideMessages?, id: String?, emoji: String?) {
             if (!chat.modern || chat.changing || chat.sending) return
+            actionErrorAtMs = 0L
             chat = chat.copy(changing = true, actionError = null)
             scope.launch {
-                var succeeded = false
                 chatLock.withLock {
                     val result = runCatching {
                         if (target != null) messageClient.hide(target)
@@ -1139,7 +1145,6 @@ fun MyDataScreen(
                     }.getOrNull()
                     if (result is SupabaseClient.GetResult.Ok &&
                         (target == null || result.body.trim().toIntOrNull() != null)) {
-                        succeeded = true
                         if (target != null) {
                             val removed = chat.items.filter(target::includes)
                             chat = chat.without(target)
@@ -1160,6 +1165,7 @@ fun MyDataScreen(
                         val code = (result as? SupabaseClient.GetResult.Error)?.code.orEmpty()
                         val missingRpc = Conversation.isMissingRpcError(code)
                         if (missingRpc) legacy = true
+                        actionErrorAtMs = BootClock.elapsedMs()
                         chat = chat.copy(modern = chat.modern && !legacy, actionError = when {
                             missingRpc -> R.string.chat_legacy
                             "42501" in code -> R.string.chat_forbidden
@@ -1171,7 +1177,7 @@ fun MyDataScreen(
                     }
                     chat = chat.copy(changing = false)
                 }
-                readMessages(clearError = succeeded)
+                readMessages()
             }
         }
 

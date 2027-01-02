@@ -102,6 +102,23 @@ object Conversation {
     const val MAX_SHOWN = 50
     const val MAX_TEXT = 500
     const val REVALIDATE_OLDER_MS = 60_000L
+    const val ERROR_MIN_SHOW_MS = 8_000L
+
+    /**
+     * Erreur d'action à garder après une lecture réussie : effacée seulement si des messages
+     * ont réellement disparu (masquage abouti malgré la coupure), ou si elle est affichée
+     * depuis au moins [ERROR_MIN_SHOW_MS].
+     */
+    fun actionErrorAfterRead(
+        currentError: Int?,
+        errorShownAtMs: Long,
+        nowMs: Long,
+        disappeared: Boolean,
+    ): Int? {
+        if (currentError == null) return null
+        if (disappeared || (errorShownAtMs > 0L && nowMs - errorShownAtMs >= ERROR_MIN_SHOW_MS)) return null
+        return currentError
+    }
 
     /** Fil et messages venus d'une commande, sans doublon, du plus récent au plus ancien. */
     fun merge(thread: List<ChatMessageUi>, commands: List<ChatMessageUi>): List<ChatMessageUi> =
