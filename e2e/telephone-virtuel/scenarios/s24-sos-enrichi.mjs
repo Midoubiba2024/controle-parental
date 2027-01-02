@@ -217,8 +217,8 @@ export default {
         const brut = recu.toString("latin1");
         exiger(!brut.includes("Exif") && !brut.includes("POSITION-FICTIVE"), "Des métadonnées EXIF sont encore dans la photo envoyée.");
         exiger(Math.max(photo.width, photo.height) <= 1600, `Photo non réduite : ${photo.width}×${photo.height}.`);
-        const journal = await base.compter("public.audit_log", `action = 'view.sos_photo' and subject_child_id = '${cible.enfantId}'`);
-        exiger(journal >= 1, "La consultation de la photo n'est pas inscrite au journal.");
+        const consultations = await base.compter("public.audit_log", `action = 'view.sos_photo' and subject_child_id = '${cible.enfantId}'`);
+        exiger(consultations >= 1, "La consultation de la photo n'est pas inscrite au journal.");
         const sms = await jusqua(async () => {
           await tick();
           return relais.recus({ canal: "sms", a: NUMERO, depuis: t0 }).find((m) => /photo/.test(m.texte ?? ""));

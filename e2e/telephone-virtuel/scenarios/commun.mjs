@@ -106,6 +106,24 @@ export async function notificationSupervision(tel) {
   return (await tel.notifications(APPLI)).find((n) => n.numero === 1001) ?? null;
 }
 
+/**
+ * Rouvre l'appli et attend un relevé complet, postérieur à cet appel. L'appli est arrêtée de force :
+ * si cela coupe un envoi déjà reçu par le serveur, elle le renvoie à l'identique au démarrage
+ * (jamais de doublon), et aucune ligne NOUVELLE n'arrive. Une seconde ouverture lève ce cas ; elle
+ * est écrite dans le journal, pour ne jamais passer inaperçue.
+ */
+export async function collecteComplete({ tel, base, journal }, appareilId, { delai = 75_000, apresOuverture = async () => {} } = {}) {
+  const debut = await base.maintenant();
+  const recue = async () => (await base.compter("public.device_status", `device_id = '${appareilId}' and created_at > '${debut}' and battery_level is not null`)) > 0;
+  await tel.relancerAppli();
+  await apresOuverture();
+  try { await jusqua(recue, { delai: 45_000, pas: 3_000, quoi: "une collecte complète" }); return; }
+  catch (e) { journal?.(`      collecte complète absente après une ouverture, seconde ouverture : ${e.message}`); }
+  await tel.relancerAppli();
+  await apresOuverture();
+  await jusqua(recue, { delai, pas: 3_000, quoi: "une collecte complète, après deux ouvertures de l'appli" });
+}
+
 /** Ouvre le volet, vérifie que la notification de supervision s'y LIT, capture, referme. */
 export async function supervisionLisibleDansLeVolet(tel, nomCapture, legende) {
   await tel.ouvrirVolet();

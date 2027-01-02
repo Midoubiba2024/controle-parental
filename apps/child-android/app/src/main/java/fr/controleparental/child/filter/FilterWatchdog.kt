@@ -68,7 +68,7 @@ object FilterWatchdog {
         if (LocalDnsVpnService.isActive) {
             lastReported = null
             // Le service se surveille lui-même ; on vérifie seulement que sa veille passe encore.
-            val t = SystemClock.elapsedRealtime()
+            val t = AwakeClock.now()
             if (WatchdogPolicy.shouldHealMonitor(t, LocalDnsVpnService.lastMonitorTickAt, lastHeal)) {
                 lastHeal = t
                 LocalDnsVpnService.heal(context.applicationContext)
