@@ -555,8 +555,15 @@ private fun CoranChip(text: String, selected: Boolean, modifier: Modifier = Modi
     )
 }
 
-/** Numéro de l'aya en chiffres arabes : la police l'entoure de son ornement. */
-internal fun ayaMark(aya: Int): String = aya.toString().map { '\u0660' + (it - '0') }.joinToString("")
+/**
+ * Numéro de l'aya en chiffres arabes : la police l'entoure de son ornement (un seul dessin par numéro).
+ *
+ * Les chiffres gardent leur ordre (« ١ » puis « ٣ » pour 13), mais sont mis en page de droite à gauche
+ * (U+202E … U+202C, invisibles) : laissés de gauche à droite, un HarfBuzz antérieur à 2.8.2
+ * (anciens Android) les retourne et la police dessine 31 à la place de 13.
+ */
+internal fun ayaMark(aya: Int): String =
+    aya.toString().map { '\u0660' + (it - '0') }.joinToString("", prefix = "\u202E", postfix = "\u202C")
 
 /** Texte arabe dans la police du Coran : lignes hautes, pour que les voyelles ne se touchent pas. */
 @Composable
