@@ -242,6 +242,9 @@ class CoranTabTest {
 
         // L'interrupteur dans la légende est allumé par défaut et désactivable indépendamment.
         compose.onNodeWithTag("coran-tajwid").performClick()
+        compose.onNodeWithText(contexte.getString(R.string.coran_natural_madd_hint)).assertIsDisplayed()
+        compose.onNodeWithText(contexte.getString(R.string.coran_legend_hint)).assertIsDisplayed()
+        assertTrue(contexte.getString(R.string.coran_natural_madd_hint).contains("\u2067ا\u00A0و\u00A0ي\u2069"))
         compose.onNodeWithTag("coran-madd-naturel").assertIsDisplayed().assertIsOn().performClick().assertIsOff()
         compose.onNodeWithTag("coran-fermer-legende").performClick()
         assertTrue(!ui!!.naturalMadd)

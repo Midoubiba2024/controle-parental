@@ -79,11 +79,12 @@ class CoranLibraryTest {
     fun chaqueAyaDuParagrapheAfficheConserveTousLesOctetsDuCsv() {
         val lignes = File(assets, "hafs-texte.csv").readLines().drop(1)
         val reperes = File(assets, "hafs-reperes.txt").readBytes()
-        assertEquals("0ee86dcd5274ff22ad2b1941de54d3b4b2e1854c05a40c8fd677ce3bef6525a1", empreinte("SHA-256", reperes))
+        assertEquals("6ebac281a5dcec2936a5f7d81a5d6d08dbca6e691763a785582ba58989e877d2", empreinte("SHA-256", reperes))
         assertEquals(listOf("Al-Fatiha", "Al-Baqara", "An-Nisa"), listOf(1, 2, 4).map { index.sura(it).phonetic })
         assertTrue(index.suras.all { it.phonetic.matches(Regex("[a-zA-Z '-]+")) })
         var rang = 0
-        var sansCouleur = 0
+        var sansRegleSource = 0
+        var sansAucuneCouleur = 0
         val pages = mutableSetOf<Int>()
         for (s in index.suras) for (portion in coran.pages(s)) {
             val page = CoranPage(coran, s.number, portion)
@@ -99,12 +100,16 @@ class CoranLibraryTest {
                 val original = lignes[rang++].split('"')[7]
                 assertArrayEquals(ref.toString(), original.toByteArray(), affiche.text.substring(aya.start, aya.textEnd).toByteArray())
                 val marques = coran.marks(ref)
-                if (marques.spans.isEmpty()) sansCouleur++
+                if (marques.spans.isEmpty()) {
+                    sansRegleSource++
+                    if (marques.naturalMadd.isEmpty()) sansAucuneCouleur++
+                }
                 pages += marques.page
             }
         }
         assertEquals(6236, rang)
-        assertEquals(283, sansCouleur)
+        assertEquals(63, sansRegleSource)
+        assertEquals(17, sansAucuneCouleur)
         assertEquals((1..604).toList(), pages.toList())
     }
 
@@ -144,6 +149,45 @@ class CoranLibraryTest {
             }
         }
         assertEquals(27016, totalNaturel)
+    }
+
+    @Test
+    fun couleursPartiellesSurLesAyasIncertainesEtControleDes32NonAlignees() {
+        // Désaccords partiels : seules les règles où les deux sources concordent mot à mot sont colorées.
+        assertEquals(listOf(Tajwid.IQLAB, Tajwid.IKHFA, Tajwid.STOP), coran.marks(AyaRef(2, 18)).spans.map { it.rule })
+        assertEquals(listOf(Tajwid.MADD_2), coran.marks(AyaRef(78, 22)).spans.map { it.rule })
+        assertEquals(10, coran.marks(AyaRef(32, 3)).spans.size)
+
+        // Alignements partiels : mots alignés colorés (ex. 96:19 : وَٱقۡتَرِب coloré, وَٱسۡجُدۡۤ omis).
+        assertEquals(listOf(Tajwid.SILENT, Tajwid.QALQALA, Tajwid.QALQALA), coran.marks(AyaRef(96, 19)).spans.map { it.rule })
+        val alaq19 = coran.text(AyaRef(96, 19))
+        val sajdahWord = alaq19.indexOf("وَٱسۡجُدۡۤ")
+        assertTrue(sajdahWord >= 0)
+        assertTrue(coran.marks(AyaRef(96, 19)).spans.none { it.start in sajdahWord until (sajdahWord + "وَٱسۡجُدۡۤ".length) })
+
+        // Les 32 ayas à alignement global refusé (non recoupées intégralement avec cpfair pour N) :
+        // leur nombre est fixé et aucun repère N n'y tombe sur une lettre portant un signe hors pause.
+        val alignementPartiel32 = listOf(
+            AyaRef(2, 72), AyaRef(2, 181), AyaRef(7, 206), AyaRef(8, 6), AyaRef(12, 11), AyaRef(12, 39),
+            AyaRef(12, 41), AyaRef(13, 15), AyaRef(13, 37), AyaRef(15, 7), AyaRef(16, 49), AyaRef(17, 7),
+            AyaRef(17, 107), AyaRef(18, 1), AyaRef(19, 58), AyaRef(22, 18), AyaRef(22, 77), AyaRef(25, 60),
+            AyaRef(27, 20), AyaRef(27, 25), AyaRef(32, 15), AyaRef(36, 22), AyaRef(36, 52), AyaRef(38, 24),
+            AyaRef(41, 37), AyaRef(52, 37), AyaRef(53, 62), AyaRef(69, 28), AyaRef(75, 27), AyaRef(83, 14),
+            AyaRef(84, 21), AyaRef(96, 19),
+        )
+        assertEquals(32, alignementPartiel32.size)
+        val pauses = setOf('\u06D6', '\u06D7', '\u06D8', '\u06DA', '\u06DB')
+        for (ref in alignementPartiel32) {
+            val texte = coran.text(ref)
+            val marques = coran.marks(ref)
+            assertTrue("règles en accord attendues pour $ref", marques.spans.isNotEmpty())
+            for (n in marques.naturalMadd) {
+                assertTrue("$ref lettre ${texte[n.start]}", texte[n.start] in "اوي")
+                for (i in (n.start + 1) until n.end) {
+                    assertTrue("$ref signe inattendu U+%04X".format(texte[i].code), texte[i] in pauses)
+                }
+            }
+        }
     }
 
     @Test

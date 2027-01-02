@@ -558,8 +558,9 @@
     <string name="coran_tajwid">Tajwid</string>
     <string name="coran_colors">Couleurs du tajwid</string>
     <string name="coran_natural_madd">Allongements naturels</string>
-    <string name="coran_natural_madd_hint">Allongements de 2 temps portés par ا و ي (couche calculée selon la règle classique).</string>
-    <string name="coran_legend_hint">Touche une lettre en couleur pour voir sa règle. Certaines ayas restent sans couleur.</string>
+    <!-- Les trois lettres arabes sont isolées (RLI/PDI) et liées par des espaces insécables. -->
+    <string name="coran_natural_madd_hint">Les lettres \u2067ا\u00A0و\u00A0ي\u2069 que tu allonges 2 temps.</string>
+    <string name="coran_legend_hint">Touche une lettre en couleur pour voir sa règle. Certaines ayas n\'ont pas encore toutes leurs couleurs.</string>
     <string name="coran_legend_close">Fermer</string>
     <string name="coran_madd2">مد طبيعي · Allonge 2 temps</string>
     <string name="coran_madd45">مد متصل أو منفصل · Allonge 4 ou 5 temps</string>
