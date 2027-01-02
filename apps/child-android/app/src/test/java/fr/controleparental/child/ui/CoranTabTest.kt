@@ -5,12 +5,15 @@ import android.graphics.BitmapFactory
 import android.provider.Settings
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -30,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -334,6 +338,119 @@ class CoranTabTest {
         } finally {
             Settings.Global.putFloat(contexte.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, avant)
         }
+    }
+
+    @Test
+    fun boutonModeDansLaRangeeDuHautGardeLaHauteurDeLectureEtLaDerniereLigneDeLaFatiha() {
+        afficher(CoranFixtures.ui().copy(open = 1))
+        val bouton = compose.onNodeWithTag("coran-mode-livre-lecteur").assertIsDisplayed().fetchSemanticsNode()
+        val retour = compose.onNodeWithTag("coran-retour").assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(listOf(contexte.getString(R.string.coran_mode_switch_book)), bouton.config[SemanticsProperties.ContentDescription])
+        assertEquals(contexte.getString(R.string.coran_mode_scroll), bouton.config[SemanticsProperties.StateDescription])
+        assertTrue(bouton.boundsInRoot.width >= 48f && bouton.boundsInRoot.height >= 48f)
+        // Même rangée unique que « Sourates », sans agrandir la barre du haut ni le panneau d'écoute.
+        assertEquals(retour.boundsInRoot.top, bouton.boundsInRoot.top, 1f)
+        assertEquals(retour.boundsInRoot.bottom, bouton.boundsInRoot.bottom, 1f)
+
+        val lecture = compose.onNodeWithTag("coran-lecture").fetchSemanticsNode().boundsInRoot
+        val paragraphe = compose.onNodeWithTag("coran-paragraphe-1").fetchSemanticsNode().boundsInRoot
+        assertEquals(retour.boundsInRoot.bottom, lecture.top, 1f)
+        assertTrue("hauteur de lecture préservée : ${lecture.height}", lecture.height >= 400f)
+        val mises = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-aya-1").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(mises) }
+        val rendu = mises.single()
+        val derniereLigneBas = paragraphe.top + rendu.getLineBottom(rendu.lineCount - 1)
+        assertTrue("dernière ligne de la Fatiha visible ($derniereLigneBas <= ${lecture.bottom})", derniereLigneBas <= lecture.bottom)
+    }
+
+    @Test
+    fun boutonModeResteSurUneLigneA200Pourcent() {
+        ui = CoranFixtures.ui().copy(open = 1)
+        compose.setContent {
+            ChildTheme {
+                val d = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) {
+                    CoranTab(ui!!, gestes)
+                }
+            }
+        }
+        compose.waitForIdle()
+        val bouton = compose.onNodeWithTag("coran-mode-livre-lecteur").assertIsDisplayed().fetchSemanticsNode()
+        val retour = compose.onNodeWithTag("coran-retour").assertIsDisplayed().fetchSemanticsNode()
+        val lecture = compose.onNodeWithTag("coran-lecture").fetchSemanticsNode().boundsInRoot
+        assertEquals(retour.boundsInRoot.top, bouton.boundsInRoot.top, 1f)
+        assertEquals(retour.boundsInRoot.bottom, bouton.boundsInRoot.bottom, 1f)
+        assertEquals(retour.boundsInRoot.bottom, lecture.top, 1f)
+        assertTrue(bouton.boundsInRoot.width >= 48f && bouton.boundsInRoot.height >= 48f)
+    }
+
+    @Test
+    fun toucherUneAyaVisibleEnModeLivreNeFaitPasSauterLaPage() {
+        // Aya 4 de la Fatiha (une ligne au milieu de l'écran, > 200 px sous le haut) : ne doit pas sauter.
+        afficher(CoranFixtures.ui().copy(open = 1, bookMode = true, textSize = 36))
+        val contenu = compose.onNodeWithTag("coran-page-contenu-0")
+        val scrollAvant = contenu.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val boiteAvant = compose.onNodeWithTag("coran-aya-4").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("aya 4 bien au-delà de 200 px : ${boiteAvant.top}", boiteAvant.top > 200f)
+        compose.onNodeWithTag("coran-aya-4").performClick()
+        compose.waitForIdle()
+        val scrollApres = contenu.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val boiteApres = compose.onNodeWithTag("coran-aya-4").fetchSemanticsNode().boundsInRoot
+        assertEquals(4..4, ui!!.selection)
+        assertEquals(scrollAvant, scrollApres, 0.5f)
+        assertEquals(boiteAvant.top, boiteApres.top, 1f)
+    }
+
+    @Test
+    fun changerDeModeGardeLaPageLueDansLesDeuxSens() {
+        afficher(CoranFixtures.ui().copy(open = 2, bookMode = false))
+        val pagesBaqara = ui!!.library!!.pages(ui!!.index.sura(2)).size
+        // 1. Défiler -> Comme un livre (sans aya choisie) : reste sur la 3e page de la sourate (page 4 du mushaf).
+        compose.onNodeWithTag("coran-lecture").performScrollToIndex(3)
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-mode-livre-lecteur").performClick()
+        compose.waitForIdle()
+        assertTrue(ui!!.bookMode)
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 4, 3, pagesBaqara))
+        compose.onNodeWithTag("coran-aya-17").assertIsDisplayed()
+
+        // 2. Comme un livre -> Défiler (sans aya choisie) : avance d'une page (page 5 = ayas 25..29) puis repasse en Défiler.
+        compose.onNodeWithTag("coran-page-suivante").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("coran-numero-page").assertTextEquals(contexte.getString(R.string.coran_page_position, 5, 4, pagesBaqara))
+        compose.onNodeWithTag("coran-mode-livre-lecteur").performClick()
+        compose.waitForIdle()
+        assertTrue(!ui!!.bookMode)
+        assertEquals(1, combien("coran-aya-25"))
+    }
+
+    @Test
+    fun modeLivreProposeLaSourateSuivanteEtPrecedenteSansLaChargerSeule() {
+        afficher(CoranFixtures.ui().copy(open = 1, bookMode = true))
+        // Sourate 1 : pas de précédente, suivante = Al-Baqara proposée sans chargement automatique.
+        assertEquals(0, combien("coran-sourate-precedente"))
+        compose.onNodeWithTag("coran-sourate-suivante").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Al-Baqara", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("البقرة", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(1, ui!!.open)
+
+        compose.onNodeWithTag("coran-sourate-suivante").performClick()
+        compose.waitForIdle()
+        assertEquals(2, ui!!.open)
+        // Sourate 2, page 1 : précédente = Al-Fatiha proposée, suivante pas encore affichée.
+        compose.onNodeWithTag("coran-sourate-precedente").assertIsDisplayed()
+        compose.onNodeWithText("Al-Fatiha", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, combien("coran-sourate-suivante"))
+
+        compose.onNodeWithTag("coran-sourate-precedente").performClick()
+        compose.waitForIdle()
+        assertEquals(1, ui!!.open)
+
+        // Sourate 114 : précédente proposée, pas de suivante.
+        ui = ui!!.copy(open = 114, selection = null)
+        compose.waitForIdle()
+        assertEquals(1, combien("coran-sourate-precedente"))
+        assertEquals(0, combien("coran-sourate-suivante"))
     }
 
     private fun combien(repere: String) = compose.onAllNodesWithTag(repere, useUnmergedTree = true).fetchSemanticsNodes().size
