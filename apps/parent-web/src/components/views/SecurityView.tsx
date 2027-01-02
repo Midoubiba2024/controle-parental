@@ -492,8 +492,8 @@ function AlertsCard({ familyId, child, loc }: {
       <h2>{t("views.security.alerts.title")}{unseen.length > 0 && <> <span className="muted small">{t("views.security.alerts.unseen", { count: unseen.length })}</span></>}</h2>
       <EraseBar kind="battery" familyId={familyId} child={child} sel={sel} onErased={onErased}
         filtered={status === "unread" && unseen.length < loc.alerts.length} />
-      <ReadFilter value={status} onChange={setStatus}
-        all={t("views.alerts.filterAll")} unread={t("views.alerts.filterUnread")} />
+      {loc.alerts.length > 0 && <ReadFilter value={status} onChange={setStatus}
+        all={t("views.alerts.filterAll")} unread={t("views.alerts.filterUnread")} />}
       {shown.length === 0 ? (
         loc.alerts.length > 0 && <EmptyState icon={Check} title={t("views.alerts.emptyUnreadTitle")} hint={t("views.alerts.emptyUnreadHint")} />
       ) : <div className="tbl-wrap"><table className="tbl compact">
