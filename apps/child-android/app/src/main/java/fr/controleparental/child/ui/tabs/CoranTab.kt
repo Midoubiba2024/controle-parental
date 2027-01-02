@@ -703,9 +703,11 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val idlePrompt = now.step == ListeningStep.IDLE && chosen == null
+            val fullChooseHint = stringResource(R.string.coran_choose_hint)
             val status = when (now.step) {
                 ListeningStep.IDLE -> when {
-                    chosen == null -> stringResource(R.string.coran_choose_hint)
+                    chosen == null -> stringResource(R.string.coran_choose_hint_short)
                     chosen.first == chosen.last -> stringResource(R.string.coran_chosen_one, chosen.first)
                     else -> stringResource(R.string.coran_chosen_many, chosen.first, chosen.last)
                 }
@@ -723,7 +725,10 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
                     Text(
                         status, style = MaterialTheme.typography.labelMedium,
                         color = if (now.step == ListeningStep.YOUR_TURN) c.successInk else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("coran-etat").semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.testTag("coran-etat").semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            if (idlePrompt) contentDescription = fullChooseHint
+                        },
                     )
                     for (rule in rules) RuleLabel(rule)
                     if (wide && ui.colors && rules.isEmpty()) BookColorKey()

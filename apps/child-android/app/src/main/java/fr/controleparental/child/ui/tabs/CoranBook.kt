@@ -24,11 +24,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.TextButton
 import fr.controleparental.child.ui.components.SectionDivider
 import androidx.compose.foundation.layout.padding
@@ -234,7 +238,7 @@ internal fun BookReader(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 PageArrow(true, hasNext, if (hasNext && !tight) number(current + step) else null) { turn(1) }
                 Text(
-                    indicator, style = MaterialTheme.typography.labelMedium, color = c.inkSecondary,
+                    indicator, style = MaterialTheme.typography.labelMedium.capped(), color = c.inkSecondary,
                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).testTag("coran-numero-page").semantics { liveRegion = LiveRegionMode.Polite },
                 )
@@ -274,7 +278,8 @@ private fun BookPage(
     var scrollOrigin by remember { mutableStateOf(Offset.Zero) }
     var paragraphOrigin by remember { mutableStateOf(Offset.Zero) }
     val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
-    val moreBelow = pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE && pageScroll.value < pageScroll.maxValue - 4
+    val scrollable = pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE
+    val moreBelow = scrollable && pageScroll.value < pageScroll.maxValue - 4
 
     // En cas de zoom dans la page, ne défiler QUE si l'aya sort vraiment de la fenêtre visible.
     LaunchedEffect(target, layout, pageIndex, visible) {
@@ -297,7 +302,7 @@ private fun BookPage(
 
     Column(Modifier.fillMaxSize()) {
         SelectionSurface(
-            Modifier.weight(1f).fillMaxWidth().drawWithContent {
+            Modifier.weight(1f).fillMaxWidth().testTag("coran-page-zone-$pageIndex").drawWithContent {
                 drawContent()
                 if (pageScroll.maxValue > 0 && pageScroll.maxValue < Int.MAX_VALUE) {
                     val track = size.height - 24.dp.toPx()
@@ -358,28 +363,53 @@ private fun BookPage(
                 }
             }
         }
-        if (moreBelow) {
+        if (scrollable) {
             val hint = stringResource(R.string.coran_page_more, mushaf)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button) {
-                        val step = (pageScroll.viewportSize * 0.6f).coerceAtLeast(120f)
-                        scope.launch {
-                            if (reducedMotion) pageScroll.scrollBy(step) else pageScroll.animateScrollBy(step)
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .testTag("coran-suite-page"),
+                    .alpha(if (moreBelow) 1f else 0f)
+                    .then(
+                        if (moreBelow) {
+                            Modifier
+                                .clickable(role = Role.Button) {
+                                    val step = (pageScroll.viewportSize * 0.6f).coerceAtLeast(120f)
+                                    scope.launch {
+                                        if (reducedMotion) pageScroll.scrollBy(step) else pageScroll.animateScrollBy(step)
+                                    }
+                                }
+                                .testTag("coran-suite-page")
+                        } else {
+                            Modifier.clearAndSetSemantics {}
+                        },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(ChildIcons.ChevronDown, contentDescription = null, tint = c.inkSecondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = c.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodySmall.capped(),
+                    color = c.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun TextStyle.capped(maxScale: Float = 1.35f): TextStyle {
+    val scale = LocalDensity.current.fontScale
+    if (scale <= maxScale) return this
+    val ratio = maxScale / scale
+    return copy(
+        fontSize = if (fontSize.isSp) (fontSize.value * ratio).sp else fontSize,
+        lineHeight = if (lineHeight.isSp) (lineHeight.value * ratio).sp else lineHeight,
+    )
 }
 
 @Composable
@@ -398,7 +428,7 @@ private fun PageHeading(sura: Sura, range: IntRange, number: Int, pageLineWidth:
                 Spacer(Modifier.weight(1f))
                 Text(
                     stringResource(R.string.coran_page_number, number),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.capped(),
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.background(c.neutralBg, RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 3.dp),

@@ -569,10 +569,32 @@ class CoranTabTest {
         }
         verifierEnteteEntier("Al-Baqara", "البقرة")
 
+        // Consigne courte affichée sur 1 ou 2 lignes, phrase complète gardée pour TalkBack.
+        val etat = compose.onNodeWithTag("coran-etat").assertIsDisplayed()
+        etat.assertTextEquals(contexte.getString(R.string.coran_choose_hint_short))
+        assertEquals(
+            listOf(contexte.getString(R.string.coran_choose_hint)),
+            etat.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
+        )
+        val misesEtat = mutableListOf<TextLayoutResult>()
+        etat.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(misesEtat) }
+        assertTrue("consigne courte sur 1 ou 2 lignes (${misesEtat.single().lineCount})", misesEtat.single().lineCount <= 2)
+
         ui = ui!!.copy(open = 67)
         compose.waitForIdle()
         verifierEnteteEntier("Al-Mulk", "الملك")
         compose.onNodeWithTag("coran-suite-page").assertIsDisplayed()
+
+        // Numéro de page et « Suite de la page » plafonnés à 200 %, texte du Coran inchangé.
+        val misesPage = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-numero-page").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(misesPage) }
+        assertTrue("numéro de page plafonné à 200 %", misesPage.single().layoutInput.style.fontSize.value < 12f)
+        val misesSuite = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-suite-page").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(misesSuite) }
+        assertTrue("repère Suite de la page plafonné à 200 %", misesSuite.single().layoutInput.style.fontSize.value < 12f)
+        val misesCoran = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("coran-aya-1").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(misesCoran) }
+        assertTrue("texte du Coran non plafonné à 200 %", misesCoran.single().layoutInput.style.fontSize.value >= 20f)
 
         // Plein écran à 200 % : « Sortir » et 112 toujours visibles et atteignables.
         compose.onNodeWithTag("coran-grand").performClick()
@@ -580,6 +602,22 @@ class CoranTabTest {
         compose.onNodeWithTag("coran-sortir").assertIsDisplayed()
         compose.onNodeWithTag("coran-urgence").assertIsDisplayed()
         compose.onNodeWithTag("coran-sortir").performClick()
+    }
+
+    @Test
+    fun suiteDeLaPageNeFaitPasSauterLaHauteurDuContenu() {
+        afficher(CoranFixtures.ui().copy(open = 67, bookMode = true))
+        compose.onNodeWithTag("coran-suite-page").assertIsDisplayed()
+        val hauteurEnHaut = compose.onNodeWithTag("coran-page-zone-0").fetchSemanticsNode().boundsInRoot.height
+        assertTrue("hauteur utile mesurée en haut", hauteurEnHaut > 100f)
+
+        compose.onNodeWithTag("coran-sourate-precedente").performScrollTo()
+        compose.onNodeWithTag("coran-page-contenu-0").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+
+        assertEquals("repère masqué et inactif en bas de page", 0, combien("coran-suite-page"))
+        val hauteurEnBas = compose.onNodeWithTag("coran-page-zone-0").fetchSemanticsNode().boundsInRoot.height
+        assertEquals("hauteur du contenu identique en haut et en bas", hauteurEnHaut, hauteurEnBas, 0.5f)
     }
 
     @Test @Config(qualifiers = "fr-rFR-w1200dp-h850dp-land-mdpi")
