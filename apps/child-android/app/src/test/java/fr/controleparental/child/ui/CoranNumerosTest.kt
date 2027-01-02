@@ -91,11 +91,11 @@ class CoranNumerosTest {
 
             val taille = with(page.layoutInput.density) { page.layoutInput.style.fontSize.toPx() }
             val chiffres = texte.substring(debut, fin)
-            val juste = ecartAuNumero(dessine, chiffres, taille)
+            val juste = ecart(dessine, reference(chiffres, taille))
             println("Numéro $aya : écart $juste avec le numéro attendu")
-            if (juste > 0.15) erreurs += "$aya : le dessin s'éloigne du numéro attendu (écart $juste)"
+            if (juste > SEUIL) erreurs += "$aya : le dessin s'éloigne du numéro attendu (écart $juste)"
             if (chiffres.reversed() != chiffres) {
-                val envers = ecartAuNumero(dessine, chiffres.reversed(), taille)
+                val envers = ecart(dessine, reference(chiffres.reversed(), taille))
                 if (juste >= envers) erreurs += "$aya : dessiné à l'envers (écart $juste à l'endroit, $envers à l'envers)"
             }
         }
@@ -105,20 +105,10 @@ class CoranNumerosTest {
     }
 
     /**
-     * Dans un texte continu, un numéro ne commence pas au bord exact d'un pixel : le lissage change
-     * alors un peu chaque trait. On compare donc avec le même numéro posé à chaque quart de pixel,
-     * et on garde le plus proche. Un autre numéro reste un autre dessin, où qu'il soit posé.
-     */
-    private fun ecartAuNumero(dessine: Bitmap, chiffres: String, taille: Float): Double {
-        val quarts = listOf(0f, 0.25f, 0.5f, 0.75f)
-        return quarts.minOf { dx -> quarts.minOf { dy -> ecart(dessine, reference(chiffres, taille, dx, dy)) } }
-    }
-
-    /**
      * Le numéro dessiné seul, le sens de droite à gauche étant imposé à Android : la police reçoit
      * alors les chiffres dans leur ordre de lecture, quelle que soit la version de HarfBuzz.
      */
-    private fun reference(chiffres: String, taille: Float, dx: Float, dy: Float): Bitmap {
+    private fun reference(chiffres: String, taille: Float): Bitmap {
         val pinceau = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = contexte.resources.getFont(R.font.coran_hafs)
             textSize = taille
@@ -126,7 +116,7 @@ class CoranNumerosTest {
         }
         val image = Bitmap.createBitmap((taille * 6).toInt(), (taille * 4).toInt(), Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(image).drawTextRun(
-            chiffres, 0, chiffres.length, 0, chiffres.length, taille.toInt() + dx, (taille * 2.5f).toInt() + dy, true, pinceau,
+            chiffres, 0, chiffres.length, 0, chiffres.length, taille, taille * 2.5f, true, pinceau,
         )
         return encre(image)
     }
@@ -149,20 +139,29 @@ class CoranNumerosTest {
         return Bitmap.createBitmap(image, gauche, haut, droite - gauche + 1, bas - haut + 1)
     }
 
-    /** Part de l'encre qui ne se superpose pas : 0 pour deux dessins identiques. */
+    /**
+     * Part de l'encre sans aucune encre à moins d'un pixel dans l'autre dessin : 0 pour le même numéro.
+     * Android lisse les bords selon l'encre (noire ici, colorée dans la page) : les traits y gagnent ou
+     * perdent un bord, jamais plus. Mesuré : 0,000 pour le même numéro, 0,093 entre 13 et 31.
+     */
     private fun ecart(a: Bitmap, b: Bitmap): Double {
-        // Un pixel de jeu vient du placement au demi-pixel ; au-delà, ce sont deux dessins.
         if (abs(a.width - b.width) > 2 || abs(a.height - b.height) > 2) return 1.0
-        var differents = 0
+        var isoles = 0
         var dessines = 0
         for (y in 0 until maxOf(a.height, b.height)) for (x in 0 until maxOf(a.width, b.width)) {
-            val dansA = x < a.width && y < a.height && a.getPixel(x, y) ushr 24 > 96
-            val dansB = x < b.width && y < b.height && b.getPixel(x, y) ushr 24 > 96
+            val dansA = encreEn(a, x, y)
+            val dansB = encreEn(b, x, y)
             if (dansA || dansB) dessines++
-            if (dansA != dansB) differents++
+            if (dansA && !encrePres(b, x, y) || dansB && !encrePres(a, x, y)) isoles++
         }
-        return differents.toDouble() / dessines
+        return isoles.toDouble() / dessines
     }
+
+    private fun encreEn(image: Bitmap, x: Int, y: Int): Boolean =
+        x in 0 until image.width && y in 0 until image.height && image.getPixel(x, y) ushr 24 > 96
+
+    private fun encrePres(image: Bitmap, x: Int, y: Int): Boolean =
+        (-1..1).any { dy -> (-1..1).any { dx -> encreEn(image, x + dx, y + dy) } }
 
     /** Capture de relecture : la dernière ligne des ayas 7, 13, 31, 100 et 286. */
     private fun enregistrer(lignes: List<Bitmap>) {
@@ -177,5 +176,10 @@ class CoranNumerosTest {
         val fichier = File("build/outputs/roborazzi/coran-numeros.png")
         fichier.parentFile?.mkdirs()
         fichier.outputStream().use { planche.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private companion object {
+        /** Trois fois moins que l'écart entre 13 et 31. */
+        const val SEUIL = 0.03
     }
 }
