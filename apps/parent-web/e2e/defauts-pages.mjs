@@ -1001,7 +1001,8 @@ for (const [vue, sorte, texte, preparer] of [
   ["requests", "requests", "1 élément effacé.", null],
   ["filter", "web", "13 éléments effacés.", null],
   ["security", "sos", "1 élément effacé.", null],
-  ["security", "battery", "1 élément effacé.", null],
+  // Non lue : la liste s'ouvre sur ces alertes-là.
+  ["security", "battery", "1 élément effacé.", (t) => { t.safety_alerts[0].acknowledged_at = null; }],
   ["wellbeing", "wellbeing", "3 éléments effacés.", signaux],
 ]) {
   cas(`Effacement (${sorte}) : la barre garde son message et sa place quand la liste est vidée`, vue, preparer, async ({ page }) => {
