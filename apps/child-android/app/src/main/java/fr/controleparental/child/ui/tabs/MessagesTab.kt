@@ -158,7 +158,11 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
     var newest by remember { mutableStateOf<String?>(null) }
     // Le premier non lu peut n'arriver qu'à la première relecture après l'ouverture.
     var anchored by remember { mutableStateOf(false) }
-    LaunchedEffect(state.jump, filter, chat.loaded, chat.items.firstOrNull()?.id) {
+    var openingTarget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.jump, filter, chat.loaded, chat.items.firstOrNull()?.id, chat.firstAtOpening) {
+        val target = chat.firstAtOpening
+        val newTarget = target != null && target != openingTarget
+        openingTarget = target
         val jump = state.jump
         if (jump != null) {
             val position = shown.indexOfFirst { it.id == jump }
@@ -174,6 +178,17 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
         }
         val last = shown.lastOrNull() ?: return@LaunchedEffect
         val before = newest
+        // L'accueil peut déjà avoir fourni les 50 derniers. Une page précédente
+        // peut déplacer le premier non lu sans que le dernier message change.
+        if (newTarget) {
+            val index = shown.indexOfFirst { it.id == target }
+            if (index >= 0) {
+                newest = last.id
+                anchored = true
+                list.scrollToItem(index + 1)
+                return@LaunchedEffect
+            }
+        }
         if (last.id == before) return@LaunchedEffect
         newest = last.id
         // L'enfant était en bas : le dernier message connu est encore à l'écran, que la liste ait déjà
@@ -910,7 +925,8 @@ private fun MessageMeta(m: ChatMessageUi) {
 /** « Aujourd'hui · samedi 2 janvier ». */
 @Composable
 private fun dayTitle(m: ChatMessageUi): String {
-    val locale = LocalConfiguration.current.locales[0]
+    // Les libellés « Hier » et « Aujourd’hui » sont en français, même sur un Android anglophone.
+    val locale = java.util.Locale.FRENCH
     val date = Instant.ofEpochMilli(m.sentAtMs).atZone(ZoneId.systemDefault()).toLocalDate()
     val pattern = stringResource(if (date.dayOfMonth == 1) R.string.chat_day_pattern_first else R.string.chat_day_pattern)
     val day = DateTimeFormatter.ofPattern(pattern, locale).format(date)

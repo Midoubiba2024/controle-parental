@@ -71,6 +71,8 @@ data class ChatUi(
     val hideCount: Int = 0,
     val invalidReply: Boolean = false,
     val openedUnread: Set<String> = emptySet(),
+    /** Position à rejoindre une seule fois après la relecture à l'ouverture de l'onglet. */
+    val firstAtOpening: String? = null,
     val loaded: Boolean = false,
     /** Dernière lecture impossible (hors ligne) : on le dit, l'affichage reste. */
     val offline: Boolean = false,
@@ -135,6 +137,34 @@ object Conversation {
     fun quoteBody(message: ChatMessageUi, items: List<ChatMessageUi>, modern: Boolean): String? =
         if (modern) message.quote?.body else items.find { it.id == message.replyTo }?.body ?: message.quote?.body
 
+    /**
+     * À l'ouverture seule, remonter la suite des non-lus jusqu'à retrouver un message
+     * déjà lu des parents. Les envois de l'enfant n'interrompent pas cette suite.
+     * Le curseur est celui du fil ordinaire, aucun filtre « non lu » ne sort du téléphone.
+     */
+    suspend fun openingPage(fetch: suspend (ChatMessageUi?) -> ChatPage?): ChatPage? {
+        var page = fetch(null) ?: return null
+        val items = page.items.toMutableList()
+        var modern = page.modern
+        while (page.more && page.items.none { !it.mine && it.read }) {
+            val cursor = page.items.lastOrNull() ?: return null
+            page = fetch(cursor) ?: return null
+            if (page.items.any { it.id == cursor.id }) return null
+            items.addAll(page.items)
+            modern = modern && page.modern
+        }
+        return ChatPage(items, page.more, modern)
+    }
+
+    /** Vérifier aussi les cibles des citations, même au-delà de la dernière page chargée. */
+    fun idsToCheck(slice: List<ChatMessageUi>): List<String> =
+        (slice.map { it.id } + slice.mapNotNull { if (it.quote != null) it.replyTo else null }).distinct()
+
+    fun revalidated(slice: List<ChatMessageUi>, alive: Set<String>): List<ChatMessageUi> =
+        slice.filter { it.id in alive }.map { m ->
+            if (m.replyTo != null && m.replyTo !in alive) m.copy(quote = null) else m
+        }
+
     /** Tranche plus ancienne que la page relue, conservée en mémoire entre deux revalidations. */
     fun olderSlice(items: List<ChatMessageUi>, page: ChatPage, opening: Boolean): List<ChatMessageUi> {
         if (opening || !page.more || page.items.isEmpty()) return emptyList()
@@ -182,8 +212,9 @@ object Conversation {
     fun isMissingColumnError(code: String?): Boolean =
         code != null && PostgrestErrors.pgCode(code) in setOf("PGRST204", "42703")
 
-    /** Une lecture moderne réussie lève définitivement l'état « ancien serveur ». */
-    fun nextLegacy(currentLegacy: Boolean, pageModern: Boolean): Boolean = if (pageModern) false else currentLegacy
+    /** Relire les colonnes ne prouve pas qu'une fonction absente est désormais disponible. */
+    fun nextLegacy(currentLegacy: Boolean, pageModern: Boolean, missingRpc: Boolean = false): Boolean =
+        missingRpc || (currentLegacy && !pageModern)
 
     /** Texte prêt à partir (sans jamais couper un émoji en deux) ; null : rien à envoyer. */
     fun clean(text: String): String? = safeTake(text.trim(), MAX_TEXT).takeIf { it.isNotEmpty() }

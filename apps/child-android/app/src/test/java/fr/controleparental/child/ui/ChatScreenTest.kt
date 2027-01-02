@@ -273,6 +273,24 @@ class ChatScreenTest {
         compose.onNodeWithText("Le message ancien").assertIsDisplayed()
     }
 
+    @Test fun `le premier non lu précède les 50 messages déjà chargés par l’accueil`() {
+        val messages = (60 downTo 0).map {
+            ChatFixtures.message("m$it", "Mot numéro $it", read = it < 3, minute = 600 + it)
+        }
+        afficher(depart = ChatUi(messages.take(50), loaded = true, modern = true, more = true))
+        chat = chat.copy(items = messages, firstAtOpening = "m3", more = false)
+        compose.waitForIdle()
+        compose.onNodeWithText("Mot numéro 3").assertIsDisplayed()
+        compose.onNodeWithText("58 nouveaux messages").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "en-rUS-w400dp-h1000dp")
+    fun `sur un téléphone anglais la date reste dans la langue du libellé`() {
+        afficher(depart = ChatUi(listOf(ChatFixtures.message("jour", "Bonjour")), loaded = true))
+        compose.onNodeWithText("Aujourd’hui · samedi 2 janvier").assertIsDisplayed()
+    }
+
     @Test fun `des non lus arrivés après l'ouverture sont montrés depuis le premier`() {
         afficher(depart = ChatUi(histoire, loaded = true, modern = true))
         val nouveaux = (24 downTo 0).map {
