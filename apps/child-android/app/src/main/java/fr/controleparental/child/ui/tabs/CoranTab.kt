@@ -31,6 +31,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -663,10 +665,9 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
         SectionDivider()
         Column(
             // Texte très agrandi, petit écran : le panneau défile au lieu de cacher le Coran.
-            Modifier.heightIn(max = minOf(limit, 260.dp)).verticalScroll(panelScroll).readableWidth().padding(horizontal = ScreenPadding, vertical = 10.dp),
+            Modifier.heightIn(max = minOf(limit, 260.dp)).verticalScroll(panelScroll).readableWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (rule in rules) RuleLabel(rule)
             val status = when (now.step) {
                 ListeningStep.IDLE -> when {
                     chosen == null -> stringResource(R.string.coran_choose_hint)
@@ -678,12 +679,36 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
                 ListeningStep.YOUR_TURN -> stringResource(R.string.coran_your_turn, now.aya ?: 1)
                 ListeningStep.UNAVAILABLE -> stringResource(R.string.coran_unavailable)
             }
-            Text(
-                status,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (now.step == ListeningStep.YOUR_TURN) c.successInk else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("coran-etat").semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        status, style = MaterialTheme.typography.labelMedium,
+                        color = if (now.step == ListeningStep.YOUR_TURN) c.successInk else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("coran-etat").semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    for (rule in rules) RuleLabel(rule)
+                }
+                if (!now.active) {
+                    val label = stringResource(if (chosen == null) R.string.coran_listen_sura else R.string.coran_listen)
+                    Button(
+                        onClick = actions::listen,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("coran-ecouter").semantics { contentDescription = label },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.teal, contentColor = c.onTeal),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Icon(ChildIcons.Speaker, null, Modifier.size(20.dp))
+                        if (LocalDensity.current.fontScale <= 1.4f) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.coran_listen), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
             if (now.active) {
                 PrimaryButton(stringResource(R.string.coran_stop), actions::stop, Modifier.fillMaxWidth().testTag("coran-arreter"), container = c.teal, content = c.onTeal)
             } else {
@@ -693,12 +718,12 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit
                     Text(chosen.last.toString(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.width(48.dp))
                     StepButton(ChildIcons.ChevronUp, R.string.coran_until_more, chosen.last < sura.ayas, "coran-plus") { actions.select(chosen.first..chosen.last + 1) }
                 }
-                PrimaryButton(
-                    stringResource(if (chosen == null) R.string.coran_listen_sura else R.string.coran_listen),
-                    actions::listen, Modifier.fillMaxWidth().testTag("coran-ecouter"), icon = ChildIcons.Speaker, container = c.teal, content = c.onTeal,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CoranChip(stringResource(R.string.coran_clock), ui.timer, Modifier.testTag("coran-compteur")) { actions.timer(!ui.timer) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val timerLabel = stringResource(R.string.coran_clock)
+                    IconButton(
+                        onClick = { actions.timer(!ui.timer) },
+                        modifier = Modifier.size(48.dp).testTag("coran-compteur").semantics { selected = ui.timer },
+                    ) { Icon(ChildIcons.Clock, timerLabel, tint = if (ui.timer) c.tealInk else c.inkSecondary) }
                     CoranChip(stringResource(R.string.coran_repeat), ui.repeat, Modifier.testTag("coran-repeter")) { actions.repeat(!ui.repeat) }
                     if (chosen != null) {
                         CoranChip(stringResource(R.string.coran_meanings), ui.showMeanings, Modifier.testTag("coran-sens")) { actions.showMeanings(!ui.showMeanings) }
