@@ -75,17 +75,32 @@ class ChatSyncTest {
         return SupabaseClient(store, http)
     }
 
-    @Test fun `nettoyage des vieux fichiers msg-capture sans supprimer une capture en cours`() {
+    @Test fun `nettoyage des vieux fichiers msg-capture sans supprimer le dossier ni une capture récente`() {
         val dir = File(app.cacheDir, "msg-capture").apply { mkdirs() }
-        val ancien = File(dir, "capture-ancien.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val actif = File(dir, "capture-actif.jpg").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val seuil = System.currentTimeMillis() - 1_000L
+        val ancien = File(dir, "capture-ancien.jpg").apply {
+            writeBytes(byteArrayOf(1, 2, 3))
+            setLastModified(seuil - 10_000L)
+        }
+        val actif = File(dir, "capture-actif.jpg").apply {
+            writeBytes(byteArrayOf(4, 5, 6))
+            setLastModified(seuil - 5_000L)
+        }
+        val recent = File(dir, "capture-recent.jpg").apply {
+            writeBytes(byteArrayOf(7, 8, 9))
+            setLastModified(seuil + 5_000L)
+        }
 
-        MessageAttachments.cleanupStaleCaptures(app, actif.absolutePath)
+        MessageAttachments.cleanupStaleCaptures(app, actif.absolutePath, seuil)
+        assertTrue(dir.isDirectory)
         assertFalse(ancien.exists())
         assertTrue(actif.exists())
+        assertTrue(recent.exists())
 
-        MessageAttachments.cleanupStaleCaptures(app, null)
+        MessageAttachments.cleanupStaleCaptures(app, null, seuil)
+        assertTrue("Le dossier msg-capture ne doit jamais être supprimé", dir.isDirectory)
         assertFalse(actif.exists())
+        assertTrue("Un fichier créé après l'ouverture doit être gardé", recent.exists())
     }
 
     @Test fun `existingMessageIds interroge par lots de 40 et retire les identifiants disparus`() = runBlocking {

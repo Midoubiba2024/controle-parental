@@ -132,9 +132,22 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
         }
     }
     DisposableEffect(Unit) { onDispose { MessageReader.stop() } }
-    LaunchedEffect(chat.hideCount) { state.selection = null }
-    LaunchedEffect(chat.sentCount) { state.reply = null }
-    LaunchedEffect(chat.items, chat.modern) {
+    var seenHideCount by remember { mutableIntStateOf(chat.hideCount) }
+    LaunchedEffect(chat.hideCount) {
+        if (chat.hideCount != seenHideCount) {
+            seenHideCount = chat.hideCount
+            state.selection = null
+        }
+    }
+    var seenSentCount by remember { mutableIntStateOf(chat.sentCount) }
+    LaunchedEffect(chat.sentCount) {
+        if (chat.sentCount != seenSentCount) {
+            seenSentCount = chat.sentCount
+            state.reply = null
+        }
+    }
+    LaunchedEffect(chat.loaded, chat.items, chat.modern) {
+        if (!chat.loaded) return@LaunchedEffect
         val ids = chat.items.map { it.id }.toSet()
         if (!chat.modern || state.reply?.let { it !in ids } == true) state.reply = null
         if (state.message?.let { it !in ids } == true) state.message = null
@@ -329,6 +342,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
     var attachErr by remember { mutableStateOf<Int?>(null) }
     var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
     val captureAtStart = remember { capturePath }
+    val openedAtMs = remember { System.currentTimeMillis() - 1_000L }
 
     LaunchedEffect(Unit) {
         if (hadPending && pending.isEmpty()) {
@@ -336,7 +350,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
             attachErr = R.string.messages_attach_rechoose
         }
         if (pending.isEmpty()) {
-            withContext(Dispatchers.IO) { MessageAttachments.cleanupStaleCaptures(context, captureAtStart) }
+            withContext(Dispatchers.IO) { MessageAttachments.cleanupStaleCaptures(context, captureAtStart, openedAtMs) }
         }
     }
 
@@ -616,7 +630,7 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
         val send: @Composable () -> Unit = {
             RoundAction(ChildIcons.Microphone, R.string.messages_attach_audio, ready && pending.isEmpty()) { record() }
             RoundAction(ChildIcons.Send, if (chat.sending) R.string.messages_sending else R.string.messages_send,
-                ready && (Conversation.clean(text) != null || pending.isNotEmpty()), send = true,
+                ready && (state.reply == null || chat.modern) && (Conversation.clean(text) != null || pending.isNotEmpty()), send = true,
                 modifier = Modifier.testTag("messages-envoyer")) {
                 val clean = Conversation.clean(text)
                 focus.clearFocus()

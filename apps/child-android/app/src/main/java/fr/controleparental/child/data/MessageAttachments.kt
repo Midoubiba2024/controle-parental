@@ -338,19 +338,20 @@ object MessageAttachments {
         runCatching { File(context.cacheDir, "msg-capture").deleteRecursively() }
     }
 
-    /** Supprime les anciens fichiers temporaires de capture quand aucune capture ne les utilise. */
-    fun cleanupStaleCaptures(context: Context, activePath: String? = null) {
+    /** Supprime les anciens fichiers temporaires de capture (antérieurs à [olderThanMs]) sans jamais supprimer le dossier. */
+    fun cleanupStaleCaptures(
+        context: Context,
+        activePath: String? = null,
+        olderThanMs: Long = Long.MAX_VALUE,
+    ) {
         runCatching {
             val dir = File(context.cacheDir, "msg-capture")
             if (!dir.isDirectory) return@runCatching
-            if (activePath == null) {
-                dir.deleteRecursively()
-                return@runCatching
-            }
-            val keep = runCatching { File(activePath).canonicalPath }.getOrDefault(activePath)
+            val keep = activePath?.let { runCatching { File(it).canonicalPath }.getOrDefault(it) }
             dir.listFiles()?.forEach { f ->
+                if (!f.isFile) return@forEach
                 val path = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
-                if (path != keep) f.delete()
+                if (path != keep && f.lastModified() < olderThanMs) f.delete()
             }
         }
     }
