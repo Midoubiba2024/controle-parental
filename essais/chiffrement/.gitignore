@@ -1,0 +1,7 @@
+web/node_modules/
+web/.tmp-node/
+web/.tmp-resultats-web.json
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
