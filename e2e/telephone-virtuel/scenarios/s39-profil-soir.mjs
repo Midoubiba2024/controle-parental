@@ -1,13 +1,14 @@
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua } from "../lib/outils.mjs";
-import { motifAppli as M } from "../lib/textes.mjs";
-import { avecExif, choisirPhotoDuSysteme, deposerPhoto, exiger, ouvrirOnglet } from "./commun.mjs";
+import { motifAppli as M, estTexte } from "../lib/textes.mjs";
+import { avecExif, choisirPhotoDuSysteme, deposerPhoto, exiger, ouvrirOnglet, relireLesRegles, ouvrirSansPause, ouvrirEtAttendrePause } from "./commun.mjs";
 
 export default {
   id: "S39",
   titre: "Profil et horaires de Léa",
   fonctions: {
     "S39.1": "Choisir une photo de profil, confirmer le carré sans lieu, puis retirer la photo",
+    "S39.2": "Lever un créneau pour ce soir, lire le mot sur les deux écrans puis annuler",
   },
   async executer(ctx) {
     const { tel, etat, verifier } = ctx;
@@ -44,6 +45,33 @@ export default {
       } finally {
         await tel.shell("rm -f /sdcard/Pictures/profil-fictif.jpg", { tolere: true });
         await ouvrirOnglet(tel, "nav_home");
+      }
+    });
+    await verifier("S39.2", async () => {
+      const parent = etat.parent;
+      const p_family = etat.lea.familleId;
+      const planning = await parent.planning(etat.lea, "Repos S39", "blocked", { debut: 0, fin: 1440 });
+      try {
+        const [slot] = await parent.rest(`schedule_windows?schedule_id=eq.${planning.id}&select=id`);
+        await parent.rpc("set_evening", { p_family, p_note: "Film en famille S39",
+          p_targets: [{ child_id: p_child, window_id: slot.id, lift: true }] });
+        await relireLesRegles(tel);
+        await tel.lancerAppli();
+        for (const nom of ["nav_home", "nav_rules"]) {
+          await ouvrirOnglet(tel, nom);
+          await jusqua(() => tel.visible(/film en famille s39/i, { paquet: APPLI }),
+            { delai: 30000, quoi: "le mot sur " + nom });
+          await tel.capture("soir-" + nom, "Léa lit le mot et la fin de son exception");
+        }
+        await ouvrirSansPause(tel, { duree: 8000 });
+        await parent.rpc("cancel_evening", { p_family, p_children: [p_child] });
+        await relireLesRegles(tel);
+        const pause = await ouvrirEtAttendrePause(tel);
+        exiger(pause.textes.some(t => estTexte(t, "block_reason_schedule_blocked")), "Le créneau ne reprend pas");
+        return "Mot visible, pause levée puis rétablie avec son explication.";
+      } finally {
+        await parent.retirerPlanning(planning.id);
+        await relireLesRegles(tel);
       }
     });
   },

@@ -60,6 +60,9 @@ fun RulesTab(rules: RulesUi, actions: ChildActions) {
         verticalArrangement = Arrangement.spacedBy(BlockGap),
     ) {
         ScreenHeader(stringResource(R.string.rules_screen_title), stringResource(R.string.rules_subtitle))
+        rules.evening?.let { message ->
+            ChildCard(color = c.tealSoft, contentColor = c.tealInk) { Text(message.text()) }
+        }
         if (rules.reading.isNotEmpty()) {
             ListenButton("rules:today", UiText.Joined(rules.reading, R.string.rules_read_separator).text(),
                 Modifier.fillMaxWidth(), R.string.rules_listen_today, "regles-jour")

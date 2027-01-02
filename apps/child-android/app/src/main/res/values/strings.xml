@@ -873,4 +873,5 @@
     <string name="profile_drag">Glisse pour centrer ton visage. Change la taille avec le curseur.</string>
     <string name="profile_failure">Je n’ai pas pu enregistrer ton choix. Vérifie la connexion et la notification de supervision, puis réessaie.</string>
     <string name="profile_unavailable">Impossible d’ouvrir cette photo. Essaie une autre image.</string>
+    <string name="evening_change">Ce soir seulement, la règle « %1$s » est allégée jusqu’à %2$s. %3$s</string>
 </resources>

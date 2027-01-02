@@ -38,6 +38,7 @@ data class ScheduleWindowData(
     val dowMask: Int,                     // bit 0 = dimanche … bit 6 = samedi
     val startMinute: Int,                 // minutes depuis minuit local
     val endMinute: Int,                   // end <= start ⇒ franchit minuit
+    val id: String = "",
 )
 
 data class ScheduleData(
@@ -61,6 +62,18 @@ data class TimeGrantData(
     val allowPackage: String? = null,
 )
 
+/** Une seule fenêtre allégée sur un intervalle absolu, même sans réseau. */
+data class EveningException(
+    val windowId: String,
+    val startMs: Long,
+    val endMs: Long,
+    val zone: java.time.ZoneId,
+    val note: String?,
+) {
+    fun applies(id: String, instant: Long?) =
+        id == windowId && instant != null && instant >= startMs && instant < endMs
+}
+
 /** Jeu complet de règles applicables à un enfant/appareil, à un instant donné. */
 data class RuleSet(
     val policy: AccessPolicyData?,
@@ -68,6 +81,7 @@ data class RuleSet(
     val appRules: List<AppRuleData>,
     val schedules: List<ScheduleData>,    // seulement ceux assignés ET activés
     val grantsToday: List<TimeGrantData>,
+    val evening: EveningException? = null,
 ) {
     /**
      * Règles valables pour le jour commençant à [dayStartMs] : un bonus accordé

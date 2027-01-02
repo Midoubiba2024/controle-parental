@@ -14,7 +14,7 @@ object RulesSummary {
     /** Ordre d'affichage : lundi → dimanche (0 = dimanche). */
     private val WEEK = listOf(1, 2, 3, 4, 5, 6, 0)
 
-    fun of(rules: RuleSet?, appLabel: (String) -> String?, filter: FilterUi?, date: LocalDate = LocalDate.now()): RulesUi {
+    fun of(rules: RuleSet?, appLabel: (String) -> String?, filter: FilterUi?, date: LocalDate = LocalDate.now(), nowMs: Long = System.currentTimeMillis()): RulesUi {
         if (rules == null) return RulesUi(known = false, filter = filter)
         val p = rules.policy
 
@@ -90,10 +90,19 @@ object RulesSummary {
         // jours restent consultables séparément, sans être annoncés pour aujourd’hui.
         val today = date.dayOfWeek.value % 7
         val effective = rules.forVacation(date.toString())
+        val exception = rules.evening?.takeIf { nowMs < it.endMs }
+        val evening = exception?.let {
+            val end = java.time.Instant.ofEpochMilli(it.endMs).atZone(it.zone)
+            val schedule = rules.schedules.first { s -> s.windows.any { w -> w.id == it.windowId } }
+            UiText.Res(R.string.evening_change, listOf(UiText.Res(kindLabel(schedule.kind)),
+                UiText.TimeOfDay(end.hour * 60 + end.minute), it.note.orEmpty()))
+        }
         val reading = buildList<UiText> {
+            evening?.let { add(it) }
             screenTime.filter { it.label !is UiText.DayName || it.label.dow == today }.forEach { add(spoken(it)) }
             addAll(notes)
             for (schedule in effective.schedules) for (window in schedule.windows) {
+                if (window.id == exception?.windowId) continue
                 val starts = window.dowMask and (1 shl today) != 0
                 val previous = (today + 6) % 7
                 val ends = window.endMinute in 1..window.startMinute && window.dowMask and (1 shl previous) != 0
@@ -111,7 +120,7 @@ object RulesSummary {
             filter?.let { add(filterSpoken(it)) }
         }
         return RulesUi(
-            known = true, reading = reading,
+            known = true, reading = reading, evening = evening,
             screenTime = screenTime,
             screenTimeNotes = notes,
             schedules = schedules,

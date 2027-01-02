@@ -141,7 +141,7 @@ Dessins : `docs/maquettes/design-parent-2/` (validés par le parent le 2 janvier
 - 🔨 Une couleur et une image par enfant sur toutes les pages (2b), avec « Tous » en haut et un bandeau de la couleur de l'enfant quand on règle son téléphone
 - 🔨 Photo de profil (2b), dans les deux applications : choisie dans la galerie ou prise par l'enfant lui-même avec l'appareil photo du système, recadrée, lieu effacé, visible seulement par la famille ; les parents peuvent aussi la choisir ou la retirer ; sans photo, un dessin. L'application ne demande toujours pas l'autorisation CAMERA et ne prend jamais de photo elle-même. Règle reportée dans `CLAUDE.md` (règle 1) et `docs/02-CONFORMITE.md` dans le même lot
 - ⬜ Contrôle du design : les 12 améliorations de `1-audit-parent/AUDIT.md`, avec trois précisions du parent : sur téléphone, la date et l'heure restent visibles en haut ; « Hier » et « 15 jours » restent, dans « Plus » ; le nombre d'applications installées passe de l'Accueil à la page « Applications »
-- ⬜ n° 11 : exception pour un seul soir (2d), pour un ou plusieurs enfants, avec un mot facultatif ; les horaires habituels reviennent seuls le lendemain
+- 🔨 n° 11 : exception pour un seul soir (2d), pour un ou plusieurs enfants, avec un mot facultatif ; les horaires habituels reviennent seuls le lendemain
 - ⬜ n° 30 : résumé du matin (2d), texte simple, activé à 7 h 45 au départ, heure au choix
 - ⬜ n° 14 : notifications discrètes, activées au départ pour le résumé : une phrase neutre, les détails au toucher (une page web ne sait pas si le téléphone est verrouillé) ; le SOS n'est jamais masqué ni retardé
 - ⬜ n° 13 : changer un planning pour un seul des enfants

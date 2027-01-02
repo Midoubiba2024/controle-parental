@@ -120,6 +120,9 @@ fun HomeTab(
                 if (sos.ended) topBanner()
                 SosDetails(sos, actions, onSosCardVisible)
                 Greeting(state, sky, avatar, onStyle, deviceButton)
+                state.rules.evening?.let { message ->
+                    fr.controleparental.child.ui.components.ChildCard { Text(message.text()) }
+                }
                 if (!sos.ended) topBanner()
             }
             SkyHorizon(sky, TodaySummary.ringFraction(state.today), flower = state.today.limitMinutes != null)

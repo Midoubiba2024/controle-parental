@@ -59,24 +59,25 @@ object TodaySummary {
         val earlier = if (remaining == null) 0 else (snapshot!!.earlierMs / 60_000L).toInt()
         val others = if (remaining == null) 0 else ((snapshot!!.othersMs - snapshot.earlierMs) / 60_000L).toInt()
         val effective = rules?.forVacation(local.toLocalDate().toString())
+        val replaced = effective?.evening?.takeIf { nowMs < it.endMs }?.windowId
         return TodayUi(
             localTime = local.toLocalDateTime(),
             needsChoice = fresh && snapshot!!.needsChoice,
             apps = if (fresh) snapshot!!.apps else emptyList(),
             play = if (fresh && rules != null) currentPlay(snapshot!!, nowMs, minute) else null,
             bedtime = nextPause(effective, dow, 12 * 60 - 1),
-            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
+            limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute, replaced),
             otherDevicesMinutes = others.takeIf { it > 0 }, earlierMinutes = earlier.takeIf { it > 0 },
             finishPraise = rules?.policy?.finishPraise ?: true,
         )
     }
 
     /** Début de la prochaine « pause du soir » aujourd'hui (après [minute]), ou null. */
-    fun nextPause(rules: RuleSet?, dow: Int, minute: Int): Int? =
+    fun nextPause(rules: RuleSet?, dow: Int, minute: Int, replaced: String? = null): Int? =
         rules?.schedules.orEmpty()
             .filter { it.kind == "downtime" }
             .flatMap { it.windows }
-            .filter { (it.dowMask and (1 shl dow)) != 0 && it.startMinute > minute }
+            .filter { it.id != replaced && (it.dowMask and (1 shl dow)) != 0 && it.startMinute > minute }
             .minOfOrNull { it.startMinute }
 
     /**

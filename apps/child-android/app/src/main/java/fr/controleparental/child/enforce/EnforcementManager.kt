@@ -280,7 +280,7 @@ class EnforcementManager(private val context: Context) {
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val today = local.toLocalDate().toString()
         val rules = dayRules.forVacation(today)
-        val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
+        val clock = PolicyEngine.Clock.from(local)
         val usage = tracker.usageSnapshot(now)
         val others = otherDevices
         val totals = SharedUsage.total(
@@ -372,7 +372,7 @@ class EnforcementManager(private val context: Context) {
             val choices = apps.filterNot { exemptions.isExempt(it.pkg) }
             val app = choices.firstOrNull { it.pkg == selected } ?: choices.firstOrNull { it.game }
             val play = if (!onHome || app == null || source === RuleSet.EMPTY || categoryOf(app.pkg) == null) null else {
-                val clock = PolicyEngine.Clock(local.dayOfWeek.value % 7, local.hour * 60 + local.minute)
+                val clock = PolicyEngine.Clock.from(local)
                 val decision = decide(app.pkg, now, today, rules.forVacation(today), clock, exemptions, usage, others, totals)
                 TodayStatus.Play(app, decision)
             }

@@ -71,7 +71,13 @@ class PolicyClient(
         val arArr = rows(if (isMissingColumn(withNote, "parent_note")) client.get("app_rules", appQuery) else withNote)
             ?: return null
         val schArr = rows(client.get("child_schedules",
-            "child_id=eq.$cid&enabled=is.true&select=schedule:schedules(id,kind,schedule_windows(dow_mask,start_minute,end_minute))")) ?: return null
+            "child_id=eq.$cid&enabled=is.true&select=schedule:schedules(id,kind,schedule_windows(id,dow_mask,start_minute,end_minute))")) ?: return null
+        // Un échec transitoire conserve tout le dernier cache, y compris l'exception.
+        val eveningResult = client.get("evening_exceptions",
+            "child_id=eq.$cid&select=window_id,starts_at,ends_at,time_zone,note")
+        val evening = if (eveningResult is SupabaseClient.GetResult.Error &&
+            eveningResult.code.startsWith("http_404")) null
+        else (rows(eveningResult) ?: return null).optJSONObject(0)
         // Bonus « d'aujourd'hui » = accordés depuis minuit à l'heure DU TÉLÉPHONE
         // (grant_date est le jour du serveur, en UTC : un bonus donné à 0 h 30
         // serait daté de la veille et resterait sans effet).
@@ -92,6 +98,7 @@ class PolicyClient(
         // --- Normalisation en objet stable ------------------------------------
         val combined = JSONObject()
         if (pol != null) combined.put("policy", pol)
+        combined.put("evening", evening)
         combined.put("limits", limArr)
         combined.put("appRules", arArr)
         val schedules = JSONArray()
@@ -102,11 +109,12 @@ class PolicyClient(
             for (j in 0 until w.length()) {
                 val wo = w.optJSONObject(j) ?: continue
                 windows.put(JSONObject()
+                    .put("id", wo.optString("id"))
                     .put("dowMask", wo.optInt("dow_mask"))
                     .put("startMinute", wo.optInt("start_minute"))
                     .put("endMinute", wo.optInt("end_minute")))
             }
-            schedules.put(JSONObject().put("kind", s.optString("kind")).put("windows", windows))
+            schedules.put(JSONObject().put("id", s.optString("id")).put("kind", s.optString("kind")).put("windows", windows))
         }
         combined.put("schedules", schedules)
         combined.put("grants", grArr)
@@ -514,9 +522,9 @@ class PolicyClient(
                     val w = r.optJSONArray("windows") ?: JSONArray()
                     for (j in 0 until w.length()) {
                         val wo = w.optJSONObject(j) ?: continue
-                        windows += ScheduleWindowData(wo.optInt("dowMask"), wo.optInt("startMinute"), wo.optInt("endMinute"))
+                        windows += ScheduleWindowData(wo.optInt("dowMask"), wo.optInt("startMinute"), wo.optInt("endMinute"), wo.optString("id"))
                     }
-                    schedules += ScheduleData(id = "", kind = r.optString("kind"), windows = windows)
+                    schedules += ScheduleData(id = r.optString("id"), kind = r.optString("kind"), windows = windows)
                 }
             }
             val grants = mutableListOf<TimeGrantData>()
@@ -533,7 +541,18 @@ class PolicyClient(
                     )
                 }
             }
-            return RuleSet(policy, weekday, appRules, schedules, grants)
+            val evening = o.optJSONObject("evening")?.let { row ->
+                runCatching {
+                    val id = row.getString("window_id")
+                    require(id.isNotBlank() && schedules.any { s -> s.windows.any { it.id == id } })
+                    EveningException(id,
+                        java.time.OffsetDateTime.parse(row.getString("starts_at")).toInstant().toEpochMilli(),
+                        java.time.OffsetDateTime.parse(row.getString("ends_at")).toInstant().toEpochMilli(),
+                        ZoneId.of(row.getString("time_zone")),
+                        if (row.isNull("note")) null else row.getString("note"))
+                }.getOrNull()
+            }
+            return RuleSet(policy, weekday, appRules, schedules, grants, evening)
         }
     }
 }

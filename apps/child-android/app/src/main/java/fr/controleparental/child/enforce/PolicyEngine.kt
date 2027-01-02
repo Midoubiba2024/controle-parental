@@ -55,13 +55,16 @@ object PolicyEngine {
 
     private const val MINUTES_PER_DAY = 1440
 
-    data class Clock(val dayOfWeek: Int, val minuteOfDay: Int) {
+    data class Clock(val dayOfWeek: Int, val minuteOfDay: Int, val at: java.time.ZonedDateTime? = null) {
         fun plusMinutes(minutes: Int): Clock {
+            at?.let { return from(it.plusMinutes(minutes.toLong())) }
             val total = minuteOfDay + minutes
             return Clock((dayOfWeek + total / MINUTES_PER_DAY) % 7, total % MINUTES_PER_DAY)
         }
 
         companion object {
+            fun from(at: java.time.ZonedDateTime) = Clock(at.dayOfWeek.value % 7, at.hour * 60 + at.minute, at)
+
             fun from(cal: Calendar): Clock {
                 // Calendar.DAY_OF_WEEK : 1=dimanche … 7=samedi → 0..6
                 val dow = cal.get(Calendar.DAY_OF_WEEK) - 1
@@ -292,11 +295,16 @@ object PolicyEngine {
 
     /** Motif de blocage par un planning à cet instant, ou null. */
     private fun scheduleBlock(rules: RuleSet, clock: Clock, appExplicitlyAllowed: Boolean): BlockReason? {
+        // Seule la fenêtre visée est suspendue. Les autres motifs restent prioritaires.
+        val now = clock.at?.toInstant()?.toEpochMilli()
+        fun active(s: ScheduleData) = s.windows.any {
+            windowActive(it, clock) && rules.evening?.applies(it.id, now) != true
+        }
         // Downtime / plages interdites → bloqué (sauf always_allow déjà traité).
         for (s in rules.schedules) {
             when (s.kind) {
-                "downtime" -> if (anyWindowActive(s.windows, clock)) return BlockReason.SCHEDULE_DOWNTIME
-                "blocked" -> if (anyWindowActive(s.windows, clock)) return BlockReason.SCHEDULE_BLOCKED
+                "downtime" -> if (active(s)) return BlockReason.SCHEDULE_DOWNTIME
+                "blocked" -> if (active(s)) return BlockReason.SCHEDULE_BLOCKED
             }
         }
         if (appExplicitlyAllowed) return null
@@ -306,7 +314,7 @@ object PolicyEngine {
             return BlockReason.OUTSIDE_ALLOWED_WINDOW
         }
         // Mode École : pendant les fenêtres, seules les apps autorisées passent.
-        if (rules.schedules.any { it.kind == "school" && anyWindowActive(it.windows, clock) }) {
+        if (rules.schedules.any { it.kind == "school" && active(it) }) {
             return BlockReason.SCHOOL_MODE
         }
         return null
