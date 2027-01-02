@@ -61,11 +61,12 @@ Deux directions vraiment différentes (téléphone 390 px et ordinateur 1440 px)
 
 ## 2c. Application enfant, « Mon Coran »
 
-Digne, sobre et sans aucune décoration sur la page de lecture (pas de motif zellige autour des ayas). Le texte coranique de la sourate *Al Mulk* (`الملك`, 30 ayas) est extrait directement de `apps/child-android/app/src/main/assets/coran/hafs-texte.csv` et `sourates.txt`, jamais retapé ni modifié, affiché avec la police officielle `coran_hafs.ttf` (Complexe du roi Fahd) :
+Digne, sobre et sans aucune décoration sur la page de lecture (pas de motif zellige autour des ayas). Le texte coranique, les noms phonétiques (`Al-Mulk`), les numéros de page du mushaf de Médine (`Page 562`, `Page 563`) et les repères de tajwid sont extraits directement des fichiers officiels de la branche `lot-coran/2-mon-coran` (`hafs-texte.csv`, `hafs-reperes.txt`, `sourates.txt`), jamais retapés ni modifiés, affichés avec la police officielle `coran_hafs.ttf` (Complexe du roi Fahd) et les encres exactes de `TajwidColors.kt`, alignés à droite sans espaces étirés :
 
-- **Lecture « Comme un livre »** (n° 34 — tourner les pages ou basculer sur « Défiler », ayas à la suite comme dans un mushaf, double page de droite à gauche sur tablette/ordinateur) :
-  [`comme-un-livre-telephone.png`](2c-mon-coran/comme-un-livre-telephone.png) ([HTML](2c-mon-coran/comme-un-livre-telephone.html)) ·
-  [`comme-un-livre-tablette-pc.png`](2c-mon-coran/comme-un-livre-tablette-pc.png) ([HTML](2c-mon-coran/comme-un-livre-tablette-pc.html))
-- **« Coran en grand »** (n° 39 — plein écran nu, rien autour des ayas, bouton « Sortir » toujours visible en haut) :
-  [`coran-en-grand-telephone.png`](2c-mon-coran/coran-en-grand-telephone.png) ([HTML](2c-mon-coran/coran-en-grand-telephone.html)) ·
-  [`coran-en-grand-tablette-pc.png`](2c-mon-coran/coran-en-grand-tablette-pc.png) ([HTML](2c-mon-coran/coran-en-grand-tablette-pc.html))
+- **Lecture « Comme un livre »** (n° 34 — couleurs du tajwid allumées par défaut, défilement dans la page 562 si elle dépasse l'écran du téléphone, changement de page du mushaf `Page 562` → `Page 563`, double page de droite à gauche sur tablette/ordinateur) :
+  - Téléphone (clair et sombre) : [`comme-un-livre-telephone.png`](2c-mon-coran/comme-un-livre-telephone.png) ([HTML](2c-mon-coran/comme-un-livre-telephone.html)) · [`comme-un-livre-telephone-sombre.png`](2c-mon-coran/comme-un-livre-telephone-sombre.png) ([HTML](2c-mon-coran/comme-un-livre-telephone-sombre.html))
+  - Téléphone (couleurs du tajwid éteintes) : [`comme-un-livre-sans-couleurs-telephone.png`](2c-mon-coran/comme-un-livre-sans-couleurs-telephone.png) ([HTML](2c-mon-coran/comme-un-livre-sans-couleurs-telephone.html))
+  - Tablette / ordinateur (double page 562–563) : [`comme-un-livre-tablette-pc.png`](2c-mon-coran/comme-un-livre-tablette-pc.png) ([HTML](2c-mon-coran/comme-un-livre-tablette-pc.html))
+- **« Coran en grand »** (n° 39 — plein écran nu, couleurs du tajwid actives, Page 562, bouton « Sortir » toujours visible) :
+  - Téléphone (clair et sombre) : [`coran-en-grand-telephone.png`](2c-mon-coran/coran-en-grand-telephone.png) ([HTML](2c-mon-coran/coran-en-grand-telephone.html)) · [`coran-en-grand-telephone-sombre.png`](2c-mon-coran/coran-en-grand-telephone-sombre.png) ([HTML](2c-mon-coran/coran-en-grand-telephone-sombre.html))
+  - Tablette / ordinateur : [`coran-en-grand-tablette-pc.png`](2c-mon-coran/coran-en-grand-tablette-pc.png) ([HTML](2c-mon-coran/coran-en-grand-tablette-pc.html))
