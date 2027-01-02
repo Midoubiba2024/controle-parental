@@ -191,6 +191,8 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 "messages-jeune-enfant" to app(petite, ChildTab.MESSAGES),
                 "regles" to app(preado, ChildTab.RULES),
                 "coran-liste" to coran { copy(lastRead = AyaRef(36, 12)) },
+                "coran-fatiha" to coran { copy(open = 1) },
+                "coran-baqara" to coran { copy(open = 2) },
                 "coran-lecture" to coran { copy(open = 1, selection = 2..4) },
                 "coran-sens" to coran { copy(open = 112, selection = 2..2, showMeanings = true) },
                 "coran-zoom" to coran { copy(open = 112, textSize = 60) },

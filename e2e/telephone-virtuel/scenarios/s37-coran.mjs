@@ -1,4 +1,4 @@
-// Onglet « Coran » (docs/28-CORAN.md), sur le téléphone de Léa (6 ans), juste après S30 :
+// Onglet « Mon Coran » (docs/28-CORAN.md), sur le téléphone de Léa (6 ans), juste après S30 :
 //  - le texte affiché est celui du fichier officiel livré dans l'appli, aya par aya ;
 //  - il reste ouvert à l'enfant pendant un blocage, depuis l'écran de pause ;
 //  - la récitation s'entend, puis s'arrête dès que l'enfant quitte l'appli.
@@ -37,14 +37,35 @@ async function ouvrirAlFatiha(tel) {
   return attendre(tel, "coran-aya-1");
 }
 
+/** Depuis la liste, ouvre une sourate éloignée du début. */
+async function ouvrirSourate(tel, numero) {
+  if (await repere(tel, "coran-retour")) await toucher(tel, "coran-retour");
+  const ligne = await tel.defilerJusqua(null, { identifiant: `coran-sourate-${numero}`, paquet: APPLI, tentatives: 30 });
+  await tel.toucherPoint(ligne.x, ligne.y);
+  return attendre(tel, "coran-retour");
+}
+
+/** Lance la page vers la fin d'une longue sourate (au-dessus du panneau d'écoute) jusqu'à voir `nom`. */
+async function filerJusquA(tel, nom) {
+  const lancer = async (fois) => { for (let i = 0; i < fois; i++) await tel.glisserPage(0.6, 0.2, 80); };
+  for (let essai = 0; essai < 60; essai++) {
+    await lancer(4);
+    if (!(await repere(tel, nom))) continue;
+    await lancer(3);   // jusqu'au bout : le numéro termine l'aya
+    return attendre(tel, nom);
+  }
+  throw new Error(`« ${nom} » introuvable en faisant défiler la sourate.`);
+}
+
 export default {
   id: "S37",
-  titre: "Onglet « Coran » : lire, écouter, et toujours accessible",
+  titre: "Onglet « Mon Coran » : lire, écouter, et toujours accessible",
   fonctions: {
-    "S37.1": "L'onglet « Coran » ouvre Al-Fatiha : les premières ayas affichées sont, mot pour mot, celles du fichier officiel",
+    "S37.1": "L'onglet « Mon Coran » ouvre Al-Fatiha : les premières ayas affichées sont, mot pour mot, celles du fichier officiel",
     "S37.2": "Jeu bloqué : « Lire le Coran », sur l'écran de pause, ouvre le Coran, que rien ne recouvre ; l'appel d'urgence (112) reste proposé sur l'écran de pause",
     "S37.3": "« Écouter » : la récitation d'une aya se lance pour de vrai sur le téléphone, puis l'écran revient tout seul à « Écouter »",
     "S37.4": "L'enfant quitte l'appli pendant la récitation : le son s'arrête aussitôt",
+    "S37.5": "Numéros à deux et trois chiffres (Al-Mulk 13, Al-Baqara 286) : texte officiel, avec captures à relire (le sens des chiffres dessinés se juge sur l'image)",
   },
 
   async executer({ tel, verifier, etat }) {
@@ -56,13 +77,33 @@ export default {
         await attendreEcranPrincipal(tel);
         await ouvrirOnglet(tel, "nav_coran");
         await attendre(tel, "coran-sourate-1");
-        await tel.capture("coran-liste", "Onglet « Coran » : la liste des sourates");
+        await tel.capture("coran-liste", "Onglet « Mon Coran » : la liste des sourates");
         await ouvrirAlFatiha(tel);
         for (const aya of [1, 2]) {
           const affichee = normaliser((await attendre(tel, `coran-aya-${aya}`)).texte);
           exiger(affichee === normaliser(ayaOfficielle(1, aya)), `Aya ${aya} : « ${affichee} » au lieu de « ${ayaOfficielle(1, aya)} ».`);
         }
         await tel.capture("coran-lecture", "Al-Fatiha, texte officiel (lecture Hafs)");
+        await toucher(tel, "coran-tajwid");
+        await attendre(tel, "coran-madd-naturel");
+        await tel.capture("coran-legende", "Couleurs et allongements naturels");
+        await toucher(tel, "coran-couleurs");
+        await toucher(tel, "coran-fermer-legende");
+        const sansCouleurs = normaliser((await attendre(tel, "coran-aya-1")).texte);
+        exiger(sansCouleurs === normaliser(ayaOfficielle(1, 1)), "Le texte a changé sans les couleurs.");
+        await toucher(tel, "coran-tajwid");
+        await toucher(tel, "coran-couleurs");
+        await toucher(tel, "coran-fermer-legende");
+        await toucher(tel, "coran-mode-livre-lecteur");
+        await attendre(tel, "coran-numero-page");
+        await toucher(tel, "coran-grand");
+        await attendre(tel, "coran-sortir");
+        await attendre(tel, "coran-urgence");
+        await tel.capture("coran-grand", "Lecture en grand, Sortir et le 112 restent accessibles");
+        await toucher(tel, "coran-sortir");
+        await attendre(tel, "coran-numero-page");
+        await toucher(tel, "coran-mode-livre-lecteur");
+        await attendre(tel, "coran-aya-1");
         return "Liste des sourates, puis Al-Fatiha : ayas 1 et 2 identiques au fichier officiel.";
       });
 
@@ -113,6 +154,28 @@ export default {
         await tel.accueil();
         await jusqua(async () => !(await tel.sonnerie()).lecteurs.length, { delai: 8_000, pas: 500, quoi: "l'arrêt de la récitation après avoir quitté l'appli" });
         return "L'enfant revient à l'accueil d'Android : plus aucun son joué par l'appli.";
+      });
+
+      await verifier("S37.5", async () => {
+        await tel.lancerAppli();
+        await attendreEcranPrincipal(tel);
+        await ouvrirOnglet(tel, "nav_coran");
+        const verifierAya = async (sourate, aya) => {
+          const affichee = normaliser((await attendre(tel, `coran-aya-${aya}`)).texte);
+          exiger(affichee === normaliser(ayaOfficielle(sourate, aya)), `Aya ${sourate}:${aya} : « ${affichee} » au lieu de « ${ayaOfficielle(sourate, aya)} ».`);
+        };
+
+        await ouvrirSourate(tel, 67);
+        await tel.defilerJusqua(null, { identifiant: "coran-aya-13", paquet: APPLI });
+        await tel.glisserPage(0.55, 0.35, 700);   // les ayas suivantes entrent à l'écran
+        await verifierAya(67, 13);
+        await tel.capture("coran-numeros-13", `Al-Mulk, autour de l'aya 13 : on doit lire ١٣ (13), ١٤, ١٥`);
+
+        await ouvrirSourate(tel, 2);
+        await filerJusquA(tel, "coran-aya-286");
+        await verifierAya(2, 286);
+        await tel.capture("coran-numeros-286", "Fin d'Al-Baqara : on doit lire ٢٨٦ (286)");
+        return "Al-Mulk 13 et Al-Baqara 286 : texte identique au fichier officiel ; les chiffres dessinés sont à relire sur les deux captures.";
       });
     } finally {
       // Jamais de blocage laissé aux scénarios suivants.

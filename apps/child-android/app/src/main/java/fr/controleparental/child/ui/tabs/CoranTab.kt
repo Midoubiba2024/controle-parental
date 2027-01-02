@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,32 +27,42 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,9 +79,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.MultiParagraphIntrinsics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -79,6 +93,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -94,6 +109,7 @@ import fr.controleparental.child.coran.ListeningUi
 import fr.controleparental.child.coran.RecitationStore
 import fr.controleparental.child.coran.Sura
 import fr.controleparental.child.coran.SuraIndex
+import fr.controleparental.child.coran.Tajwid
 import fr.controleparental.child.ui.components.ChildCard
 import fr.controleparental.child.ui.components.ContentMaxWidth
 import fr.controleparental.child.ui.components.PrimaryButton
@@ -105,6 +121,8 @@ import fr.controleparental.child.ui.theme.ChildIcons
 import fr.controleparental.child.ui.theme.ChildThemeColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** Police du Complexe du roi Fahd : faite pour CE texte, elle dessine aussi le numéro de l'aya. */
@@ -127,6 +145,10 @@ data class CoranUi(
     val repeat: Boolean = false,
     val textSize: Int = DEFAULT_TEXT_SIZE,
     val listening: ListeningUi = ListeningUi(),
+    val colors: Boolean = true,
+    val naturalMadd: Boolean = true,
+    val bookMode: Boolean = false,
+    val timer: Boolean = false,
     val storedBytes: Long = 0L,
 )
 
@@ -140,6 +162,10 @@ interface CoranActions {
     fun textSize(size: Int) {}
     fun listen() {}
     fun stop() {}
+    fun colors(on: Boolean) {}
+    fun naturalMadd(on: Boolean) {}
+    fun bookMode(on: Boolean) {}
+    fun timer(on: Boolean) {}
     fun clearSounds() {}
 
     companion object { val NONE = object : CoranActions {} }
@@ -176,6 +202,10 @@ fun CoranHost(resumeReading: Boolean) {
     var repeat by remember { mutableStateOf(prefs.getBoolean("repeat", false)) }
     var smallFirst by remember { mutableStateOf(prefs.getBoolean("small_first", false)) }
     var textSize by remember { mutableIntStateOf(prefs.getInt("text_size", DEFAULT_TEXT_SIZE).coerceIn(TEXT_SIZES.first(), TEXT_SIZES.last())) }
+    var colors by remember { mutableStateOf(prefs.getBoolean("tajwid", true)) }
+    var naturalMadd by remember { mutableStateOf(prefs.getBoolean("tajwid_natural_madd", true)) }
+    var timer by remember { mutableStateOf(prefs.getBoolean("timer", false)) }
+    var bookMode by remember { mutableStateOf(prefs.getBoolean("book_mode", false)) }
     var storedBytes by remember { mutableStateOf(0L) }
     val listening by player.ui.collectAsState()
 
@@ -202,6 +232,7 @@ fun CoranHost(resumeReading: Boolean) {
         }
 
         override fun open(sura: Int, aya: Int?) {
+            player.stop()
             open = sura
             first = aya ?: 0
             last = aya ?: 0
@@ -231,6 +262,10 @@ fun CoranHost(resumeReading: Boolean) {
         }
 
         override fun stop() = player.stop()
+        override fun colors(on: Boolean) { colors = on; prefs.edit().putBoolean("tajwid", on).apply() }
+        override fun naturalMadd(on: Boolean) { naturalMadd = on; prefs.edit().putBoolean("tajwid_natural_madd", on).apply() }
+        override fun timer(on: Boolean) { timer = on; prefs.edit().putBoolean("timer", on).apply() }
+        override fun bookMode(on: Boolean) { bookMode = on; prefs.edit().putBoolean("book_mode", on).apply() }
         override fun clearSounds() { player.stop(); store.clear(); storedBytes = 0L }
     }
 
@@ -238,7 +273,8 @@ fun CoranHost(resumeReading: Boolean) {
         CoranUi(
             index = index, library = library, smallFirst = smallFirst, lastRead = lastRead, open = open,
             selection = if (first > 0) first..last else null, showMeanings = showMeanings, repeat = repeat,
-            textSize = textSize, listening = listening, storedBytes = storedBytes,
+            textSize = textSize, listening = listening, storedBytes = storedBytes, colors = colors,
+            naturalMadd = naturalMadd, bookMode = bookMode, timer = timer,
         ),
         actions,
     )
@@ -266,15 +302,19 @@ private fun SuraList(ui: CoranUi, actions: CoranActions) {
             Column(Modifier.readableWidth().padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ScreenHeader(stringResource(R.string.coran_title), stringResource(R.string.coran_subtitle))
                 ui.lastRead?.let { ref ->
-                    PrimaryButton(
-                        stringResource(R.string.coran_resume, ui.index.sura(ref.sura).french, ref.aya),
-                        onClick = { actions.open(ref.sura, ref.aya) },
-                        modifier = Modifier.fillMaxWidth().testTag("coran-reprendre"),
-                    )
+                    ChildCard(
+                        modifier = Modifier.testTag("coran-reprendre").clip(MaterialTheme.shapes.large)
+                            .clickable(role = Role.Button) { actions.open(ref.sura, ref.aya) },
+                        color = ChildThemeColors.current.tealSoft, contentColor = ChildThemeColors.current.tealInk,
+                    ) { SuraName(ui.index.sura(ref.sura), ref.aya) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CoranChip(stringResource(R.string.coran_order_book), !ui.smallFirst) { actions.orderSmallFirst(false) }
                     CoranChip(stringResource(R.string.coran_order_small), ui.smallFirst) { actions.orderSmallFirst(true) }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CoranChip(stringResource(R.string.coran_mode_scroll), !ui.bookMode, Modifier.testTag("coran-mode-defiler")) { actions.bookMode(false) }
+                    CoranChip(stringResource(R.string.coran_mode_book), ui.bookMode, Modifier.testTag("coran-mode-livre")) { actions.bookMode(true) }
                 }
             }
         }
@@ -299,20 +339,18 @@ private fun SuraRow(sura: Sura, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(c.tealSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.clip(CircleShape).background(c.tealSoft).padding(10.dp), contentAlignment = Alignment.Center) {
             Text(sura.number.toString(), style = MaterialTheme.typography.labelMedium, color = c.tealInk, maxLines = 1, softWrap = false)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(sura.french, style = MaterialTheme.typography.titleSmall)
+            SuraName(sura)
             Text(
                 pluralStringResource(if (sura.meccan) R.plurals.coran_sura_mecca else R.plurals.coran_sura_medina, sura.ayas, sura.ayas),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.inkSecondary,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Text(sura.arabic, style = arabic(24), maxLines = 1)
     }
 }
 
@@ -322,7 +360,7 @@ private fun Sources(storedBytes: Long, actions: CoranActions, modifier: Modifier
     val c = ChildThemeColors.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SectionDivider()
-        for (line in listOf(R.string.coran_source_text, R.string.coran_source_voice, R.string.coran_source_meaning, R.string.coran_private)) {
+        for (line in listOf(R.string.coran_source_text, R.string.coran_source_rules, R.string.coran_source_voice, R.string.coran_source_meaning, R.string.coran_private)) {
             Text(stringResource(line), style = MaterialTheme.typography.bodySmall, color = c.inkSecondary)
         }
         if (storedBytes > 0) {
@@ -337,76 +375,222 @@ private fun Sources(storedBytes: Long, actions: CoranActions, modifier: Modifier
 // --- Lecture d'une sourate --------------------------------------------------------------------
 
 @Composable
+internal fun SuraName(sura: Sura, resume: Int? = null, title: Boolean = false) {
+    Column(horizontalAlignment = if (title) Alignment.CenterHorizontally else Alignment.Start) {
+        Text(
+            sura.arabic, style = arabic(if (title) 34 else 26).copy(
+                color = LocalContentColor.current, lineHeight = 1.5.em,
+            ),
+            modifier = if (title) Modifier.semantics { heading() } else Modifier,
+        )
+        Text(
+            if (resume == null) sura.phonetic else stringResource(R.string.coran_resume, sura.phonetic, resume),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
 private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
-    val c = ChildThemeColors.current
-    BackHandler { actions.close() }
     val library = ui.library
-    // Une ligne de titre précède les ayas : l'aya n est à la position n.
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = ui.selection?.first ?: 0)
-    // « Reprendre » alors que le texte se chargeait encore : on va à l'aya dès qu'il est là.
-    LaunchedEffect(library != null) {
-        val aya = ui.selection?.first ?: return@LaunchedEffect
-        if (library != null && list.firstVisibleItemIndex == 0) list.scrollToItem(aya)
+    val ranges = remember(library, sura) { library?.pages(sura).orEmpty() }
+    val list = rememberLazyListState()
+    var full by rememberSaveable { mutableStateOf(false) }
+    var legend by rememberSaveable { mutableStateOf(false) }
+    var endOf by rememberSaveable { mutableIntStateOf(0) }
+    var readingPageIndex by rememberSaveable(sura.number) {
+        mutableIntStateOf(if (endOf == sura.number) ranges.lastIndex.coerceAtLeast(0) else 0)
     }
-    // L'aya récitée reste à l'écran.
-    LaunchedEffect(ui.listening.aya) {
-        val aya = ui.listening.aya ?: return@LaunchedEffect
-        if (list.layoutInfo.visibleItemsInfo.none { it.index == aya && it.offset >= 0 }) list.animateScrollToItem(aya)
+    LaunchedEffect(sura.number) { endOf = 0 }
+    var rules by remember(sura, ui.colors, ui.naturalMadd, ui.listening.active) { mutableStateOf(emptyList<Tajwid>()) }
+    BackHandler { if (full) full = false else actions.close() }
+    if (legend) {
+        TajwidLegend(ui.colors, actions::colors, ui.naturalMadd, actions::naturalMadd) { legend = false }
+        return
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.readableWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = actions::close, modifier = Modifier.heightIn(min = 48.dp).testTag("coran-retour")) {
-                Text(stringResource(R.string.coran_back), style = MaterialTheme.typography.labelMedium)
+
+    val content: @Composable () -> Unit = {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val c = ChildThemeColors.current
+            val spread = maxWidth >= 840.dp && ranges.size > 1
+            val usePages = ui.bookMode || (full && spread)
+            val geometry = remember(sura, usePages) { SelectionGeometry() }
+            val panelHeight = maxHeight * if (usePages) 0.27f else 0.39f
+            val tiny = LocalDensity.current.fontScale > 1.25f || maxWidth < 330.dp
+            val compact = tiny || maxWidth < 424.dp
+            val wide = maxWidth >= 900.dp
+            val bookTools = ui.bookMode && maxWidth >= 360.dp && maxHeight >= 580.dp && !tiny
+            val lineWidth = with(LocalDensity.current) { (minOf(maxWidth, ContentMaxWidth) - 32.dp).toPx() }
+            val layouts = remember(library, sura, lineWidth, ui.textSize, LocalDensity.current) {
+                mutableStateMapOf<Int, Pair<CoranPage, TextLayoutResult>>()
             }
-            Spacer(Modifier.weight(1f))
-            val smaller = TEXT_SIZES.lastOrNull { it < ui.textSize }
-            val bigger = TEXT_SIZES.firstOrNull { it > ui.textSize }
-            SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
-            SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
-        }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            // Place d'une ligne : la page, moins les marges de l'aya (12 + 10 dp de chaque côté).
-            val lineWidth = with(LocalDensity.current) { (minOf(maxWidth, ContentMaxWidth) - 44.dp).toPx() }
-            LazyColumn(
-                Modifier.fillMaxSize().pinchToZoom(ui.textSize, actions::textSize).testTag("coran-lecture"), state = list, contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                item {
-                    Column(
-                        Modifier.readableWidth().padding(horizontal = ScreenPadding, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+            // Conserver la page lue dans les deux sens (« Défiler » ↔ « Comme un livre »).
+            val target = ui.listening.aya.takeIf { ui.listening.active } ?: ui.selection?.first
+            LaunchedEffect(list, usePages, sura.number, ranges.size) {
+                if (usePages || ranges.isEmpty()) return@LaunchedEffect
+                if (target == null && readingPageIndex > 0) {
+                    list.scrollToItem(readingPageIndex + 1)
+                }
+                snapshotFlow { list.firstVisibleItemIndex }.collect { idx ->
+                    readingPageIndex = (idx - 1).coerceIn(0, ranges.lastIndex)
+                }
+            }
+            // D'abord composer la bonne page, puis viser la ligne de l'aya, même au milieu de la page.
+            val slack = with(LocalDensity.current) { VISIBLE_SLACK.toPx() }
+            LaunchedEffect(layouts, target, panelHeight, usePages) {
+                if (geometry.anchor != null || target == null || library == null || usePages) return@LaunchedEffect
+                val index = ranges.indexOfFirst { target in it } + 1
+                if (index == 0) return@LaunchedEffect
+                if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+                val (page, layout) = snapshotFlow { layouts[index] }.filterNotNull().first()
+                val aya = page.ayas.first { it.number == target }
+                val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
+                val top = item.offset + layout.getLineTop(layout.getLineForOffset(aya.start))
+                val bottom = item.offset + layout.getLineBottom(layout.getLineForOffset(aya.end - 1))
+                val height = list.layoutInfo.viewportSize.height
+                if (top < 0 || bottom > height + slack) list.scrollBy(top)
+            }
+            Column(Modifier.fillMaxSize()) {
+                val current = ranges.getOrNull(readingPageIndex)?.let { library?.marks(AyaRef(sura.number, it.first))?.page }
+                if (full) {
+                    FullHeader(ui, sura, current, actions) { full = false }
+                    rules.firstOrNull()?.let { RuleLabel(it) }
+                } else if (bookTools) {
+                    BookToolbar(ui, actions, wide = wide, expand = { full = true },
+                        legend = { actions.stop(); legend = true }) { ZoomButtons(ui, actions) }
+                } else Row(Modifier.readableWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (compact) {
+                        IconButton(onClick = actions::close, modifier = Modifier.size(48.dp).testTag("coran-retour")) {
+                            Icon(ChildIcons.ChevronRight, stringResource(R.string.coran_back), Modifier.rotate(180f))
+                        }
+                    } else {
+                        TextButton(
+                            onClick = actions::close,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("coran-retour"),
+                        ) {
+                            Text(stringResource(R.string.coran_back), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    val tajwidLabel = stringResource(R.string.coran_tajwid)
+                    val colorState = stringResource(if (ui.colors) R.string.coran_colors_on else R.string.coran_colors_off)
+                    TextButton(
+                        onClick = { actions.stop(); legend = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("coran-tajwid")
+                            .semantics {
+                                if (tiny) {
+                                    contentDescription = tajwidLabel
+                                    stateDescription = colorState
+                                }
+                            },
                     ) {
-                        Text(sura.arabic, style = arabic(34).copy(textAlign = TextAlign.Center), modifier = Modifier.semantics { heading() })
-                        Text(sura.french, style = MaterialTheme.typography.titleMedium, color = c.inkSecondary)
-                        if (library != null && sura.showsBasmala) {
-                            Text(library.basmala, style = arabic(ui.textSize).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp).testTag("coran-basmala"))
+                        if (tiny) {
+                            TajwidDots(active = ui.colors, dark = c.dark)
+                        } else Text(tajwidLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                    }
+                    val modeAction = stringResource(if (ui.bookMode) R.string.coran_mode_switch_scroll else R.string.coran_mode_switch_book)
+                    val modeState = stringResource(if (ui.bookMode) R.string.coran_mode_book else R.string.coran_mode_scroll)
+                    IconButton(
+                        onClick = { actions.bookMode(!ui.bookMode) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("coran-mode-livre-lecteur")
+                            .semantics {
+                                contentDescription = modeAction
+                                stateDescription = modeState
+                                selected = ui.bookMode
+                            },
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (ui.bookMode) c.tealSoft else MaterialTheme.colorScheme.surface.copy(alpha = 0f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = ChildIcons.Book,
+                                contentDescription = null,
+                                tint = if (ui.bookMode) c.tealInk else LocalContentColor.current,
+                            )
+                        }
+                    }
+                    ExpandButton(false) { full = true }
+                    ZoomButtons(ui, actions)
+                }
+                if (!full && ui.timer) ReadingTime(Modifier.align(Alignment.CenterHorizontally))
+                if (usePages && library != null && ranges.isNotEmpty()) {
+                    key(sura.number, spread) {
+                        BookReader(
+                            library = library,
+                            sura = sura,
+                            ranges = ranges,
+                            ui = ui,
+                            spread = spread,
+                            previous = {
+                                endOf = sura.number - 1
+                                actions.open(endOf, null)
+                            },
+                            initialPageIndex = readingPageIndex,
+                            full = full,
+                            onPageChanged = { readingPageIndex = it },
+                            actions = actions,
+                            onRules = { rules = it },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    SelectionSurface(Modifier.weight(1f).fillMaxWidth(), geometry, list, ui.selection, {
+                        rules = emptyList()
+                        actions.select(it)
+                    }) {
+                        LazyColumn(
+                            Modifier.fillMaxSize().pinchToZoom(ui.textSize, actions::textSize).testTag("coran-lecture"),
+                            state = list, contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            item {
+                                Column(
+                                    Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    if (!full || tiny) SuraName(sura, title = true)
+                                    if (library != null && sura.showsBasmala) {
+                                        val basmala = remember(library) { CoranPage(library, 1, 1..1, numbered = false) }
+                                        PageParagraph(basmala, ui, lineWidth, basmala = true) { _, touched -> rules = touched }
+                                    }
+                                }
+                            }
+                            if (library != null) itemsIndexed(ranges, key = { _, range -> range.first }) { i, range ->
+                                val page = remember(library, sura, range) { CoranPage(library, sura.number, range) }
+                                DisposableEffect(layouts, i) { onDispose { layouts.remove(i + 1) } }
+                                Column(Modifier.readableWidth().padding(horizontal = 16.dp)) {
+                                    PageParagraph(page, ui, lineWidth, onLayout = { layouts[i + 1] = page to it }) { aya, touched ->
+                                        geometry.handles = false
+                                        rules = touched
+                                        if (aya != null) actions.select(if (ui.selection == (aya..aya)) null else aya..aya)
+                                    }
+                                    if (ui.showMeanings) for (aya in range) {
+                                        if (ui.selection?.contains(aya) == true) Meanings(library, AyaRef(sura.number, aya))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                if (library != null) itemsIndexed((1..sura.ayas).toList(), key = { _, aya -> aya }) { _, aya ->
-                    val ref = AyaRef(sura.number, aya)
-                    val chosen = ui.selection?.contains(aya) == true
-                    val heard = ui.listening.active && ui.listening.aya == aya
-                    val text = "${library.text(ref)}\u00A0${ayaMark(aya)}"
-                    Column(Modifier.readableWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-                        Text(
-                            text,
-                            style = arabic(fittingSize(text, ui.textSize, lineWidth)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (heard) c.warningBg else if (chosen) c.tealSoft else MaterialTheme.colorScheme.background)
-                                .clickable { actions.select(if (chosen && ui.selection?.first == ui.selection?.last) null else aya..aya) }
-                                .semantics { selected = chosen }
-                                .testTag("coran-aya-$aya")
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                        if (ui.showMeanings && chosen) Meanings(library, ref)
-                    }
-                }
+                if (!full) ListeningPanel(ui, sura, actions, panelHeight, rules, wide && ui.bookMode && !tiny)
             }
         }
-        ListeningPanel(ui, sura, actions)
     }
+    if (full) {
+        Dialog(onDismissRequest = { full = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize().testTag("coran-plein-ecran").semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) { content() }
+        }
+    } else content()
 }
 
 /**
@@ -414,7 +598,7 @@ private fun Reader(ui: CoranUi, sura: Sura, actions: CoranActions) {
  * ne sort de l'écran. Un seul doigt défile ou choisit une aya, comme avant.
  */
 @Composable
-private fun Modifier.pinchToZoom(size: Int, onSize: (Int) -> Unit): Modifier {
+internal fun Modifier.pinchToZoom(size: Int, onSize: (Int) -> Unit): Modifier {
     val current by rememberUpdatedState(size)
     val change by rememberUpdatedState(onSize)
     return pointerInput(Unit) {
@@ -438,7 +622,7 @@ private fun Modifier.pinchToZoom(size: Int, onSize: (Int) -> Unit): Modifier {
  * très grand zoom couperait ce mot en deux lignes, et ses lettres ne seraient plus liées.
  */
 @Composable
-private fun fittingSize(text: String, size: Int, lineWidth: Float): Int {
+internal fun fittingSize(text: String, size: Int, lineWidth: Float): Int {
     val density = LocalDensity.current
     val fonts = LocalFontFamilyResolver.current
     val style = arabic(size)
@@ -456,16 +640,39 @@ private fun fittingSize(text: String, size: Int, lineWidth: Float): Int {
 }
 
 @Composable
+private fun ZoomButtons(ui: CoranUi, actions: CoranActions) {
+    val smaller = TEXT_SIZES.lastOrNull { it < ui.textSize }
+    val bigger = TEXT_SIZES.firstOrNull { it > ui.textSize }
+    SizeButton(R.string.coran_text_smaller, R.string.coran_text_smaller_description, smaller != null) { smaller?.let(actions::textSize) }
+    Spacer(Modifier.width(4.dp))
+    SizeButton(R.string.coran_text_bigger, R.string.coran_text_bigger_description, bigger != null) { bigger?.let(actions::textSize) }
+}
+
+@Composable
 private fun SizeButton(label: Int, description: Int, enabled: Boolean, onClick: () -> Unit) {
     val spoken = stringResource(description)
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text(stringResource(label), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { contentDescription = spoken })
+    val scale = LocalDensity.current.fontScale
+    val capped = (15f * minOf(scale, 1.35f) / scale).sp
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        modifier = Modifier.size(48.dp),
+    ) {
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = capped),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.semantics { contentDescription = spoken },
+        )
     }
 }
 
 /** Sens des mots de l'aya, en arabe, tel que l'écrit le livre cité en source. */
 @Composable
-private fun Meanings(library: CoranLibrary, ref: AyaRef) {
+internal fun Meanings(library: CoranLibrary, ref: AyaRef) {
     val c = ChildThemeColors.current
     ChildCard(Modifier.padding(vertical = 6.dp).testTag("coran-sens-${ref.aya}"), color = c.messageBg, borderColor = c.messageBorder) {
         val words = library.meanings(ref)
@@ -481,20 +688,28 @@ private fun Meanings(library: CoranLibrary, ref: AyaRef) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions) {
+private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions, limit: Dp, rules: List<Tajwid>, wide: Boolean) {
     val c = ChildThemeColors.current
     val chosen = ui.selection
     val now = ui.listening
+    val panelScroll = rememberScrollState()
+    LaunchedEffect(rules, now.active) { panelScroll.scrollTo(0) }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         SectionDivider()
         Column(
             // Texte très agrandi, petit écran : le panneau défile au lieu de cacher le Coran.
-            Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).readableWidth().padding(horizontal = ScreenPadding, vertical = 10.dp),
+            Modifier.heightIn(max = minOf(limit, 260.dp)).verticalScroll(panelScroll)
+                .then(if (wide) Modifier.fillMaxWidth() else Modifier.readableWidth())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val idlePrompt = now.step == ListeningStep.IDLE && chosen == null
+            val fullChooseHint = stringResource(R.string.coran_choose_hint)
+            // Texte agrandi : consigne courte, pour laisser la place au Coran.
+            val largeText = LocalDensity.current.fontScale > 1.25f
             val status = when (now.step) {
                 ListeningStep.IDLE -> when {
-                    chosen == null -> stringResource(R.string.coran_choose_hint)
+                    chosen == null -> if (largeText) stringResource(R.string.coran_choose_hint_short) else fullChooseHint
                     chosen.first == chosen.last -> stringResource(R.string.coran_chosen_one, chosen.first)
                     else -> stringResource(R.string.coran_chosen_many, chosen.first, chosen.last)
                 }
@@ -503,12 +718,40 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions) {
                 ListeningStep.YOUR_TURN -> stringResource(R.string.coran_your_turn, now.aya ?: 1)
                 ListeningStep.UNAVAILABLE -> stringResource(R.string.coran_unavailable)
             }
-            Text(
-                status,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (now.step == ListeningStep.YOUR_TURN) c.successInk else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.testTag("coran-etat").semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        status, style = MaterialTheme.typography.labelMedium,
+                        color = if (now.step == ListeningStep.YOUR_TURN) c.successInk else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("coran-etat").semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            if (idlePrompt) contentDescription = fullChooseHint
+                        },
+                    )
+                    for (rule in rules) RuleLabel(rule)
+                    if (wide && ui.colors && rules.isEmpty()) BookColorKey()
+                }
+                if (!now.active) {
+                    val label = stringResource(if (chosen == null) R.string.coran_listen_sura else R.string.coran_listen)
+                    Button(
+                        onClick = actions::listen,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("coran-ecouter").semantics { contentDescription = label },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.teal, contentColor = c.onTeal),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Icon(ChildIcons.Speaker, null, Modifier.size(20.dp))
+                        if (LocalDensity.current.fontScale <= 1.4f) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.coran_listen), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
             if (now.active) {
                 PrimaryButton(stringResource(R.string.coran_stop), actions::stop, Modifier.fillMaxWidth().testTag("coran-arreter"), container = c.teal, content = c.onTeal)
             } else {
@@ -518,11 +761,12 @@ private fun ListeningPanel(ui: CoranUi, sura: Sura, actions: CoranActions) {
                     Text(chosen.last.toString(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.width(48.dp))
                     StepButton(ChildIcons.ChevronUp, R.string.coran_until_more, chosen.last < sura.ayas, "coran-plus") { actions.select(chosen.first..chosen.last + 1) }
                 }
-                PrimaryButton(
-                    stringResource(if (chosen == null) R.string.coran_listen_sura else R.string.coran_listen),
-                    actions::listen, Modifier.fillMaxWidth().testTag("coran-ecouter"), icon = ChildIcons.Speaker, container = c.teal, content = c.onTeal,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val timerLabel = stringResource(R.string.coran_clock)
+                    IconButton(
+                        onClick = { actions.timer(!ui.timer) },
+                        modifier = Modifier.size(48.dp).testTag("coran-compteur").semantics { selected = ui.timer },
+                    ) { Icon(ChildIcons.Clock, timerLabel, tint = if (ui.timer) c.tealInk else c.inkSecondary) }
                     CoranChip(stringResource(R.string.coran_repeat), ui.repeat, Modifier.testTag("coran-repeter")) { actions.repeat(!ui.repeat) }
                     if (chosen != null) {
                         CoranChip(stringResource(R.string.coran_meanings), ui.showMeanings, Modifier.testTag("coran-sens")) { actions.showMeanings(!ui.showMeanings) }
@@ -555,12 +799,9 @@ private fun CoranChip(text: String, selected: Boolean, modifier: Modifier = Modi
     )
 }
 
-/** Numéro de l'aya en chiffres arabes : la police l'entoure de son ornement. */
-internal fun ayaMark(aya: Int): String = aya.toString().map { '\u0660' + (it - '0') }.joinToString("")
-
 /** Texte arabe dans la police du Coran : lignes hautes, pour que les voyelles ne se touchent pas. */
 @Composable
-private fun arabic(size: Int) = TextStyle(
+internal fun arabic(size: Int) = TextStyle(
     fontFamily = HafsFont,
     fontSize = size.sp,
     lineHeight = (size * 1.9f).sp,

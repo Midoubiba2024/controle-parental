@@ -7,6 +7,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -116,8 +119,10 @@ class MessagesTabTest {
     @Test @Config(qualifiers = "fr-w320dp-h640dp")
     fun `petit téléphone - les cinq onglets restent entiers, sans se toucher`() {
         afficher(ChildTab.HOME)
-        val libelles = listOf("Accueil", "Échanges", "Coran", "Mes données", "Règles").map { nom ->
-            compose.onNodeWithText(nom, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val libelles = listOf("Accueil", "Échanges", "Mon Coran", "Mes données", "Règles").map { nom ->
+            // La carte d'accueil s'appelle elle aussi « Mon Coran ».
+            val label = if (nom == "Mon Coran") hasText(nom) and hasAnyAncestor(hasTestTag("onglet-coran")) else hasText(nom)
+            compose.onNode(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         }
         libelles.zipWithNext().forEach { (gauche, droite) -> assertEquals("$gauche | $droite", true, gauche.right <= droite.left) }
         assertEquals(true, libelles.first().left >= 0f && libelles.last().right <= compose.onNodeWithTag("onglet-regles").fetchSemanticsNode().boundsInRoot.right + 3f)
