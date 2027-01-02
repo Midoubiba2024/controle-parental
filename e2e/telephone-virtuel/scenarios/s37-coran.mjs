@@ -1,4 +1,4 @@
-// Onglet « Coran » (docs/28-CORAN.md), sur le téléphone de Léa (6 ans), juste après S30 :
+// Onglet « Mon Coran » (docs/28-CORAN.md), sur le téléphone de Léa (6 ans), juste après S30 :
 //  - le texte affiché est celui du fichier officiel livré dans l'appli, aya par aya ;
 //  - il reste ouvert à l'enfant pendant un blocage, depuis l'écran de pause ;
 //  - la récitation s'entend, puis s'arrête dès que l'enfant quitte l'appli.
@@ -39,9 +39,9 @@ async function ouvrirAlFatiha(tel) {
 
 export default {
   id: "S37",
-  titre: "Onglet « Coran » : lire, écouter, et toujours accessible",
+  titre: "Onglet « Mon Coran » : lire, écouter, et toujours accessible",
   fonctions: {
-    "S37.1": "L'onglet « Coran » ouvre Al-Fatiha : les premières ayas affichées sont, mot pour mot, celles du fichier officiel",
+    "S37.1": "L'onglet « Mon Coran » ouvre Al-Fatiha : les premières ayas affichées sont, mot pour mot, celles du fichier officiel",
     "S37.2": "Jeu bloqué : « Lire le Coran », sur l'écran de pause, ouvre le Coran, que rien ne recouvre ; l'appel d'urgence (112) reste proposé sur l'écran de pause",
     "S37.3": "« Écouter » : la récitation d'une aya se lance pour de vrai sur le téléphone, puis l'écran revient tout seul à « Écouter »",
     "S37.4": "L'enfant quitte l'appli pendant la récitation : le son s'arrête aussitôt",
@@ -56,13 +56,32 @@ export default {
         await attendreEcranPrincipal(tel);
         await ouvrirOnglet(tel, "nav_coran");
         await attendre(tel, "coran-sourate-1");
-        await tel.capture("coran-liste", "Onglet « Coran » : la liste des sourates");
+        await tel.capture("coran-liste", "Onglet « Mon Coran » : la liste des sourates");
         await ouvrirAlFatiha(tel);
         for (const aya of [1, 2]) {
           const affichee = normaliser((await attendre(tel, `coran-aya-${aya}`)).texte);
           exiger(affichee === normaliser(ayaOfficielle(1, aya)), `Aya ${aya} : « ${affichee} » au lieu de « ${ayaOfficielle(1, aya)} ».`);
         }
         await tel.capture("coran-lecture", "Al-Fatiha, texte officiel (lecture Hafs)");
+        await toucher(tel, "coran-tajwid");
+        await attendre(tel, "coran-madd-naturel");
+        await tel.capture("coran-legende", "Couleurs et allongements naturels");
+        await toucher(tel, "coran-couleurs");
+        await toucher(tel, "coran-fermer-legende");
+        const sansCouleurs = normaliser((await attendre(tel, "coran-aya-1")).texte);
+        exiger(sansCouleurs === normaliser(ayaOfficielle(1, 1)), "Le texte a changé sans les couleurs.");
+        await toucher(tel, "coran-tajwid");
+        await toucher(tel, "coran-couleurs");
+        await toucher(tel, "coran-fermer-legende");
+        await toucher(tel, "coran-mode-livre-lecteur");
+        await attendre(tel, "coran-numero-page");
+        await toucher(tel, "coran-grand");
+        await attendre(tel, "coran-sortir");
+        await tel.capture("coran-grand", "Lecture en grand, Sortir reste accessible");
+        await toucher(tel, "coran-sortir");
+        await attendre(tel, "coran-numero-page");
+        await toucher(tel, "coran-mode-livre-lecteur");
+        await attendre(tel, "coran-aya-1");
         return "Liste des sourates, puis Al-Fatiha : ayas 1 et 2 identiques au fichier officiel.";
       });
 
