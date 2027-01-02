@@ -111,7 +111,7 @@ class CoranTabTest {
         val library = CoranFixtures.ui().library!!
         contexte.getSharedPreferences("coran", Context.MODE_PRIVATE).edit().putInt("sura", 1).putInt("aya", 3).apply()
         ouvrirDepuisAccueil(contexte.getString(R.string.coran_resume, library.index.sura(1).french, 3), "reprendre")
-        compose.onNodeWithTag("coran-aya-3").assertIsSelected().assertTextEquals(library.text(AyaRef(1, 3)) + "\u00A0\u0663")
+        compose.onNodeWithTag("coran-aya-3").assertIsSelected().assertTextEquals(library.text(AyaRef(1, 3)) + "\u00A0\u202E\u0663\u202C")
         compose.onNodeWithTag("onglet-accueil").performClick()
         compose.onNodeWithTag("onglet-coran").performClick()
         assertEquals(1, combien("coran-liste"))
@@ -131,7 +131,7 @@ class CoranTabTest {
         afficher(CoranFixtures.ui())
         compose.onNodeWithTag("coran-sourate-1").performClick()
         val bibliotheque = ui!!.library!!
-        compose.onNodeWithTag("coran-aya-1").assertTextEquals(bibliotheque.text(AyaRef(1, 1)) + "\u00A0\u0661")
+        compose.onNodeWithTag("coran-aya-1").assertTextEquals(bibliotheque.text(AyaRef(1, 1)) + "\u00A0\u202E\u0661\u202C")
 
         compose.onNodeWithTag("coran-ecouter").performScrollTo().performClick()
         assertEquals("sans choix : toute la sourate", listOf("écouter 1:null"), faits)
