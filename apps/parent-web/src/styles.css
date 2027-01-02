@@ -1081,6 +1081,7 @@ button[aria-busy="true"], input[aria-busy="true"], select[aria-busy="true"] { op
 }
 @media (max-width: 781px), (min-width: 901px) and (max-width: 1100px) {
   .overview-charts, .overview-actions { grid-template-columns: minmax(0, 1fr); }
+  .overview > .glance { order: -4; }
   .overview > .cols-4 { order: -2; }
   .overview-actions { order: -1; }
 }
@@ -3321,3 +3322,27 @@ table.tbl.journal-tbl td.t-actions { text-align: end; }
 .filter-history li { padding-block: .75rem; border-block-start: 1px solid var(--c-divider); }
 .filter-history time { color: var(--c-muted); font-size: .9rem; }
 .filter-history strong { display: block; margin-block: .2rem; }
+
+/* --- Accueil : état d'un coup d'œil ----------------- */
+.glance { display: flex; flex-direction: column; gap: 12px; border-inline-start: 5px solid var(--ton, var(--c-border)); }
+.glance.ok { --ton: var(--c-good); --ton-fond: var(--c-good-soft); }
+.glance.warn { --ton: var(--c-warning); --ton-fond: var(--c-warning-soft); }
+.glance.danger { --ton: var(--c-danger); --ton-fond: var(--c-danger-soft); }
+.glance.unknown { --ton: var(--c-control); --ton-fond: var(--c-track); }
+.glance-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.glance-head > div { flex: 1 1 180px; min-width: 0; }
+.glance-head h2 { margin: 0; overflow-wrap: anywhere; }
+.glance-ic { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--ton-fond); color: var(--ton); }
+.glance-list { list-style: none; margin: 0; padding: 0; }
+.glance-list li + li { border-top: 1px solid var(--c-divider); }
+.glance-list button {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 4px;
+  background: transparent; border: 0; border-radius: var(--radius-sm); box-shadow: none;
+  color: var(--c-ink); font-weight: 600; text-align: start;
+}
+.glance-list button:hover { background: var(--c-track); color: var(--c-ink); }
+.glance-list .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.glance-list .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--c-control); }
+.glance-list .warn .dot { background: var(--c-warning); }
+.glance-list .danger .dot { background: var(--c-danger); }
+.glance-list svg { flex: none; }
