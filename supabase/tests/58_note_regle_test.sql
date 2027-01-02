@@ -66,6 +66,33 @@ select t.ok(not exists(select 1 from public.app_rules where child_id = :'c'), '5
 select public.settings_restore(:'c', :'sauvegarde'::jsonb);
 select t.ok((select parent_note = 'Après le repas' from public.app_rules where child_id = :'c' and target_value = 'fr.exemple.jeu'),
   '58 retour en arrière recrée la règle avec sa note');
+
+-- « Bravo ! » : choix du parent par enfant, allumé au départ.
+insert into public.access_policies (family_id, child_id) values (:'f', :'c') on conflict (child_id) do nothing;
+select t.ok((select finish_praise from public.access_policies where child_id = :'c'), '58 félicitation allumée au départ');
+update public.access_policies set finish_praise = false where child_id = :'c';
+reset role;
+select t.act(:'A', true); set role authenticated;
+select t.ok((select not finish_praise from public.access_policies where child_id = :'c'), '58 téléphone de Léa lit le choix');
+with modif as (update public.access_policies set finish_praise = true where child_id = :'c' returning child_id)
+select t.ok(not exists(select 1 from modif), '58 téléphone sans écriture du choix');
+reset role;
+select t.act(:'P', false); set role authenticated;
+select public.settings_export(:'c') as eteinte \gset
+select t.ok(:'eteinte'::jsonb #> '{rules,finish_praise}' = 'false', '58 choix dans le fichier de réglages');
+update public.access_policies set finish_praise = true where child_id = :'c';
+select public.settings_restore(:'c', :'eteinte'::jsonb);
+select t.ok((select not finish_praise from public.access_policies where child_id = :'c'), '58 choix restauré');
+select public.settings_restore(:'c', :'eteinte'::jsonb #- '{rules,finish_praise}');
+select t.ok((select not finish_praise from public.access_policies where child_id = :'c'), '58 ancien fichier sans clé, choix conservé');
+select public.settings_restore(:'c', jsonb_set(:'eteinte'::jsonb, '{rules,finish_praise}', 'true'));
+select t.ok((select finish_praise from public.access_policies where child_id = :'c'), '58 choix rallumé par le fichier');
+select t.err(format('select public.settings_restore(%L, %L::jsonb)', :'c',
+  jsonb_set(:'eteinte'::jsonb, '{rules,finish_praise}', '"parfois"')),
+  'settings_file_invalid', '58 choix de type inattendu refusé');
+delete from public.access_policies where child_id = :'c';
+select public.settings_restore(:'c', :'eteinte'::jsonb #- '{rules,finish_praise}');
+select t.ok((select finish_praise from public.access_policies where child_id = :'c'), '58 ancien fichier sur enfant sans réglage : allumée');
 reset role;
 select t.ok(exists(select 1 from public.audit_log where target_id = :'r' and detail->'fields' ? 'parent_note')
   and not exists(select 1 from public.audit_log where target_id = :'r' and detail::text like '%Après le repas%'),

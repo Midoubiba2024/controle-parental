@@ -11,6 +11,13 @@ alter table public.app_rules add constraint app_rules_parent_note_check check (
 comment on column public.app_rules.parent_note is
   'Explication facultative du parent, visible avec cette règle. Sans effet sur la décision.';
 
+-- « Bravo ! » quand l'enfant s'arrête avant la fin : choix du parent, par enfant,
+-- allumé au départ. Réglage d'affichage, sans effet sur les limites. Mêmes RLS
+-- que le reste de access_policies.
+alter table public.access_policies add column if not exists finish_praise boolean not null default true;
+comment on column public.access_policies.finish_praise is
+  'Féliciter l''enfant qui s''arrête avant la fin de son temps. Sans effet sur la décision.';
+
 -- 0099 : réaffirmer « Bloquer » retire toujours l'accord du jour, une simple
 -- correction de texte ne doit jamais provoquer cette décision.
 create or replace trigger trg_block_ends_today_allow
@@ -101,7 +108,7 @@ $$;
 revoke execute on function app.log_rule_change() from public, anon;
 
 -- Sauvegarde version 1 : mêmes fonctions et droits qu’en 0108, avec la note
--- facultative sur les règles. Le retour aux réglages précédents passe aussi par ici.
+-- facultative sur les règles et le choix de la félicitation. Le retour aux réglages précédents passe aussi par ici.
 create or replace function public.settings_export(p_child uuid)
 returns jsonb
 language plpgsql stable set search_path = ''
@@ -118,7 +125,7 @@ begin
     'rules', (select to_jsonb(r) from (
         select p.daily_limit_minutes, p.shared_limit, p.grace_enabled, p.grace_minutes, p.grace_uses_per_day,
                p.block_new_apps, p.max_content_rating, p.lock_system_settings,
-               p.vacation_from, p.vacation_until, p.vacation_keep_bedtime, p.limit_set_aside
+               p.vacation_from, p.vacation_until, p.vacation_keep_bedtime, p.limit_set_aside, p.finish_praise
           from public.access_policies p where p.child_id = p_child) r),
     'day_limits', (select coalesce(jsonb_agg(jsonb_build_object('day_of_week', l.day_of_week, 'limit_minutes', l.limit_minutes)
                                              order by l.day_of_week nulls first), '[]'::jsonb)
@@ -191,23 +198,26 @@ begin
       delete from public.access_policies where child_id = p_child;
     else
       insert into public.access_policies as p (family_id, child_id, daily_limit_minutes, shared_limit, grace_enabled, grace_minutes,
-             grace_uses_per_day, block_new_apps, max_content_rating, lock_system_settings, vacation_from, vacation_until, vacation_keep_bedtime, limit_set_aside)
+             grace_uses_per_day, block_new_apps, max_content_rating, lock_system_settings, vacation_from, vacation_until, vacation_keep_bedtime, limit_set_aside, finish_praise)
       select v_family, p_child, r.daily_limit_minutes, coalesce(r.shared_limit, true), coalesce(r.grace_enabled, true), coalesce(r.grace_minutes, 1),
              coalesce(r.grace_uses_per_day, 1), coalesce(r.block_new_apps, false), r.max_content_rating, coalesce(r.lock_system_settings, false),
              case when r.vacation_until < v_today then null else r.vacation_from end,
              case when r.vacation_until < v_today then null else r.vacation_until end, coalesce(r.vacation_keep_bedtime, true),
              -- La limite en réserve suit le fichier ; un fichier d'avant 0108 n'en a pas : aucune ne reste.
-             case when jsonb_typeof(r.limit_set_aside) = 'object' and octet_length(r.limit_set_aside::text) <= 500 then r.limit_set_aside end
+             case when jsonb_typeof(r.limit_set_aside) = 'object' and octet_length(r.limit_set_aside::text) <= 500 then r.limit_set_aside end,
+             coalesce(r.finish_praise, true)
         from jsonb_to_record(p_settings -> 'rules') as r(daily_limit_minutes integer, shared_limit boolean, grace_enabled boolean,
              grace_minutes integer, grace_uses_per_day integer, block_new_apps boolean, max_content_rating text,
              lock_system_settings boolean, vacation_from date, vacation_until date, vacation_keep_bedtime boolean,
-             limit_set_aside jsonb)
+             limit_set_aside jsonb, finish_praise boolean)
       on conflict (child_id) do update set
              daily_limit_minutes = excluded.daily_limit_minutes, shared_limit = excluded.shared_limit, grace_enabled = excluded.grace_enabled,
              grace_minutes = excluded.grace_minutes, grace_uses_per_day = excluded.grace_uses_per_day, block_new_apps = excluded.block_new_apps,
              max_content_rating = excluded.max_content_rating, lock_system_settings = excluded.lock_system_settings,
              vacation_from = excluded.vacation_from, vacation_until = excluded.vacation_until, vacation_keep_bedtime = excluded.vacation_keep_bedtime,
-             limit_set_aside = excluded.limit_set_aside;
+             limit_set_aside = excluded.limit_set_aside,
+             -- Un ancien fichier sans cette clé garde le choix actuel du parent.
+             finish_praise = case when (p_settings -> 'rules') ? 'finish_praise' then excluded.finish_praise else p.finish_praise end;
     end if;
 
     -- Limites par jour. Une ligne déjà bonne n'est pas réécrite (journal, bonus du jour intacts).
