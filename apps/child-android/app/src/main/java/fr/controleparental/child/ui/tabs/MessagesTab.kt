@@ -136,7 +136,6 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
         state.selection = if (chat.modern) state.selection?.intersect(ids) else null
     }
     val unread = shown.filter { !it.mine && (!it.read || it.id in chat.openedUnread) }
-    var opened by remember { mutableStateOf(false) }
     // Dernier message déjà pris en compte : le défilement ne bouge que pour une vraie nouveauté.
     var newest by remember { mutableStateOf<String?>(null) }
     // Le premier non lu peut n'arriver qu'à la première relecture après l'ouverture.
@@ -156,15 +155,18 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
             return@LaunchedEffect
         }
         val last = shown.lastOrNull() ?: return@LaunchedEffect
-        if (last.id == newest) return@LaunchedEffect
+        val before = newest
+        if (last.id == before) return@LaunchedEffect
         newest = last.id
+        // L'enfant était en bas : le dernier message connu est encore à l'écran, que la liste ait déjà
+        // placé les nouveaux ou non (« peut défiler » répondrait selon l'instant).
+        val following = before == null || list.layoutInfo.visibleItemsInfo.any { it.key == before }
         val first = unread.firstOrNull()
-        if (!opened || last.mine || !list.canScrollForward) {
+        if (following || last.mine) {
             val index = if (!anchored && first != null) shown.indexOf(first) else shown.lastIndex
             list.scrollToItem(index + 1)
         }
         if (first != null) anchored = true
-        opened = true
     }
     Column(Modifier.fillMaxSize().readableWidth().imePadding()) {
         ChatHeader(chat, state, shown.size)
@@ -185,11 +187,14 @@ fun MessagesTab(chat: ChatUi, actions: ChildActions) {
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (chat.loaded && filter == null) {
                     Text(stringResource(R.string.chat_empty), fontSize = 52.sp)
-                    Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.titleSmall,
+                    // Vrai aussi après « Tout effacer » : ne pas dire que les parents n'ont jamais écrit.
+                    Text(stringResource(R.string.messages_empty), style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center)
+                    Text(stringResource(if (c.young) R.string.messages_empty_young_hint else R.string.messages_empty_hint),
+                        Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     if (c.young) {
                         val hello = stringResource(R.string.chat_hello)
-                        Button({ actions.sendMessage(hello) }, enabled = !chat.sending) { Text(hello) }
+                        Button({ actions.post(hello, emptyList(), null) }, enabled = !chat.sending) { Text(hello) }
                     }
                 }
             }
@@ -416,29 +421,6 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
             .onFailure { attachErr = R.string.messages_audio_missing; chooseAudio() }
     }
     val large = LocalDensity.current.fontScale > 1.3f || LocalConfiguration.current.screenWidthDp < 340
-    fun camera() {
-        attach = false
-        var created: File? = null
-        runCatching {
-            val file = MessageAttachments.newCaptureFile(context)
-            created = file
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
-            captureFile = file
-            captureUri = uri
-            takePicture.launch(uri)
-        }.onFailure {
-            MessageAttachments.cleanupCaptureFile(created)
-            captureFile = null
-            captureUri = null
-            attachErr = R.string.messages_attach_err_unavailable
-        }
-    }
-    fun visual(video: Boolean) {
-        attach = false
-        val type = if (video) ActivityResultContracts.PickVisualMedia.VideoOnly else ActivityResultContracts.PickVisualMedia.ImageOnly
-        runCatching { pickMedia.launch(PickVisualMediaRequest(type)) }
-            .onFailure { attachErr = R.string.messages_attach_err_unavailable }
-    }
     fun document() {
         attach = false
         runCatching { pickDocument.launch(DOC_MIMES) }
@@ -447,10 +429,40 @@ private fun WriteCard(chat: ChatUi, actions: ChildActions, state: ChatControls) 
     if (attach) ChatSheet({ attach = false }) {
         val young = c.young
         SheetTitle(if (young) R.string.chat_send_title else R.string.chat_attach)
+        // L'appareil photo et le sélecteur du système ne s'ouvrent que dans un appui de l'enfant (SosPhotosTest).
+        val picture: @Composable (Modifier) -> Unit = { m ->
+            AttachTile(if (young) R.string.chat_picture else R.string.chat_camera, ChildIcons.Camera, m, onClick = {
+                attach = false
+                var created: File? = null
+                runCatching {
+                    val file = MessageAttachments.newCaptureFile(context)
+                    created = file
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+                    captureFile = file
+                    captureUri = uri
+                    takePicture.launch(uri)
+                }.onFailure {
+                    MessageAttachments.cleanupCaptureFile(created)
+                    captureFile = null
+                    captureUri = null
+                    attachErr = R.string.messages_attach_err_unavailable
+                }
+            })
+        }
+        val visual: @Composable (Modifier, Boolean) -> Unit = { m, video ->
+            val label = if (video) { if (young) R.string.chat_video else R.string.chat_clip }
+            else if (young) R.string.chat_image else R.string.chat_photo
+            AttachTile(label, if (video) ChildIcons.Video else ChildIcons.Picture, m, onClick = {
+                attach = false
+                val type = if (video) ActivityResultContracts.PickVisualMedia.VideoOnly else ActivityResultContracts.PickVisualMedia.ImageOnly
+                runCatching { pickMedia.launch(PickVisualMediaRequest(type)) }
+                    .onFailure { attachErr = R.string.messages_attach_err_unavailable }
+            })
+        }
         val tiles: List<@Composable (Modifier) -> Unit> = listOf(
-            { m -> AttachTile(if (young) R.string.chat_picture else R.string.chat_camera, ChildIcons.Camera, m) { camera() } },
-            { m -> AttachTile(if (young) R.string.chat_image else R.string.chat_photo, ChildIcons.Picture, m) { visual(false) } },
-            { m -> AttachTile(if (young) R.string.chat_video else R.string.chat_clip, ChildIcons.Video, m) { visual(true) } },
+            picture,
+            { m -> visual(m, false) },
+            { m -> visual(m, true) },
             { m -> AttachTile(if (young) R.string.chat_document_young else R.string.messages_attach_document,
                 ChildIcons.File, m) { document() } },
             { m -> AttachTile(if (young) R.string.chat_voice_young else R.string.chat_voice,
@@ -710,6 +722,11 @@ private fun AttachmentCard(a: MessageAttachments.AttachmentUi, open: () -> Unit)
 }
 
 /** Un message passé : ceux des parents à gauche, ceux de l'enfant à droite ; l'auteur est toujours écrit. */
+/** Envoyée sans texte : le texte n'est que la légende mise par défaut (« Pièce jointe »). */
+@Composable
+internal fun captionOnly(m: ChatMessageUi): Boolean =
+    m.attachments.isNotEmpty() && m.body == stringResource(R.string.messages_attach_default_caption)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unread: Boolean,
@@ -755,13 +772,15 @@ private fun Bubble(m: ChatMessageUi, actions: ChildActions, last: Boolean, unrea
                 }
                 val word = state.filter?.query.orEmpty().trim()
                 val match = m.body.indexOf(word, ignoreCase = true)
-                Text(buildAnnotatedString {
+                // Une pièce jointe envoyée sans texte : sa carte suffit, rien à lire à voix haute.
+                val cardOnly = selection == null && captionOnly(m)
+                if (!cardOnly) Text(buildAnnotatedString {
                     append(m.body)
                     if (word.isNotEmpty() && match >= 0) addStyle(SpanStyle(color = c.onGold, background = c.gold), match, match + word.length)
                 }, style = if (c.young) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
                 if (m.attachments.isNotEmpty() && selection == null) AttachmentsList(m.attachments, actions)
                 MessageMeta(m)
-                if (c.young && !m.mine && selection == null) ListenButton(m.id, m.body,
+                if (c.young && !m.mine && selection == null && !cardOnly) ListenButton(m.id, m.body,
                     Modifier.widthIn(min = 200.dp), filled = true)
                 if (m.reactions.isNotEmpty()) Row {
                     for (reaction in m.reactions) {

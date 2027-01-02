@@ -225,12 +225,13 @@ internal fun ChatMenus(chat: ChatUi, state: ChatControls, actions: ChildActions)
                 state.message = null
             }
         }
-        if (!young) MenuAction(R.string.chat_copy, ChildIcons.Copy) {
+        val words = !captionOnly(m)
+        if (!young && words) MenuAction(R.string.chat_copy, ChildIcons.Copy) {
             clipboard.setText(AnnotatedString(m.body))
             state.message = null
         }
         val reading by MessageReader.state.collectAsState()
-        MenuAction(MessageReader.labelRes(reading.of(m.id)), ChildIcons.Speaker) {
+        if (words) MenuAction(MessageReader.labelRes(reading.of(m.id)), ChildIcons.Speaker) {
             MessageReader.toggle(context, m.id, m.body)
             state.message = null
         }

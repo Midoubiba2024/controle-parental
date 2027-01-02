@@ -107,10 +107,10 @@ class MessagesTabTest {
 
     @Test fun `aucun message ne s'annonce qu'après une lecture réussie`() {
         afficher(ChildTab.MESSAGES, ScreenFixtures.state().copy(chat = ChatUi()))
-        assertEquals(0, compose.onAllNodesWithText("pas encore écrit", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Aucun message ici").fetchSemanticsNodes().size)
         etat = etat.copy(chat = ChatUi(loaded = true))
         compose.waitForIdle()
-        compose.onNodeWithText("pas encore écrit", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Aucun message ici").assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "fr-w320dp-h640dp")

@@ -223,6 +223,21 @@ class ChatScreenTest {
         compose.onNodeWithText("25 nouveaux messages").assertIsDisplayed()
     }
 
+    @Test fun `un vocal envoyé sans texte montre sa carte, sans « Pièce jointe » ni deuxième bouton d'écoute`() {
+        afficher(young = true, depart = ChatFixtures.conversation.copy(items = ChatFixtures.conversation.items.filter { it.id == "v1" }))
+        compose.onNodeWithContentDescription("Écouter le message vocal, 0:12").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Pièce jointe").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Écouter").fetchSemanticsNodes().size)
+    }
+
+    @Test fun `une conversation vidée ne dit pas que les parents n'ont jamais écrit`() {
+        afficher(young = true, depart = ChatFixtures.vide)
+        compose.onNodeWithText("Aucun message ici").assertIsDisplayed()
+        compose.onNodeWithText("Dis bonjour à Papa et Maman !").assertIsDisplayed()
+        compose.onNodeWithText("👋 Bonjour !").performClick()
+        assertEquals("👋 Bonjour !", envois.single().first)
+    }
+
     @Test fun `un message cité qui n'est plus là s'écrit « Message effacé »`() {
         afficher(depart = ChatUi(listOf(ChatFixtures.message("m", "D'accord alors", replyTo = "parti")), loaded = true, modern = true))
         compose.onNodeWithText("Message effacé", substring = true).assertExists()

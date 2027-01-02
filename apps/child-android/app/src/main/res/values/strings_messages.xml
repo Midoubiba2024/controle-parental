@@ -8,7 +8,9 @@
         <item quantity="other">%1$d nouveaux messages</item>
     </plurals>
     <string name="messages_offline">Pas de connexion : les derniers messages manquent peut-être.</string>
-    <string name="messages_empty">Tes parents ne t\'ont pas encore écrit.</string>
+    <string name="messages_empty">Aucun message ici</string>
+    <string name="messages_empty_young_hint">Dis bonjour à Papa et Maman !</string>
+    <string name="messages_empty_hint">Écris à Papa et Maman, ou envoie une photo.</string>
 
     <string name="messages_write_label">Ton message</string>
     <string name="messages_send">Envoyer</string>
@@ -84,7 +86,7 @@
     <string name="chat_month">30 jours</string>
     <string name="chat_any">Tout</string>
     <string name="chat_dates">Dates…</string>
-    <string name="chat_results">%1$d résultat(s) sur %2$d messages chargés</string>
+    <string name="chat_results">Messages trouvés : %1$d sur %2$d</string>
     <string name="chat_jump">Voir dans la conversation</string>
     <string name="chat_actions">Actions du message</string>
     <string name="chat_reply">Répondre</string>
