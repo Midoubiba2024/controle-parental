@@ -235,6 +235,12 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                     out += Scenario("cartes-$age-$suffix", dark, scale, app(state, ChildTab.HOME), "accueil-coran")
                 }
             }
+            // Lignes de règle et leur haut-parleur, à 6 ans et à 12 ans, à 100 % et 200 %.
+            for ((age, state) in listOf("6ans" to petite, "12ans" to preado)) {
+                for (scale in listOf(1f, 2f)) {
+                    out += Scenario("regles-lignes-$age-${(scale * 100).toInt()}", false, scale, app(state, ChildTab.RULES), "regle-app-0")
+                }
+            }
             for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
                 val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
                 val page: @Composable () -> Unit = { StylePage(ChildStyle(), {}, {}) }

@@ -1,14 +1,25 @@
 package fr.controleparental.child.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import fr.controleparental.child.R
 import fr.controleparental.child.enforce.BlockOverlay
@@ -54,6 +65,66 @@ class ReglesClairesTest {
         compose.onNodeWithTag("regles-jour").performClick()
         compose.waitForIdle()
         org.junit.Assert.assertEquals("rules:today", fr.controleparental.child.attention.MessageReader.state.value.key)
+    }
+
+    @Test
+    @Config(qualifiers = "fr-rFR-w320dp-h800dp-xhdpi")
+    fun petitHautParleurADroiteDeLaLigneSansRienCouper() {
+        var age by mutableStateOf(ages.first())
+        compose.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, 2f)) {
+                ChildTheme { ChildApp(ScreenFixtures.state(profile = age), ChildActions.NONE, ChildTab.RULES,
+                    onTab = {}, onSosCardVisible = {}) }
+            }
+        }
+        for (profile in ages) {
+            age = profile
+            val rules = ScreenFixtures.state(profile = profile).rules
+            val lignes = rules.screenTime.mapIndexed { i, r -> "time-$i" to r } +
+                rules.schedules.mapIndexed { i, r -> "schedule-$i" to r } +
+                rules.apps.mapIndexed { i, r -> "app-$i" to r } +
+                rules.alwaysAllowed.mapIndexed { i, r -> "always-$i" to r }
+            // Plus un seul gros bouton « Écouter » sous les lignes.
+            compose.onNodeWithText(context.getString(R.string.message_listen)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.rules_listen_today)).assertExists()
+            for ((id, row) in lignes) {
+                val bouton = compose.onNodeWithTag("regle-$id").performScrollTo()
+                val nom = row.label.resolve(context) + ", " + row.value.resolve(context)
+                bouton.assertContentDescriptionEquals(context.getString(R.string.rules_listen_line, nom))
+                bouton.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+                val zone = bouton.fetchSemanticsNode().boundsInRoot
+                org.junit.Assert.assertTrue("$id dépasse de l’écran", zone.right <= compose.onRoot().fetchSemanticsNode().boundsInRoot.right)
+            }
+            // Le libellé et la valeur restent à gauche du haut-parleur, entiers.
+            val premiere = rules.screenTime.first()
+            val bouton = compose.onNodeWithTag("regle-time-0").performScrollTo().fetchSemanticsNode().boundsInRoot
+            for (texte in listOf(premiere.label.resolve(context), premiere.value.resolve(context))) {
+                val noeud = compose.onAllNodesWithText(texte, useUnmergedTree = true).onFirst().fetchSemanticsNode()
+                org.junit.Assert.assertTrue("« $texte » recouvert", noeud.boundsInRoot.right <= bouton.left)
+                val mesures = mutableListOf<TextLayoutResult>()
+                noeud.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(mesures)
+                // Toutes les lignes tiennent dans le cadre du texte, sans mot coupé en deux.
+                val mesure = mesures.single()
+                for (l in 0 until mesure.lineCount) {
+                    org.junit.Assert.assertTrue("« $texte » coupé à droite", mesure.getLineRight(l) <= noeud.size.width + 1f)
+                    if (l > 0) {
+                        val debut = mesure.getLineStart(l)
+                        org.junit.Assert.assertFalse("« $texte » : mot coupé", texte[debut - 1].isLetter() && texte[debut].isLetter())
+                    }
+                }
+                org.junit.Assert.assertTrue("« $texte » coupé en bas",
+                    mesure.getLineBottom(mesure.lineCount - 1) <= noeud.size.height + 1f)
+            }
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/haut-parleur-320-200-$profile.png")
+        }
+        // Pendant la lecture, le même petit bouton propose de l'arrêter.
+        compose.onNodeWithTag("regle-time-0").performScrollTo().performClick()
+        compose.waitForIdle()
+        val lecture = fr.controleparental.child.attention.MessageReader.state.value
+        org.junit.Assert.assertEquals("rules:time-0", lecture.key)
+        compose.onNodeWithTag("regle-time-0").assertContentDescriptionEquals(
+            context.getString(fr.controleparental.child.attention.MessageReader.labelRes(lecture.phase)))
     }
 
     @Test fun finirNeChangeNiLeTempsNiLesSecours() {

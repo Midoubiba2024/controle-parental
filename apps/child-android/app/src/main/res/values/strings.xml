@@ -850,6 +850,7 @@
     <string name="rules_listen_today">Écouter mes règles du jour</string>
     <string name="rules_unknown">Tes règles ne sont pas encore disponibles.</string>
     <string name="rules_read_separator">". "</string>
+    <string name="rules_listen_line">Écouter : %1$s</string>
     <string name="rules_parent_note">Un mot de tes parents : %1$s</string>
     <string name="rules_read_window">%1$s de %2$s à %3$s</string>
     <string name="rules_read_end">%1$s jusqu’à %2$s ce matin</string>
