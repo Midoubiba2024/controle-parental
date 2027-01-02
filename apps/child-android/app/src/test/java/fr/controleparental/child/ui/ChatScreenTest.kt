@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -45,6 +46,7 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.data.MessageAttachments
+import fr.controleparental.child.location.JpegMetadata
 import fr.controleparental.child.ui.model.ChatReaction
 import fr.controleparental.child.ui.model.ChatUi
 import fr.controleparental.child.ui.model.HideMessages
@@ -404,6 +406,10 @@ class ChatScreenTest {
         compose.onNodeWithContentDescription("Annuler").assertExists()
         compose.onNodeWithTag("messages-envoyer").assertIsEnabled().performClick()
         assertEquals(listOf<Pair<String, String?>>("Après rotation" to "e1"), envois)
+        // Envoi réussi : la citation quitte la zone de saisie.
+        chat = chat.copy(sentCount = chat.sentCount + 1)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Annuler").assertDoesNotExist()
 
         // 2) Sélection conservée après rotation réelle (ChatUi() puis relecture).
         appuyer("Merci 👍")
@@ -429,17 +435,32 @@ class ChatScreenTest {
         assertEquals(0, compose.onAllNodesWithText("Merci 👍").fetchSemanticsNodes().size)
     }
 
-    @Test fun `prepareFromUri décode une photo prêtée par FileProvider`() {
+    @Test fun `une photo choisie par l'enfant est acceptée, réduite et sans métadonnées`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val file = MessageAttachments.newCaptureFile(context)
-        FileOutputStream(file).use { out ->
-            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out)
+        for ((largeur, hauteur) in listOf(16 to 16, 2000 to 1000)) {
+            val file = MessageAttachments.newCaptureFile(context)
+            FileOutputStream(file).use { out ->
+                Bitmap.createBitmap(largeur, hauteur, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+            val (piece, erreur) = MessageAttachments.prepareFromUri(context, uri, emptyList())
+            assertNull("Photo $largeur × $hauteur refusée : $erreur", erreur)
+            assertEquals(MessageAttachments.Kind.IMAGE, requireNotNull(piece).kind)
+            val jpeg = requireNotNull(piece.bytes)
+            assertFalse(JpegMetadata.hasMetadata(jpeg))
+            val image = requireNotNull(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size))
+            assertEquals(minOf(largeur, 1600) to minOf(hauteur, 800), image.width to image.height)
+            MessageAttachments.cleanupCaptureFile(file)
         }
+    }
+
+    @Test fun `un fichier illisible nommé jpg est refusé sans bloquer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = MessageAttachments.newCaptureFile(context).apply { writeText("pas une image") }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
         val (piece, erreur) = MessageAttachments.prepareFromUri(context, uri, emptyList())
-        assertNull("prepareFromUri a renvoyé une erreur : $erreur (mime=${context.contentResolver.getType(uri)})", erreur)
-        assertNotNull("prepareFromUri n'a produit aucune pièce (mime=${context.contentResolver.getType(uri)})", piece)
-        assertEquals(MessageAttachments.Kind.IMAGE, piece!!.kind)
+        assertNull(piece)
+        assertEquals(MessageAttachments.ValidationError.TYPE_FORBIDDEN, erreur)
         MessageAttachments.cleanupCaptureFile(file)
     }
 
