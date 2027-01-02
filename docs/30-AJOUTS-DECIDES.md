@@ -45,6 +45,7 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 - ⬜ Les couleurs choisies par l'enfant dans la conversation du parent
 - ⬜ La messagerie de l'enfant a autant d'options que celle du parent : recherche, choix de la période, messages non lus, plus anciens, pièces jointes, émojis
 - ⬜ L'enfant peut effacer un message reçu, un message envoyé, plusieurs à la fois, ou tout l'historique de ses échanges avec ses parents, avec une confirmation
+- ⬜ Un message effacé par l'enfant disparaît de son téléphone ; les parents gardent leur copie, et l'enfant le lit avant de confirmer
 
 ## 4. Coran
 
