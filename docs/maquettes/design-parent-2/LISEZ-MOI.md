@@ -96,3 +96,18 @@ Messages, photos, vidéos, documents et vocaux lisibles uniquement sur les appar
 - **Dans la conversation, des deux côtés** (petit cadenas discret, message pas encore lisible sur cet appareil, 1 phrase à 6 ans / 2 phrases à 12 ans côté enfant sans rien à régler et transparence sur la lecture par les parents) :
   - Parent : [`conversation-parent-ordinateur.png`](3a-messagerie-chiffree/conversation-parent-ordinateur.png) ([HTML](3a-messagerie-chiffree/conversation-parent-ordinateur.html)) · [`conversation-parent-telephone.png`](3a-messagerie-chiffree/conversation-parent-telephone.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone.html)) · [`conversation-parent-telephone-sombre.png`](3a-messagerie-chiffree/conversation-parent-telephone-sombre.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone-sombre.html))
   - Enfant (6 ans et 12 ans) : [`conversation-enfant-6-et-12-ans.png`](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.png) ([HTML](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.html))
+
+## 3b. « Mon Coran », ajouts acceptés côté enfant (6 et 12 ans)
+
+Texte coranique, noms phonétiques (`Al-Fatiha`, `Al-Mulk`, `Ar-Rahman`, `Ya-Sin`, `Al-Ikhlas`), numéros de page du mushaf de Médine et couleurs du tajwid extraits directement de la branche `lot-coran/2-mon-coran` (`hafs-texte.csv`, `hafs-reperes.txt`, `sourates.txt`, `TajwidColors.kt`, police `coran_hafs.ttf`), alignés à droite sans grand espace vide et sans aucun compteur imposé :
+
+- **Répéter en boucle (n° 20) et Marque-pages / Aller à une aya (n° 21)** — 6 ans et 12 ans, clair et sombre :
+  [`boucle-et-marque-pages-6-et-12-ans.png`](3b-coran-ajouts/boucle-et-marque-pages-6-et-12-ans.png) ([HTML](3b-coran-ajouts/boucle-et-marque-pages-6-et-12-ans.html)) ·
+  [`boucle-et-marque-pages-sombre.png`](3b-coran-ajouts/boucle-et-marque-pages-sombre.png) ([HTML](3b-coran-ajouts/boucle-et-marque-pages-sombre.html))
+- **Rappel du moment de Coran (n° 32) et Garder une sourate sans Internet (n° 19)** — heure choisie facultative à 6 ans, place occupée et retrait à 12 ans :
+  [`hors-ligne-et-rappel-6-et-12-ans.png`](3b-coran-ajouts/hors-ligne-et-rappel-6-et-12-ans.png) ([HTML](3b-coran-ajouts/hors-ligne-et-rappel-6-et-12-ans.html))
+- **Explications selon l'âge (n° 42)** — séparées du texte coranique, aucune explication rédigée (`[texte de la source reconnue]` + emplacement de la source), 6 et 12 ans, clair et sombre :
+  [`explications-par-age-6-et-12-ans.png`](3b-coran-ajouts/explications-par-age-6-et-12-ans.png) ([HTML](3b-coran-ajouts/explications-par-age-6-et-12-ans.html)) ·
+  [`explications-par-age-sombre.png`](3b-coran-ajouts/explications-par-age-sombre.png) ([HTML](3b-coran-ajouts/explications-par-age-sombre.html))
+- **Vue tablette / ordinateur** (Page 562 + outils d'étude côte à côte) :
+  [`coran-ajouts-tablette-pc.png`](3b-coran-ajouts/coran-ajouts-tablette-pc.png) ([HTML](3b-coran-ajouts/coran-ajouts-tablette-pc.html))
