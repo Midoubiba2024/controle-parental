@@ -533,6 +533,20 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
   await aucuneErreur(page, "semaine et mois");
 });
 
+cas("Ce mois-ci : toujours le mois en cours, même en venant d'une semaine du mois d'avant", "location", hierEtAujourdhui, async ({ page }) => {
+  const enCours = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long", year: "numeric" }).format(new Date());
+  const bouton = periode(page).getByRole("button", { name: "Ce mois-ci", exact: true });
+  await choisir(page, "Semaine");
+  for (let n = 0; n < 5; n++) await fleche(page, "Semaine précédente").click();   // 35 jours : forcément un mois passé
+  await bouton.click();
+  egal((await titreDePeriode(page)).toLowerCase(), enCours, "mois affiché par « Ce mois-ci »");
+  egal(await bouton.getAttribute("aria-pressed"), "true", "« Ce mois-ci » est choisi");
+  await fleche(page, "Mois précédent").click();
+  verifier((await titreDePeriode(page)).toLowerCase() !== enCours, "la flèche mène au mois d'avant");
+  egal(await bouton.getAttribute("aria-pressed"), "false", "un autre mois n'est pas « Ce mois-ci »");
+  await aucuneErreur(page, "ce mois-ci");
+});
+
 /* ===================== Aujourd'hui : rien de figé ============================ */
 /** Le téléphone envoie une position ; la page l'apprend (ici au retour au premier plan : le serveur simulé n'a pas de canal en direct). */
 async function positionArrive(s, page, lieu, quand = a(0, 14, 0), { figee = false } = {}) {
