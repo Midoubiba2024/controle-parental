@@ -2,6 +2,7 @@ package fr.controleparental.child.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.MimeTypeMap
@@ -20,6 +21,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -31,12 +34,15 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import fr.controleparental.child.data.MessageAttachments
 import fr.controleparental.child.ui.model.ChatReaction
@@ -51,9 +57,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -66,6 +74,28 @@ import org.robolectric.annotation.GraphicsMode
 class ChatScreenTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Before fun preparerFileProvider() {
+        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
+        val field = FileProvider::class.java.getDeclaredField("sCache")
+        field.isAccessible = true
+        (field.get(null) as? MutableMap<*, *>)?.clear()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val authority = "${context.packageName}.sosphotos"
+        val info = requireNotNull(context.packageManager.resolveContentProvider(authority, PackageManager.GET_META_DATA)) {
+            "FileProvider absent du manifeste pour $authority"
+        }
+        Robolectric.buildContentProvider(FileProvider::class.java).create(info)
+    }
+
+    private fun attendreRetirer(etape: String) {
+        try {
+            compose.waitUntil(5_000L) { compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            val arbre = runCatching { compose.onRoot(useUnmergedTree = true).printToString() }.getOrDefault("<indisponible>")
+            throw AssertionError("$etape : « Retirer » jamais affiché. Arbre actuel :\n$arbre", e)
+        }
+    }
 
     private var chat by mutableStateOf(ChatFixtures.conversation)
     private val envois = mutableListOf<Pair<String, String?>>()
@@ -352,22 +382,43 @@ class ChatScreenTest {
         assertEquals("Choisir ce message", autre.config[SemanticsActions.OnClick].label)
     }
 
-    @Test fun `rotation conserve la réponse en cours et le filtre de recherche`() {
+    @Test fun `rotation conserve la réponse en cours, la sélection et le filtre même après retour sur ChatUi vide`() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { ChildTheme(young = false) { MessagesTab(chat, gestes) } }
         compose.waitForIdle()
 
+        // 1) Réponse en cours : après rotation réelle, chat repart de ChatUi() avant relecture.
         appuyer("Merci 👍")
         dansLeDialogue("Répondre à ce message").performClick()
         compose.onNodeWithContentDescription("Annuler").assertExists()
 
+        chat = ChatUi()
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Annuler").assertExists()
+        // Tant que la conversation n'est pas relue (modern = false), Envoyer reste inactif pour ne pas perdre la citation.
         compose.onNodeWithTag("messages-champ").performTextInput("Après rotation")
-        compose.onNodeWithTag("messages-envoyer").performClick()
+        compose.onNodeWithTag("messages-envoyer").assertIsNotEnabled()
+
+        chat = ChatFixtures.conversation
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Annuler").assertExists()
+        compose.onNodeWithTag("messages-envoyer").assertIsEnabled().performClick()
         assertEquals(listOf<Pair<String, String?>>("Après rotation" to "e1"), envois)
 
+        // 2) Sélection conservée après rotation réelle (ChatUi() puis relecture).
+        appuyer("Merci 👍")
+        dansLeDialogue("Choisir plusieurs messages").performScrollTo().performClick()
+        compose.onNodeWithText("1 message choisi").assertIsDisplayed()
+
+        chat = ChatUi()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        chat = ChatFixtures.conversation
+        compose.waitForIdle()
+        compose.onNodeWithText("1 message choisi").assertIsDisplayed()
+        decrit("Fermer")
+
+        // 3) Filtre de recherche conservé après rotation.
         decrit("Chercher")
         compose.onNode(hasSetTextAction()).performTextInput("programme")
         compose.onNodeWithText("Voici le programme de samedi").assertIsDisplayed()
@@ -378,11 +429,27 @@ class ChatScreenTest {
         assertEquals(0, compose.onAllNodesWithText("Merci 👍").fetchSemanticsNodes().size)
     }
 
+    @Test fun `prepareFromUri décode une photo prêtée par FileProvider`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = MessageAttachments.newCaptureFile(context)
+        FileOutputStream(file).use { out ->
+            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.sosphotos", file)
+        val (piece, erreur) = MessageAttachments.prepareFromUri(context, uri, emptyList())
+        assertNull("prepareFromUri a renvoyé une erreur : $erreur (mime=${context.contentResolver.getType(uri)})", erreur)
+        assertNotNull("prepareFromUri n'a produit aucune pièce (mime=${context.contentResolver.getType(uri)})", piece)
+        assertEquals(MessageAttachments.Kind.IMAGE, piece!!.kind)
+        MessageAttachments.cleanupCaptureFile(file)
+    }
+
     @Test fun `rotation pendant la prise de photo garde le chemin, joint la photo et nettoie le fichier brut`() {
-        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dir = File(context.cacheDir, "msg-capture").apply { mkdirs() }
-        val vieux = File(dir, "capture-vieux.jpg").apply { writeBytes(byteArrayOf(9, 9)) }
+        val vieux = File(dir, "capture-vieux.jpg").apply {
+            writeBytes(byteArrayOf(9, 9))
+            setLastModified(System.currentTimeMillis() - 10_000L)
+        }
         var launchedRc: Int? = null
         var createdFile: File? = null
         val registry = object : ActivityResultRegistry() {
@@ -408,21 +475,20 @@ class ChatScreenTest {
             }
         }
         compose.waitForIdle()
-        // Le vieux fichier orphelin est nettoyé au démarrage.
+        // Le vieux fichier orphelin est nettoyé au démarrage, sans supprimer le dossier.
         compose.waitUntil(3_000L) { !vieux.exists() }
+        assertTrue(dir.isDirectory)
 
         decrit("Joindre")
         dansLeDialogue("Appareil photo").performScrollTo().performClick()
-        assertNotNull(launchedRc)
+        assertNotNull("L'appareil photo n'a pas été lancé", launchedRc)
         assertTrue(createdFile!!.exists())
 
         // Rotation pendant que l'appareil photo est ouvert, puis retour ok = true.
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
         compose.runOnUiThread { registry.dispatchResult(launchedRc!!, true) }
-        compose.waitUntil(5_000L) {
-            compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty()
-        }
+        attendreRetirer("après rotation pendant la prise de photo")
         assertFalse("Le fichier temporaire brut doit être nettoyé", createdFile!!.exists())
 
         // Une nouvelle rotation avec une pièce en attente prévient l'enfant de la rechoisir.
@@ -432,7 +498,6 @@ class ChatScreenTest {
     }
 
     @Test fun `retour appareil photo livré avant recomposition - photo jointe, vieux fichier nettoyé et avis conservé`() {
-        shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("jpg", "image/jpeg")
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dir = File(context.cacheDir, "msg-capture").apply { mkdirs() }
         var launchedRc: Int? = null
@@ -467,15 +532,22 @@ class ChatScreenTest {
         // 1re photo jointe avant la rotation (hadPending = true).
         decrit("Joindre")
         dansLeDialogue("Appareil photo").performScrollTo().performClick()
+        assertNotNull("1re photo non lancée", launchedRc)
         compose.runOnUiThread { registry.dispatchResult(launchedRc!!, true) }
-        compose.waitUntil(5_000L) { compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty() }
+        attendreRetirer("1re photo avant rotation")
 
         // 2e photo lancée, activité démontée, résultat livré AVANT la recomposition (cas réel Android).
+        launchedRc = null
         decrit("Joindre")
         dansLeDialogue("Appareil photo").performScrollTo().performClick()
-        val rc2 = requireNotNull(launchedRc)
+        val rc2 = requireNotNull(launchedRc) { "2e photo non lancée" }
         val file2 = requireNotNull(createdFile)
-        val vieux = File(dir, "capture-orphelin.jpg").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        // Vieillir file2 au-delà d'openedAtMs : seul captureAtStart la protège du nettoyage au retour.
+        file2.setLastModified(System.currentTimeMillis() - 10_000L)
+        val vieux = File(dir, "capture-orphelin.jpg").apply {
+            writeBytes(byteArrayOf(7, 8, 9))
+            setLastModified(System.currentTimeMillis() - 10_000L)
+        }
 
         mounted = false
         compose.waitForIdle()
@@ -485,8 +557,9 @@ class ChatScreenTest {
         // Recomposition : DisposableEffect livre le résultat avant LaunchedEffect(Unit).
         mounted = true
         compose.waitForIdle()
-        compose.waitUntil(5_000L) { compose.onAllNodesWithText("Retirer").fetchSemanticsNodes().isNotEmpty() }
+        attendreRetirer("2e photo livrée avant recomposition")
         compose.waitUntil(3_000L) { !vieux.exists() && !file2.exists() }
+        assertTrue(dir.isDirectory)
         // L'avis « choisis de nouveau ta pièce jointe » (pour la 1re photo) n'a pas été effacé par addUris.
         compose.onNodeWithText("choisis de nouveau ta pièce jointe", substring = true).assertIsDisplayed()
     }
