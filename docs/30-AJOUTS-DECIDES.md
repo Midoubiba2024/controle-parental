@@ -159,7 +159,8 @@ Dessins : `docs/maquettes/design-parent-2/` (validés par le parent le 2 janvier
 - 🔨 Même chose sur le téléphone de la deuxième fille, puis sur celui de la première
 - ⬜ Association par Wi-Fi avec un QR code dans l'assistant et le guide, quand le câble ne marche pas
 - 🔨 Code d'appairage : les lettres s'écrivent avec tous les claviers
-- 🔨 Réveil instantané : les ordres du parent arrivent tout de suite (application enfant, version 676 ; enregistré sur deux téléphones sur trois le 2 janvier à 7 h)
+- 🔨 Réveil instantané : les ordres du parent arrivent tout de suite (application enfant, version 676 ; enregistré sur les trois téléphones le 2 janvier à 7 h 19 ; il reste à voir « Actif » à l'écran)
+- 🔨 Filtre Internet : ne plus se couper quelques minutes quand le téléphone dort (défaut trouvé le 2 janvier ; correction écrite, en essai, livrée avec la messagerie de l'enfant)
 - ⬜ Première fille : installer la nouvelle application, sa fiche et son historique restent
 - ⬜ Vérifier ensuite : SOS, 112 pré-rempli (jamais appelé), appel avec le numéro entier, message vocal, sites, position
 - ⬜ Confirmer avec le parent : compteur de la cloche, fenêtres noires sur le PC, filtre qui repart seul
