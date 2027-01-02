@@ -2,7 +2,7 @@
 
 À lire au début de chaque séance de travail et à tenir à jour à chaque décision du parent. Rien ne s'efface :
 un point fait passe dans « Fait », un point refusé passe dans « Refusé ».
-Dernière mise à jour : 2 janvier 2027, 2 h. Les numéros (n° 1 à 44) sont ceux de la liste d'idées du même jour.
+Dernière mise à jour : 2 janvier 2027, 2 h 20. Les numéros (n° 1 à 44) sont ceux de la liste d'idées du même jour.
 
 État : ✅ fait · 🔨 en cours · ⬜ à faire
 
@@ -38,14 +38,22 @@ Modèle principal : [`3-look-principal`](maquettes/look-amana/3-look-principal.m
 
 ## 3. Messagerie moderne (enfant, puis parent)
 
-- ⬜ Bulles, séparation par jour, réponses rapides, recherche, grands émojis, lecteur de vocaux
-- ⬜ Bouton « + » : photo, vidéo, son, document
-- ⬜ Cœurs et réponse à un message précis, des deux côtés
-- ⬜ n° 8 : voir si son message est parti (enveloppe, puis avion en papier)
-- ⬜ Les couleurs choisies par l'enfant dans la conversation du parent
-- ⬜ La messagerie de l'enfant a autant d'options que celle du parent : recherche, choix de la période, messages non lus, plus anciens, pièces jointes, émojis
-- ⬜ L'enfant peut effacer un message reçu, un message envoyé, plusieurs à la fois, ou tout l'historique de ses échanges avec ses parents, avec une confirmation
-- ⬜ Un message effacé par l'enfant disparaît de son téléphone ; les parents gardent leur copie, et l'enfant le lit avant de confirmer
+Dessin validé par le parent le 2 janvier 2027 (`docs/maquettes/messagerie-enfant/`), programmation commencée.
+
+- 🔨 Bulles, séparation par jour, réponses rapides, recherche, grands émojis, lecteur de vocaux
+- 🔨 Bouton « + » : photo, vidéo, son, document
+- 🔨 Cœurs et réponse à un message précis, des deux côtés
+- 🔨 n° 8 : voir si son message est parti (enveloppe, puis avion en papier)
+- 🔨 Les couleurs choisies par l'enfant dans la conversation du parent
+- 🔨 La messagerie de l'enfant a autant d'options que celle du parent : recherche, choix de la période, messages non lus, plus anciens, pièces jointes, émojis
+- 🔨 L'enfant peut effacer un message reçu, un message envoyé, plusieurs à la fois, ou tout l'historique de ses échanges avec ses parents, avec une confirmation
+- 🔨 Un message effacé par l'enfant disparaît de son téléphone ; les parents gardent leur copie, et l'enfant le lit avant de confirmer
+- 🔨 Smileys et émojis : un bouton bien visible dans la barre où l'on écrit, à 6 ans comme à 12 ans, même liste que chez les parents
+- ⬜ **Chiffrement de bout en bout** (accord du 2 janvier), dans une mise à jour séparée, juste après la mise en ligne de la nouvelle messagerie :
+  - textes, photos, vidéos, documents et vocaux verrouillés sur l'appareil qui envoie, ouverts seulement par les parents et l'enfant
+  - nouvel appareil : un code à scanner, ou une phrase de secours que le parent garde sur papier
+  - le SOS reste en dehors : une clé manquante ne doit jamais bloquer une alerte
+  - le parent lit avant de l'activer : sans ses appareils ni sa phrase de secours, les anciens messages peuvent être perdus
 
 ## 4. Coran
 
@@ -161,6 +169,7 @@ Plus tard :
 
 1. Essai du mode Renforcé, quand le parent est prêt
 2. Nouveau look (partie 1), puis règles plus claires (2) et messagerie (3)
+   Puis le chiffrement de bout en bout de la messagerie, seul, juste après sa mise en ligne
 3. « Mon Coran » sans micro (commencé le 1er janvier 2027 au soir, à la demande du parent)
 4. Application parent (5)
 5. Coran avec le micro
