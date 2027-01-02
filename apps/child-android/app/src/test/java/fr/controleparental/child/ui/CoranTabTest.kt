@@ -1,6 +1,7 @@
 package fr.controleparental.child.ui
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import fr.controleparental.child.R
 import fr.controleparental.child.coran.AyaRef
 import fr.controleparental.child.coran.ListeningStep
 import fr.controleparental.child.coran.ListeningUi
+import fr.controleparental.child.coran.Tajwid
 import fr.controleparental.child.enforce.BlockOverlay
 import fr.controleparental.child.enforce.BlockReason
 import fr.controleparental.child.enforce.PauseScreenModel
@@ -44,6 +46,8 @@ import fr.controleparental.child.ui.tabs.CoranActions
 import fr.controleparental.child.ui.tabs.CoranTab
 import fr.controleparental.child.ui.tabs.CoranUi
 import fr.controleparental.child.ui.theme.ChildTheme
+import fr.controleparental.child.ui.theme.Palette
+import fr.controleparental.child.ui.theme.ink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -126,6 +130,20 @@ class CoranTabTest {
         compose.waitForIdle()
     }
 
+    /** Vérifier les pixels réellement peints, y compris le fond et le filtre monochrome. */
+    private fun pixelsDuParagraphe(nom: String): IntArray {
+        val fichier = "build/outputs/roborazzi/coran-$nom.png"
+        compose.onRoot().captureRoboImage(fichier)
+        val image = requireNotNull(BitmapFactory.decodeFile(fichier))
+        val zone = compose.onNodeWithTag("coran-paragraphe-1").fetchSemanticsNode().boundsInRoot
+        val largeur = zone.width.toInt()
+        val hauteur = zone.height.toInt()
+        val pixels = IntArray(largeur * hauteur)
+        image.getPixels(pixels, 0, largeur, zone.left.toInt(), zone.top.toInt(), largeur, hauteur)
+        image.recycle()
+        return pixels
+    }
+
     @Test
     fun couleursActivesParDefautEtDesactivablesSansChangerLesLettres() {
         afficher(CoranFixtures.ui().copy(open = 1))
@@ -136,18 +154,45 @@ class CoranTabTest {
         }
         val avant = page()
         assertTrue(avant.layoutInput.text.spanStyles.isNotEmpty())
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-fatiha-avec-couleurs.png")
+        val couleurs = pixelsDuParagraphe("fatiha-avec-couleurs")
+        for (regle in listOf(Tajwid.MADD_2, Tajwid.MADD_6, Tajwid.STOP, Tajwid.SILENT)) {
+            assertTrue(regle.name, regle.ink(false).toInt() in couleurs)
+        }
         compose.onNodeWithTag("coran-tajwid").performClick()
         compose.onNodeWithTag("coran-legende").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-legende.png")
         compose.onNodeWithTag("coran-couleurs").performClick()
         compose.onNodeWithTag("coran-fermer-legende").performClick()
         val apres = page()
-        assertTrue(apres.layoutInput.text.spanStyles.isEmpty())
+        val monochrome = pixelsDuParagraphe("fatiha-sans-couleurs")
+        val encres = Tajwid.entries.map { it.ink(false).toInt() }.toSet()
+        assertTrue(monochrome.none { it in encres })
+        assertTrue(Palette.Clair.encre.toInt() in monochrome)
+        assertEquals(couleurs.size, monochrome.size)
+        for (i in couleurs.indices) if (couleurs[i] in encres) {
+            assertEquals("encre au pixel $i", Palette.Clair.encre.toInt(), monochrome[i])
+        }
+        assertEquals(avant.layoutInput.text.spanStyles, apres.layoutInput.text.spanStyles)
         assertEquals(avant.layoutInput.text.text, apres.layoutInput.text.text)
         assertEquals(avant.lineCount, apres.lineCount)
         for (i in avant.layoutInput.text.indices) assertEquals(avant.getBoundingBox(i), apres.getBoundingBox(i))
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/coran-fatiha-sans-couleurs.png")
+    }
+
+    @Test
+    fun leSurlignageNeMasquePasLesLettres() {
+        val depart = CoranFixtures.ui().copy(open = 1, selection = 1..7)
+        afficher(depart)
+        val p = Palette.Clair
+        val choix = pixelsDuParagraphe("surlignage")
+        assertTrue(choix.count { it == p.sarcelleDoux.toInt() } > choix.size / 3)
+        assertTrue(choix.count { it == p.encre.toInt() } > 100)
+        assertTrue(Tajwid.MADD_2.ink(false).toInt() in choix)
+        ui = depart.copy(listening = ListeningUi(ListeningStep.PLAYING, 1, 1))
+        compose.waitForIdle()
+        val ecoute = pixelsDuParagraphe("surlignage-ecoute")
+        assertTrue(p.attentionFond.toInt() in ecoute)
+        assertTrue(p.sarcelleDoux.toInt() in ecoute)
+        assertTrue(Tajwid.MADD_2.ink(false).toInt() in ecoute)
     }
 
     @Test
