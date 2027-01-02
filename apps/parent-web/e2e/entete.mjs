@@ -290,20 +290,21 @@ function lireEntete() {
     for (const btn of barre.querySelectorAll(".child-pill")) {
       const r = btn.getBoundingClientRect();
       const nom = (btn.textContent ?? "").trim();
-      if (r.width === 0 || r.height === 0) { problemes.push(`« ${nom} » caché`); continue; }
+      if (!visible(btn) || r.width === 0 || r.height === 0) { problemes.push(`« ${nom} » caché`); continue; }
       if (r.left < -0.5 || r.right > largeurEcran + 0.5) problemes.push(`« ${nom} » sort de l'écran (${Math.round(r.left)}..${Math.round(r.right)} sur ${largeurEcran})`);
       for (let p = btn.parentElement; p && p !== document.body; p = p.parentElement) {
-        const ox = getComputedStyle(p).overflowX;
-        if (ox !== "visible") {
+        const { overflowX, overflowY } = getComputedStyle(p);
+        if (overflowX !== "visible" || overflowY !== "visible") {
           const pr = p.getBoundingClientRect();
-          if (r.left < pr.left - 0.5 || r.right > pr.right + 0.5) {
-            problemes.push(`« ${nom} » rogné par .${[...p.classList].join(".")} (${Math.round(r.right)} > ${Math.round(pr.right)})`);
+          if ((overflowX !== "visible" && (r.left < pr.left - 0.5 || r.right > pr.right + 0.5))
+            || (overflowY !== "visible" && (r.top < pr.top - 0.5 || r.bottom > pr.bottom + 0.5))) {
+            problemes.push(`« ${nom} » rogné par .${[...p.classList].join(".")}`);
             break;
           }
         }
       }
       const spanNom = btn.querySelector(".child-pill-name");
-      if (spanNom && (spanNom.scrollWidth > spanNom.clientWidth + 1 || spanNom.scrollHeight > spanNom.clientHeight + 2)) {
+      if (spanNom && (!visible(spanNom) || spanNom.scrollWidth > spanNom.clientWidth + 1 || spanNom.scrollHeight > spanNom.clientHeight + 2)) {
         problemes.push(`prénom « ${nom} » coupé`);
       }
     }
@@ -331,6 +332,7 @@ function lireEntete() {
     enfant: rect(document.querySelector('[data-testid="child-bar"]')),
     enVueTous: !!document.querySelector('[data-testid="overview-short"]'),
     enfantsCoupes: verifierBoutonsEnfants(),
+    boutonsEnfants: [...document.querySelectorAll('[data-testid="child-bar"] .child-pill')].map((b) => b.innerText.trim()),
     // Le nom de la famille : une seule fois dans tout ce qui précède la page elle-même.
     foisFamille: ((bandeau?.innerText ?? "") + (entete?.innerText ?? "")).split("DURAND").length - 1,
     titre: rect(nomDePage),
@@ -690,6 +692,7 @@ async function controlerNomsLongs(taille) {
   const m = await page.evaluate(lireEntete);
   const defauts = chevauchements(m);
   const blocs = [["famille", m.famille], ["enfant", m.enfant], ["titre", m.titre], ["ligne du relevé", m.releve]];
+  defauts.push(...m.enfantsCoupes);
   blocs.forEach(([quoi, r], i) => {
     if (!r) defauts.push(`${quoi} : absent`);
     else if (r.g < -0.5 || r.d > m.largeur + 0.5) defauts.push(`${quoi} : sort de l'écran`);
@@ -1347,16 +1350,18 @@ async function controlerEnfantsMultiples() {
       LEA,
     ]],
   ];
-  const largeurs = [320, 390, 1024, 1100, 1180, 1440];
+  const largeurs = [320, 360, 390, 768, 900, 901, 1023, 1024, 1100, 1180, 1280, 1440];
   for (const [libelle, liste] of cas) {
     const etat = nouvelEtat({ tables: { children: liste } });
     const { context, page, erreurs } = await ouvrir(t(1440, 900), { etat });
     const defauts = [];
+    const attendus = ["Tous", ...liste.map((enfant) => enfant.display_name)];
     for (const width of largeurs) {
       await page.setViewportSize({ width, height: 844 });
       await page.locator(width >= 1024 ? ".header-top.wide" : ".header-top:not(.wide)").waitFor();
       await posee(page, etat);
       const m = await page.evaluate(lireEntete);
+      if (m.boutonsEnfants.join("|") !== attendus.join("|")) defauts.push(`${width}px : boutons affichés « ${m.boutonsEnfants.join(", ")} », attendus « ${attendus.join(", ")} »`);
       if (m.enfantsCoupes.length) defauts.push(`${width}px : ${m.enfantsCoupes.join(" ; ")}`);
       if (m.deborde > 0) defauts.push(`${width}px : déborde de ${m.deborde} px`);
     }
