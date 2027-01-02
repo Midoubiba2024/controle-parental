@@ -67,6 +67,7 @@ object TodaySummary {
             bedtime = nextPause(effective, dow, 12 * 60 - 1),
             limitMinutes = limit, remainingMinutes = remaining, nextPauseMinuteOfDay = nextPause(effective, dow, minute),
             otherDevicesMinutes = others.takeIf { it > 0 }, earlierMinutes = earlier.takeIf { it > 0 },
+            finishPraise = rules?.policy?.finishPraise ?: true,
         )
     }
 
@@ -78,8 +79,12 @@ object TodaySummary {
             .filter { (it.dowMask and (1 shl dow)) != 0 && it.startMinute > minute }
             .minOfOrNull { it.startMinute }
 
-    /** Un geste volontaire quand il reste du temps, jamais une commande. */
+    /**
+     * Un geste volontaire quand il reste du temps, jamais une commande. Si le parent a éteint la
+     * félicitation, le bouton disparaît aussi : il ne ferait plus rien.
+     */
     fun canFinish(today: TodayUi): Boolean {
+        if (!today.finishPraise) return false
         val decision = today.play?.decision
         if (decision == null) return (today.remainingMinutes ?: 0) > 0
         return !decision.blocked && (decision.remainingMs ?: 0L) > 0L

@@ -410,6 +410,8 @@ class PolicyClient(private val store: SupervisionStore) {
                     vacationFrom = if (p.isNull("vacation_from")) null else p.optString("vacation_from"),
                     vacationUntil = if (p.isNull("vacation_until")) null else p.optString("vacation_until"),
                     vacationKeepBedtime = p.optBoolean("vacation_keep_bedtime", true),
+                    // Absent (serveur d'avant 0120, ancien cache) = allumé.
+                    finishPraise = p.optBoolean("finish_praise", true),
                     socialVideoAlertMinutes = when {
                         !p.has("social_video_alert_minutes") -> 60
                         p.isNull("social_video_alert_minutes") -> null

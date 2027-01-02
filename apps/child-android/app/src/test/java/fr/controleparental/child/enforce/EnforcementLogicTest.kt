@@ -366,6 +366,15 @@ class EnforcementLogicTest {
         assertNull(ui.alwaysAllowed.single().detail)
     }
 
+    @Test fun laFelicitationEstAllumeeSaufChoixContraireDuParent() {
+        fun choix(politique: String) =
+            PolicyClient.parseRuleSet(org.json.JSONObject("""{"policy":$politique}""")).policy!!.finishPraise
+        assertTrue("serveur d'avant 0120", choix("{}"))
+        assertTrue(choix("""{"finish_praise":null}"""))
+        assertTrue(choix("""{"finish_praise":true}"""))
+        assertFalse(choix("""{"finish_praise":false}"""))
+    }
+
     @Test fun anAppAllowedForTodayIsParsedAndAddsNoTime() {
         val json = org.json.JSONObject("""{"grants":[
             {"bonus_minutes":0,"scope_package":null,"allow_package":"com.jeu","created_at":"2026-12-01T10:00:00+00:00"},

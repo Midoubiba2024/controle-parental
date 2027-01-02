@@ -98,6 +98,8 @@ data class TodayUi(
     val play: TodayStatus.Play? = null,
     val arrivals: List<ExpectedArrival> = emptyList(),
     val needsChoice: Boolean = false,
+    /** Le parent laisse-t-il « J'ai fini » et sa félicitation ? */
+    val finishPraise: Boolean = true,
 )
 
 data class ParentMessageUi(

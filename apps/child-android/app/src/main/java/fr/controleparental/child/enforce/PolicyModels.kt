@@ -21,6 +21,8 @@ data class AccessPolicyData(
     val vacationKeepBedtime: Boolean = true,
     /** Lot B5 : alerte quotidienne réseaux sociaux et vidéo (minutes, sans blocage ; null = désactivée). */
     val socialVideoAlertMinutes: Int? = 60,
+    /** « Bravo ! » quand l'enfant s'arrête avant la fin : choix du parent, sans effet sur la décision. */
+    val finishPraise: Boolean = true,
 )
 
 data class AppRuleData(

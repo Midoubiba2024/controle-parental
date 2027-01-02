@@ -77,6 +77,30 @@ class ReglesClairesTest {
         }
     }
 
+    @Test fun felicitationEteinteParLeParentNiBoutonNiMessage() {
+        val zone = java.time.ZoneId.of("Europe/Paris")
+        val heure = java.time.LocalDate.of(2026, 12, 8).atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        fun regles(allumee: Boolean) = ScreenFixtures.rules.copy(
+            policy = ScreenFixtures.rules.policy!!.copy(finishPraise = allumee))
+        var age by mutableStateOf(ages.first())
+        var allumee by mutableStateOf(true)
+        compose.setContent {
+            val base = ScreenFixtures.state(profile = age)
+            val recu = TodaySummary.of(regles(allumee), null, heure, zone)
+            val today = base.today.copy(finishPraise = recu.finishPraise)
+            ChildTheme { ChildApp(base.copy(today = today), ChildActions.NONE, ChildTab.HOME, onTab = {}, onSosCardVisible = {}) }
+        }
+        for (profile in ages) {
+            age = profile
+            allumee = true
+            compose.onNodeWithTag("fini").performScrollTo().performClick()
+            compose.onNodeWithTag("bravo").assertExists()
+            allumee = false
+            compose.onNodeWithTag("bravo").assertDoesNotExist()
+            compose.onNodeWithTag("fini").assertDoesNotExist()
+        }
+    }
+
     @Test fun bravoResteAfficheEntreDeuxPublicationsAMinuteChangee() {
         val zone = java.time.ZoneId.of("Europe/Paris")
         val jour = java.time.LocalDate.of(2026, 12, 8).atStartOfDay(zone).toInstant().toEpochMilli()
