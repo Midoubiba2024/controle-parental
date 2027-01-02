@@ -20,6 +20,8 @@ interface ChildActions {
     /** « Demander du temps en plus » (demande « pour tout » de l'écran de pause). */
     fun requestExtraTime() {}
 
+    fun chooseApp(pkg: String) {}
+
     /** Affiche l'onglet « Messages » (depuis la carte d'un message, sur l'accueil). */
     fun openMessages() {}
 

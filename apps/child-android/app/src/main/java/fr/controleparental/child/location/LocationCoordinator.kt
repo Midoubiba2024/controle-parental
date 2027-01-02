@@ -280,9 +280,10 @@ class LocationCoordinator(context: Context) {
      * « Aide en route » n'est signalée au serveur qu'après un affichage que l'enfant
      * a pu voir (P3, [evaluateWaitingHelp], SosFollow.childCanSee) : notification
      * postée ou encore affichée pendant qu'il peut la voir ; notification touchée ou
-     * carte SOS lisible (écran « Mes données »).
+     * bandeau lisible dans l'application.
      */
     private fun notifySosProgress(id: String, snapshot: SosDelivery.Snapshot) {
+        follow.signalHelpOnce(id, snapshot) { SosNotifier.vibrateHelp(appContext, screen) }
         val stage = SosDelivery.stage(snapshot)
         val help = stage == SosDelivery.Stage.HELP_COMING
         if (help && snapshot.ackShown) {

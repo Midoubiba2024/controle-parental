@@ -70,7 +70,7 @@ object SosFollow {
     ): Boolean = displayOn == true && inCall == false && keyguardLocked == false && !dreaming && doNotDisturb == false
 
     /**
-     * La carte SOS de l'écran « Mes données », au premier plan, est-elle vraiment
+     * La réponse au SOS (carte ou bandeau), au premier plan, est-elle vraiment
      * lisible ? L'écran réellement allumé et aucun appel en cours : une activité
      * peut rester « au premier plan » pendant qu'un appel éteint l'écran (proximité).
      */
@@ -119,7 +119,7 @@ object SosFollow {
 
     /**
      * P11 — Plus rien à annoncer à l'enfant pour ce SOS (fin du suivi) ? Clos ; ou
-     * « Aide en route » déjà montrée (notification ou carte SOS) ou déjà confirmée
+     * « Aide en route » déjà montrée (notification ou bandeau) ou déjà confirmée
      * au serveur. Le signal « Aide en route affichée » encore dû part à part, sans
      * relire l'état.
      */

@@ -4,7 +4,7 @@ import { useReloadHold } from "../../lib/reloadHold";
 import { useRules, AGE_PRESETS, DEFAULT_QUOTA_MINUTES, DOW_LABELS, DOW_ORDER, SCHEDULE_KIND_LABEL,
   dowBit, dowMaskHas, dowMaskLabel, dailyUsage, globalBonus, grantTargets, hhmmToMinutes,
   isVacationActive, matchingAgePreset, minutesToHHMM, presetDays, saveCategoryLimits, savePolicy, saveQuota,
-  saveRule, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
+  saveRule, saveRuleNote, saveTimeLimit, timeLimitState, validateNewApp, type RuleScope } from "../../lib/rules";
 import { settleInput, type FieldRules } from "../../lib/settingsForm";
 import { inventoryBaselines, installedAfterBaseline, uniqueActiveApps } from "../../lib/newApps";
 import { byApp, byCategory, type ObservationData } from "../../lib/observation";
@@ -329,6 +329,14 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today, offered }: Ca
       <p className="muted small">{t("views.rules.timeLimits.sharedHint")}</p>
       <SettingNotes w={w} spot="time:shared" />
 
+      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.praiseTitle")}</h3>
+      <SettingCheck w={w} spot="time:praise" saved={policy?.finish_praise ?? true}
+        save={(on) => savePolicy(familyId, childId, { finish_praise: on })}>
+        <span>{t("views.rules.timeLimits.praiseToggle")}</span>
+      </SettingCheck>
+      <p className="muted small">{t("views.rules.timeLimits.praiseHint")}</p>
+      <SettingNotes w={w} spot="time:praise" />
+
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.graceTitle")}</h3>
       <label className="check">
         <input type="checkbox" checked={grace} onChange={(e) => setGrace(e.target.checked)} />
@@ -501,6 +509,45 @@ function GuardsCard({ r, w, familyId, childId }: CardBase) {
 }
 
 /* ------------------------- Règle d'une catégorie ou d'une application ---- */
+/** Même file d’écriture que le quota. Un échec laisse la saisie dans la ligne. */
+function RuleNote({ rule, w, spot, label }: {
+  rule: AppRule; w: SettingsWriter; spot: string; label: string;
+}) {
+  const { t } = useI18n();
+  const control = `note-${rule.child_id}-${rule.id}`;
+  const saved = rule.parent_note ?? "";
+  const [draft, setDraft] = useState<string | null>(null);
+  const turn = useRef(0);
+  const forget = w.forget;
+  useEffect(() => () => forget(control), [control, forget]);
+
+  async function leave(field: HTMLTextAreaElement) {
+    const text = field.value.trim();
+    const mine = ++turn.current;
+    if (text === saved && !w.saving(control)) {
+      forget(control);
+      setDraft(null);
+      settleInput(field);
+      return;
+    }
+    const result = await w.save({ spot, control, field: true }, () => saveRuleNote(rule, text));
+    if (turn.current !== mine || !field.isConnected || field.value.trim() !== text) return;
+    if (result === "saved" || result === "gone") setDraft(null);
+    if (result === "saved" || result === "unread") settleInput(field);
+  }
+
+  return (
+    <label className="rule-note small">
+      {t("views.rules.noteLabel")}
+      <textarea rows={2} maxLength={160} name={control} value={draft ?? saved}
+        aria-label={t("views.rules.noteFor", { label })} aria-invalid={w.failed(control) || undefined}
+        placeholder={t("views.rules.noteHint")}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={(event) => void leave(event.currentTarget)} />
+    </label>
+  );
+}
+
 /** Liste de la règle, et quota quand elle limite : chacun s'enregistre seul. */
 function RuleControls({ w, spot, scope, rule, label, options }: {
   w: SettingsWriter; spot: string; scope: RuleScope; rule: AppRule | null;
@@ -534,6 +581,9 @@ function RuleControls({ w, spot, scope, rule, label, options }: {
       <span className="rule-description muted small" id={description}>
         {t(`views.rules.explain.${scope.type}.${action || "free"}`)}
       </span>
+      {rule && rule.action === action && (
+        <RuleNote key={rule.id} rule={rule} w={w} spot={spot} label={label} />
+      )}
     </>
   );
 }
@@ -840,6 +890,14 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
   const { t } = useI18n();
   const [removing, setRemoving] = useState(false);
   const remover = useReturnFocus<HTMLButtonElement>(removing);
+  // Créneau dont la suppression est à confirmer, et son bouton, qui reprend le focus ensuite.
+  const [removingWindow, setRemovingWindow] = useState<string | null>(null);
+  const windowButton = useRef<HTMLButtonElement | null>(null);
+  const asked = windows.find((x) => x.id === removingWindow);
+  const windowLabel = (x: (typeof windows)[number]) => t("views.rules.schedules.window", {
+    days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
+  });
+  const closeWindowQuestion = () => { setRemovingWindow(null); windowButton.current?.focus({ preventScroll: true }); };
   const spot = `schedules:${schedule.id}`;
   const [start, setStart] = useState(WINDOW_START);
   const [end, setEnd] = useState(WINDOW_END);
@@ -936,15 +994,27 @@ function ScheduleRow({ w, schedule, windows, assigned, onToggle, childName, uses
         {windows.length === 0 && <span className="muted small">{t("views.rules.schedules.noWindows")}</span>}
         {windows.map((x) => (
           <span key={x.id} className="badge sand" style={{ paddingInlineEnd: 2 }}>
-            {t("views.rules.schedules.window", {
-              days: dowMaskLabel(x.dow_mask), start: minutesToHHMM(x.start_minute), end: minutesToHHMM(x.end_minute),
-            })}
-            <button type="button" className="icon-btn sm" aria-busy={w.saving(`creneau-${x.id}`)}
+            {windowLabel(x)}
+            <button type="button" className="icon-btn sm" aria-busy={w.saving(`creneau-${x.id}`)} aria-expanded={removingWindow === x.id}
               aria-label={t("views.rules.schedules.removeWindow")} title={t("views.rules.schedules.removeWindow")}
-              onClick={() => { if (!w.saving(`creneau-${x.id}`)) void w.save({ spot: `${spot}:windows`, control: `creneau-${x.id}` }, () => delWindow(x.id)); }}><X {...ic} size={16} /></button>
+              onClick={(e) => { if (w.saving(`creneau-${x.id}`)) return; windowButton.current = e.currentTarget; setRemovingWindow(x.id); }}><X {...ic} size={16} /></button>
           </span>
         ))}
       </div>
+      {asked && (
+        // « key » : un autre créneau reprend la question depuis le début, avec le focus.
+        <ConfirmBox key={asked.id} style={{ marginTop: 10 }}
+          question={t("views.rules.schedules.removeWindowQuestion", { window: windowLabel(asked), name: schedule.name })}
+          actions={<>
+            <button type="button" className="btn-danger solid" onClick={() => {
+              closeWindowQuestion();
+              void w.save({ spot: `${spot}:windows`, control: `creneau-${asked.id}` }, () => delWindow(asked.id));
+            }}>{t("views.rules.schedules.removeWindowConfirm")}</button>
+            <button type="button" className="ghost" onClick={closeWindowQuestion}>{t("views.rules.schedules.removeCancel")}</button>
+          </>}>
+          {uses > 1 && <p style={{ margin: 0 }}>{t("views.rules.schedules.removeWindowShared", { count: uses })}</p>}
+        </ConfirmBox>
+      )}
       {windows.length > 0 && <p className="muted small" style={{ margin: "6px 0 0" }}>{t(`views.rules.schedules.effect.${schedule.kind}`)}</p>}
       <SettingNotes w={w} spot={`${spot}:windows`} />
     </div>

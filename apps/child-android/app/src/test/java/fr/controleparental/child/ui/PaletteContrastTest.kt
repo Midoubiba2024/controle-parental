@@ -20,6 +20,8 @@ class PaletteContrastTest {
         for (look in Look.entries) for (dark in listOf(false, true)) for (profile in AgeProfile.entries) {
             val p = look.palette(dark, profile.simpleHome)
             verifier("$look sombre=$dark profil=$profile", p)
+            assertTrue("Aide en route, $look sombre=$dark profil=$profile",
+                Palette.contrast(p.surSucces, p.succes) >= 4.5 && p.succes ushr 24 == 255L)
             for (sky in HomeSky.entries) {
                 val top = sky.top(dark)
                 val logo = if (sky.evening || dark) Palette.Sombre.encre else Palette.Clair.marque

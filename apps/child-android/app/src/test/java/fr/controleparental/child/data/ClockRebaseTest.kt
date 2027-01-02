@@ -517,4 +517,124 @@ class ClockRebaseTest {
         val st = VisibilityGaps.State(clockShift = 365L * 24 * 60 * min, gaps = listOf(coupure))
         assertEquals(listOf(coupure), VisibilityGaps.excluded(st, 5_000L))
     }
+
+    /** Jeu compté dans le jour [jour, fin), comme UsageStatsCollector : fenêtre re-datée, coupures exclues. */
+    private fun duJour(t: Telephone, jour: Long, fin: Long, pairing: Long, vis: VisibilityGaps.State, clock: ClockRebase.State): Long {
+        val day = ClockRebase.dayWindow(jour, fin, t.wall, clock)
+        if (day.isEmpty()) return 0L
+        val agg = HashMap<String, UsageAggregation.Agg>()
+        val windows = CollectionWindows.visibleWindows(day.first, day.last + 1, ClockRebase.usageFloor(pairing, vis, clock), ClockRebase.usageGaps(vis, clock, t.wall))
+        for ((a, b) in windows) {
+            UsageAggregation.aggregate(t.events.filter { it.ts in a until b }.sortedBy { it.ts }, a, b, agg)
+        }
+        return agg[jeu]?.foregroundMs ?: 0L
+    }
+
+    private fun constater(t: Telephone, s: ClockRebase.State) = ClockRebase.observe(s, t.wall, t.elapsed, t.boot, t.process).state
+
+    @Test
+    fun `minuit - avance avant minuit puis petit recul - le jeu de la veille n'est pas recompte`() {
+        val minuit = 1_767_052_800_000L
+        val lendemain = minuit + 24 * 60 * min
+        // Essai complet du 1er janvier : appairage 23:18, jeu 23:34, avance de 31 min à 23:39, recul de 3 min.
+        val t = Telephone(wall = minuit - 42 * min, elapsed = 3_600_000L)
+        val pairing = t.wall
+        var clock = ClockRebase.atEnrollment(t.wall, t.elapsed, t.boot, t.process)
+        t.passer(16 * min)
+        t.jouer(jeu, 17_000L)
+        t.passer(5 * min)
+        t.changerHeure(31 * min)
+        clock = constater(t, clock)
+        t.passer(min)
+        assertEquals(0L, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        t.changerHeure(-3 * min)
+        clock = constater(t, clock)
+        t.passer(min)
+        assertEquals("le jeu de la veille est recompté", 0L, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        assertEquals("la veille garde son total", 17_000L, duJour(t, minuit - 24 * 60 * min, minuit, pairing, VisibilityGaps.State(), clock))
+        // Le jeu d'aujourd'hui, lui, compte aussitôt et en entier (aucun temps offert à l'enfant).
+        t.jouer(jeu, 2 * min)
+        assertEquals(2 * min, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+    }
+
+    @Test
+    fun `minuit - heure avancee le soir puis remise - le lendemain compte depuis minuit`() {
+        val minuit = 1_767_052_800_000L
+        val lendemain = minuit + 24 * 60 * min
+        val t = Telephone(wall = minuit - 60 * min, elapsed = 3_600_000L)
+        val pairing = t.wall
+        var clock = ClockRebase.atEnrollment(t.wall, t.elapsed, t.boot, t.process)
+        t.jouer(jeu, 10 * min)
+        t.passer(20 * min)
+        t.changerHeure(40 * min)      // 23:30 → 00:10
+        clock = constater(t, clock)
+        t.passer(min)
+        t.changerHeure(-40 * min)     // 00:11 → 23:31
+        clock = constater(t, clock)
+        t.passer(29 * min)            // vrai minuit
+        t.jouer(jeu, 5 * min)
+        assertEquals(5 * min, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        // La veille garde son jeu, une seule fois.
+        assertEquals(10 * min, duJour(t, minuit - 24 * 60 * min, minuit, pairing, VisibilityGaps.State(), clock))
+    }
+
+    @Test
+    fun `minuit - avance apres minuit - la veille exclue, le jeu du jour garde`() {
+        val minuit = 1_767_052_800_000L
+        val lendemain = minuit + 24 * 60 * min
+        val t = Telephone(wall = minuit - 20 * min, elapsed = 3_600_000L)
+        val pairing = t.wall
+        var clock = ClockRebase.atEnrollment(t.wall, t.elapsed, t.boot, t.process)
+        t.jouer(jeu, 15 * min)
+        t.passer(5 * min)
+        t.jouer(jeu, 4 * min)         // 00:00 → 00:04
+        t.passer(min)
+        t.changerHeure(30 * min)      // 00:05 → 00:35
+        clock = constater(t, clock)
+        assertEquals(4 * min, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        assertEquals(15 * min, duJour(t, minuit - 24 * 60 * min, minuit, pairing, VisibilityGaps.State(), clock))
+        // La fin de la veille ne glisse pas non plus dans le jour d'après.
+        t.passer(24 * 60 * min)
+        t.jouer(jeu, min)
+        assertEquals(min, duJour(t, lendemain, lendemain + 24 * 60 * min, pairing, VisibilityGaps.State(), clock))
+    }
+
+    @Test
+    fun `minuit - le jeu d'une coupure de la veille reste exclu apres l'avance et le recul`() {
+        val minuit = 1_767_052_800_000L
+        val jour = 24 * 60 * min
+        val t = Telephone(wall = minuit - 42 * min, elapsed = 3_600_000L)
+        val pairing = t.wall
+        var clock = ClockRebase.atEnrollment(t.wall, t.elapsed, t.boot, t.process)
+        t.passer(10 * min)
+        val debut = t.wall
+        t.jouer(jeu, 15_000L)
+        val coupure = VisibilityGaps.State(gaps = listOf(VisibilityGaps.Gap(debut, t.wall)))
+        t.passer(10 * min)
+        for (delta in listOf(31 * min, -3 * min)) {
+            t.changerHeure(delta)
+            clock = constater(t, clock)
+            t.passer(min)
+            assertEquals(0L, duJour(t, minuit, minuit + jour, pairing, coupure, clock))
+            assertEquals(0L, duJour(t, minuit - jour, minuit, pairing, coupure, clock))
+        }
+    }
+
+    @Test
+    fun `minuit - beaucoup de changements fusionnes - la veille n'est jamais recomptee`() {
+        val minuit = 1_767_052_800_000L
+        val lendemain = minuit + 24 * 60 * min
+        val t = Telephone(wall = minuit - 40 * min, elapsed = 3_600_000L)
+        val pairing = t.wall
+        var clock = ClockRebase.atEnrollment(t.wall, t.elapsed, t.boot, t.process)
+        t.jouer(jeu, 10 * min)
+        t.changerHeure(35 * min)      // 23:30 → 00:05
+        clock = constater(t, clock)
+        repeat(ClockRebase.MAX_CHANGES + 6) { k ->
+            t.passer(1_000L)
+            t.changerHeure(if (k % 2 == 0) -10_000L else 10_000L)
+            clock = constater(t, clock)
+            assertEquals("changement $k", 0L, duJour(t, minuit, lendemain, pairing, VisibilityGaps.State(), clock))
+        }
+    }
 }

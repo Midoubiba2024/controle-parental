@@ -28,6 +28,8 @@ import fr.controleparental.child.MainActivity
 import fr.controleparental.child.R
 import fr.controleparental.child.compliance.CallConsentSync
 import fr.controleparental.child.data.AppInventoryCollector
+import fr.controleparental.child.data.ChildProfileStore
+import fr.controleparental.child.ui.model.AgeProfile
 import fr.controleparental.child.data.DeviceStatusCollector
 import fr.controleparental.child.data.DirectAckClient
 import fr.controleparental.child.data.DirectMode
@@ -677,17 +679,22 @@ class SupervisionService : Service() {
     private suspend fun syncRules(full: Boolean): Boolean =
         syncMutex.withLock { syncRulesLocked(full) }
 
+    private val childProfile by lazy { ChildProfileStore(this) }
+
     private suspend fun syncRulesLocked(full: Boolean): Boolean {
         // Enrôlement capturé AVANT le réseau : si un démontage survient pendant la
         // synchro, rien n'est réappliqué ensuite (Unenrollment.ifStillEnrolled).
         val deviceId = SupervisionStore.current.value?.deviceId ?: return false
-        val inventory = if (full) {
-            runCatching { AppInventoryCollector(this).collect().map { it.packageName }.toSet() }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
-        } else null
+        val rows = if (full) runCatching { AppInventoryCollector(this).collect() }.getOrNull() else null
+        val inventory = rows?.map { it.packageName }?.toSet()?.takeIf { it.isNotEmpty() }
         if (inventory != null) lastInstalled = inventory
+        // Hors de la boucle de blocage et du fil des secours.
+        val age = runCatching { childProfile.read(deviceId).ageProfile }.getOrNull()
         val fetched = policyClient.fetchRules()
         return Unenrollment.ifStillEnrolled(deviceId) {
+            // Le même inventaire pour l'accueil. Aucune date ni nouvelle lecture.
+            manager.young = AgeProfile.fromWire(age).simpleHome
+            if (rows != null) manager.setApps(rows)
             // LOT 13d (T10) : texte compréhensible dans le dialogue « appli en pause /
             // réglage verrouillé », posé AVANT les suspensions (règles reçues ou cache).
             runCatching { reinforced.applySupportMessages(enrolled = true) }

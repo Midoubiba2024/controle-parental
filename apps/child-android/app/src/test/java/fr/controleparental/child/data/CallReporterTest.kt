@@ -192,7 +192,7 @@ class CallReporterTest {
         val s = enCours()
         s.appel("+33639980001"); s.appel(null); s.passer(m); s.releve()
         val (a, b) = listOf(s.requetes.single().getJSONObject(0), s.requetes.single().getJSONObject(1))
-        assertEquals(setOf("number", "direction", "duration_ms", "occurred_at"), a.keySet())
+        assertEquals(setOf("number", "direction", "duration_ms", "occurred_at"), a.keys().asSequence().toSet())
         assertEquals("+33639980001", a.getString("number"))
         assertEquals("incoming", a.getString("direction"))
         assertEquals(65_000L, a.getLong("duration_ms"))

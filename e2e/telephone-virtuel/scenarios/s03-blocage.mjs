@@ -13,6 +13,7 @@ export default {
   id: "S03",
   titre: "Blocage d'une application",
   fonctions: {
+    "S03.7": "L’accueil explique le blocage du jeu avant son ouverture",
     "S03.1": "Règle « bloquer » : l'écran de pause s'affiche à l'ouverture du jeu et explique pourquoi",
     "S03.2": "La demande proposée par l'écran de pause (plus de temps ou déblocage) arrive chez le parent",
     "S03.3": "L'écran de pause est toujours là 45 secondes plus tard",
@@ -26,6 +27,14 @@ export default {
     await etat.parent.regleAppli(cible, "block");
     try {
       await relireLesRegles(tel);
+
+      await verifier("S03.7", async () => {
+        await tel.lancerAppli();
+        await tel.defilerJusqua(T("play_no", "Jeu fictif"), { paquet: APPLI });
+        await tel.defilerJusqua(T("block_reason_block_app"), { paquet: APPLI });
+        await tel.capture("jeu-accueil", "Le même motif sur l’accueil et sur la pause");
+        return "Jeu fictif indisponible, motif du moteur affiché sur l’accueil.";
+      });
 
       await verifier("S03.1", async () => {
         const pause = await ouvrirEtAttendrePause(tel);

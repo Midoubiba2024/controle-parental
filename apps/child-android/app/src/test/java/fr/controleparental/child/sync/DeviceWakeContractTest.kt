@@ -13,7 +13,7 @@ class DeviceWakeContractTest {
     fun `le connecteur officiel et le distributeur FCM embarque sont declares`() {
         val gradle = File("build.gradle.kts").readText()
         assertTrue(gradle.contains("org.unifiedpush.android:connector:3.0.10"))
-        assertTrue(gradle.contains("org.unifiedpush.android:embedded-fcm-distributor:3.0.0"))
+        assertTrue(gradle.contains("org.unifiedpush.android:embedded-fcm-distributor:3.1.0"))
         assertTrue(service.contains("class DeviceWakeService : PushService()"))
         assertTrue(service.contains("device_push_vapid_key"))
         assertTrue(service.contains("UnifiedPush.saveDistributor"))

@@ -244,6 +244,8 @@ export interface AccessPolicy {
   lock_system_settings: boolean;
   vacation_from: string | null;   // YYYY-MM-DD
   vacation_until: string | null;  // YYYY-MM-DD
+  /** « Bravo ! » quand l'enfant s'arrête avant la fin (0120 ; absent = allumé). */
+  finish_praise?: boolean;
   /** Mode vacances : les plannings « coucher » restent en vigueur (0101). */
   vacation_keep_bedtime?: boolean;
   /** Limites de temps communes à tous les appareils de l'enfant (0100). */
@@ -266,6 +268,7 @@ export interface AppRule {
   child_id: string;
   target_type: RuleTarget;
   target_value: string;
+  parent_note?: string | null;
   action: RuleAction;
   daily_limit_minutes: number | null;
 }

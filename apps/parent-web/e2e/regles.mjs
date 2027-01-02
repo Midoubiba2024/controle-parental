@@ -531,7 +531,7 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     const duree = temps(page).getByLabel("Durée (min)");
     await duree.fill("5");
     await ouvrir(page, "guards");
-    const reglages = page.getByText("Empêcher la modification de l’heure").locator("..").locator("input");
+    const reglages = page.getByText("Empêcher de changer l’heure").locator("..").locator("input");
     await dansLaCarte(reglages, () => reglages.click(), "case « réglages système »");
     assert.equal(politique().grace_minutes, 5);
     assert.equal(politique().lock_system_settings, true);
@@ -596,10 +596,22 @@ essai("Chaque carte : l'écran reste où il est, et le clavier aussi", async () 
     assert.match(affiches.at(-1), /21:00.*07:00/);
     ok("créneaux affichés sous le rectangle « Ajouter un créneau », le nouveau en dernier");
     serveur.refus = (r) => (r.table === "schedule_windows" && r.methode === "DELETE" ? { code: "42501", message: "permission denied", statut: 403 } : null);
-    await planning.getByRole("button", { name: "Supprimer ce créneau" }).last().click();
+    // Confirmation d'abord : la question nomme le créneau ; « Annuler » ne supprime rien.
+    const retirer = planning.getByRole("button", { name: "Supprimer ce créneau" }).last();
+    await retirer.click();
+    const question = planning.getByRole("group", { name: /Supprimer le créneau « .*21:00.*07:00 » du planning « Nuit en semaine » \?/ });
+    await question.waitFor();
+    await question.getByRole("button", { name: "Annuler" }).click();
+    await question.waitFor({ state: "detached" });
+    assert.ok(await retirer.evaluate((b) => b === document.activeElement), "le focus revient au bouton du créneau");
+    assert.equal(serveur.tables.schedule_windows.length, creneaux + 1);
+    ok("supprimer un créneau : la question le nomme, « Annuler » ne supprime rien");
+    await retirer.click();
+    await question.getByRole("button", { name: "Supprimer le créneau" }).click();
     await serveur.calme(page);
-    const message = await planning.getByRole("alert").boundingBox();
-    assert.ok(message.y > liste.y, "message du créneau non supprimé");
+    // Mesurés au même instant : la confirmation a pu faire défiler la page.
+    const [message, listeApres] = await Promise.all([planning.getByRole("alert"), planning.getByTestId("schedule-windows").first()].map((l) => l.boundingBox()));
+    assert.ok(message.y > listeApres.y, "message du créneau non supprimé");
     assert.equal(serveur.tables.schedule_windows.length, creneaux + 1);
     ok("créneau non supprimé : le message est sous la liste des créneaux");
   });
@@ -1528,6 +1540,64 @@ if (captures) essai("Captures pour le parent", async () => {
     });
     ok(`captures en ${suffixe}`);
   }
+});
+
+essai("Note pour Léa sur une catégorie et une application", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    await ouvrir(page, "categories");
+    const note = categorie(page, "Jeux").getByRole("textbox", { name: /Note pour l’enfant/ });
+    assert.equal(await note.getAttribute("maxlength"), "160");
+    const jeux = () => serveur.ligne("app_rules", { target_value: "game" });
+    const texte = "Après le repas, jusqu’à dimanche.";
+    await note.fill(texte);
+    await note.blur();
+    await jusqua(() => jeux().parent_note === texte, "note de catégorie enregistrée");
+    await serveur.calme(page);
+    assert.equal(jeux().action, "limit");
+    assert.equal(jeux().daily_limit_minutes, 30);
+    await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "categories");
+    assert.equal(await note.inputValue(), texte);
+    await note.fill("");
+    await note.blur();
+    await jusqua(() => jeux().parent_note === null, "note effacée");
+    await serveur.calme(page);
+    ok("note relue et effacée sans toucher au quota");
+    await ouvrir(page, "apps");
+    await page.locator(".rule-filters button").first().click();
+    const appli = page.locator(".app-rule-row").filter({ hasText: "Khan" }).locator("textarea");
+    await appli.fill("Pour les devoirs");
+    await appli.blur();
+    await jusqua(() => serveur.ligne("app_rules", { target_value: "org.khanacademy.kids" }).parent_note === "Pour les devoirs",
+      "note sur une application toujours autorisée");
+    await serveur.calme(page);
+    ok("note sur une application, sans la recopier sur la catégorie");
+  });
+});
+
+essai("« Bravo ! » : le parent choisit, allumé au départ", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    await ouvrir(page, "time");
+    const bravo = temps(page).getByLabel("Féliciter l’enfant qui s’arrête avant la fin de son temps");
+    const politique = () => serveur.ligne("access_policies", { child_id: LEA });
+    assert.equal(politique().finish_praise, undefined, "serveur d'avant 0120 : colonne absente");
+    assert.ok(await bravo.isChecked(), "allumé quand rien n'est enregistré");
+    await temps(page).getByText(/Décoché : ni bouton ni message/).waitFor();
+    const limite = politique().daily_limit_minutes;
+    await bravo.click();
+    await jusqua(() => politique().finish_praise === false, "félicitation éteinte");
+    await serveur.calme(page);
+    assert.equal(politique().daily_limit_minutes, limite, "les limites ne bougent pas");
+    await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "time");
+    assert.equal(await bravo.isChecked(), false);
+    await bravo.click();
+    await jusqua(() => politique().finish_praise === true, "félicitation rallumée");
+    await serveur.calme(page);
+    ok("interrupteur par enfant : allumé au départ, éteint puis rallumé, relu après rechargement");
+  });
 });
 
 essai("Catégories sur une ligne, quota à côté du choix", async () => {

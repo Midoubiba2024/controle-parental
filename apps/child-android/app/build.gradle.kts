@@ -236,6 +236,22 @@ android {
     }
 }
 
+// Les AAR ne conservent pas leur version Maven dans le DEX. Vérifier la résolution
+// de la variante exacte en plus des composants et des classes de l'APK en CI.
+tasks.register("verifierDependancesReveil") {
+    val runtime = configurations.named("withBgLocationReleaseRuntimeClasspath")
+    doLast {
+        val modules = runtime.get().incoming.resolutionResult.allComponents.mapNotNull { it.moduleVersion }
+        val distributeur = modules.single { it.group == "org.unifiedpush.android" && it.name == "embedded-fcm-distributor" }
+        val tink = modules.filter { it.group == "com.google.crypto.tink" }
+        check(distributeur.version == "3.1.0") { "Version inattendue du distributeur : $distributeur" }
+        check(tink.singleOrNull()?.name == "tink-android") { "Tink Android seul attendu : $tink" }
+        val stdlib = modules.single { it.group == "org.jetbrains.kotlin" && it.name == "kotlin-stdlib" }
+        check(stdlib.version == "2.1.21") { "Version inattendue de la bibliothèque Kotlin : $stdlib" }
+        println("Réveil release : $distributeur, $tink, $stdlib")
+    }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
@@ -265,10 +281,14 @@ dependencies {
         // Une seule variante de Tink dans l'APK, partagée avec security-crypto.
         exclude(group = "com.google.crypto.tink", module = "tink")
     }
-    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.0.0")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0") {
+        // Métadonnées de l'AAR en 2.1.0. Ses 28 références à la stdlib existent en
+        // 2.1.21. Garder celle du plugin Kotlin pour rester sur AGP 8.7.3 / Gradle 8.9.
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
     implementation("com.google.crypto.tink:tink-android:1.17.0")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // Réseau (GoTrue / PostgREST)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

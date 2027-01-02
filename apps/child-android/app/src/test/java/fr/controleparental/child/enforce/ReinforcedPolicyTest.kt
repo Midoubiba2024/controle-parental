@@ -124,11 +124,18 @@ class ReinforcedPolicyTest {
         val s0 = ClockRebase.atEnrollment(midnight - 3_600_000L, 1_000L, boot = 1, process = "p1")
         // Avance de +30 min à 00:05 → l'heure murale passe à 00:35 (elapsed +65 min)
         val s1 = ClockRebase.observe(s0, midnight + 35 * 60_000L, 1_000L + 65 * 60_000L, boot = 1, process = "p1").state
-        assertEquals(midnight + shift, ClockRebase.dayStartFloor(midnight, dayEnd, s1))
-        // La veille n'est pas touchée (changement survenu aujourd'hui, pas hier)
-        assertEquals(midnight - 86_400_000L, ClockRebase.dayStartFloor(midnight - 86_400_000L, midnight, s1))
+        assertEquals(midnight + shift, ClockRebase.dayWindow(midnight, dayEnd, dayEnd, s1).first)
+        // Android re-date TOUT l'historique : la veille occupe le même créneau décalé de 30 min.
+        // Elle garde donc son total, sans reprendre la fin de l'avant-veille.
+        val yesterday = ClockRebase.dayWindow(midnight - 86_400_000L, midnight, dayEnd, s1)
+        assertEquals(midnight - 86_400_000L + shift, yesterday.first)
+        assertEquals(midnight + shift, yesterday.last + 1)
         // Heure remise ensuite (-30 min) → décalage net nul, aucun retrait inutile
         val s2 = ClockRebase.observe(s1, midnight + 15 * 60_000L, 1_000L + 75 * 60_000L, boot = 1, process = "p1").state
-        assertEquals(midnight, ClockRebase.dayStartFloor(midnight, dayEnd, s2))
+        assertEquals(midnight, ClockRebase.dayWindow(midnight, dayEnd, dayEnd, s2).first)
+        assertEquals(
+            midnight - 86_400_000L until midnight,
+            ClockRebase.dayWindow(midnight - 86_400_000L, midnight, dayEnd, s2),
+        )
     }
 }

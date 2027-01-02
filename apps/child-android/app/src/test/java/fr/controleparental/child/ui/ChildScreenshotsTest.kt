@@ -149,7 +149,7 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
         }
 
         /** Écran de pause (vues classiques), avec la configuration voulue (sombre, taille du texte). */
-        private fun pause(dark: Boolean, fontScale: Float): @Composable () -> Unit = {
+        private fun pause(dark: Boolean, fontScale: Float, look: Look = Look.AMANA, young: Boolean = false): @Composable () -> Unit = {
             AndroidView(factory = { ctx ->
                 val conf = Configuration(ctx.resources.configuration).apply {
                     this.fontScale = fontScale
@@ -157,14 +157,14 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                         (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
                 }
                 val themed = ctx.createConfigurationContext(conf)
-                val view = PauseScreenView(themed)
+                val view = PauseScreenView(themed, ChildStyle(look = look))
                 val root = view.newRoot()
                 view.populate(
                     root,
                     PauseScreenModel(
                         pkg = "fr.exemple.jeu", reason = BlockReason.LIMIT_GLOBAL, appLabel = "Jeu fictif",
                         untilMinuteOfDay = null, limitMinutes = 120, request = RequestAction.EXTRA_TIME_GLOBAL,
-                        requestState = RequestState.NONE, graceMinutes = 5,
+                        requestState = RequestState.NONE, graceMinutes = 5, young = young,
                     ),
                     notice = null, canCall = true,
                     actions = object : BlockOverlay.Actions {
@@ -202,6 +202,10 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 "pause" to null,
             )
             val out = mutableListOf<Scenario>()
+            for (look in Look.entries) for (young in listOf(false, true)) {
+                val scale = if (young) 1f else 2f
+                out += Scenario("pause-$look-${if (young) "6ans" else "12ans"}", !young, scale, pause(!young, scale, look, young))
+            }
             for ((nom, contenu) in ecrans) {
                 for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
                     val suffixe = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
@@ -229,6 +233,12 @@ class ChildScreenshotsTest(private val scenario: Scenario) {
                 for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {
                     val suffix = "${if (dark) "sombre" else "clair"}-${(scale * 100).toInt()}"
                     out += Scenario("cartes-$age-$suffix", dark, scale, app(state, ChildTab.HOME), "accueil-coran")
+                }
+            }
+            // Lignes de règle et leur haut-parleur, à 6 ans et à 12 ans, à 100 % et 200 %.
+            for ((age, state) in listOf("6ans" to petite, "12ans" to preado)) {
+                for (scale in listOf(1f, 2f)) {
+                    out += Scenario("regles-lignes-$age-${(scale * 100).toInt()}", false, scale, app(state, ChildTab.RULES), "regle-app-0")
                 }
             }
             for (dark in listOf(false, true)) for (scale in listOf(1f, 2f)) {

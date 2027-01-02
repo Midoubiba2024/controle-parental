@@ -17,7 +17,7 @@
     <string name="sos_quick_already">Ce message est déjà parti : pas besoin d\'appuyer encore.</string>
 
     <!-- Nouvel appui sur SOS pendant un SOS déjà lancé : le même SOS continue -->
-    <string name="sos_already_sent">Ton SOS est déjà lancé : un nouvel appui n\'en crée pas un deuxième. Tu vois juste en dessous où il en est.</string>
+    <string name="sos_already_sent">Ton SOS est déjà lancé. Un nouvel appui n\'en crée pas un deuxième.</string>
 
     <!-- Appui répété, réponse du serveur : nouvelle alerte partie (au plus une par 2 min), ou appui seulement compté -->
     <string name="sos_repress_alerted">Ton SOS est déjà parti. Tes parents sont prévenus à nouveau.</string>

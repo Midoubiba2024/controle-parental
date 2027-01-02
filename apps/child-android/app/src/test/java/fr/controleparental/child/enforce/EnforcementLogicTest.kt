@@ -261,6 +261,17 @@ class EnforcementLogicTest {
         assertNull(at(0.5))
     }
 
+    @Test fun consultationSansConsommerLesDeuxSeuils() {
+        val app = "fr.exemple.jeu"
+        fun due(ms: Long) = UpcomingWarning.due(app, Decision(false, BlockReason.ALLOWED,
+            remainingMs = ms, remainingReason = BlockReason.LIMIT_APP), emptySet())
+        assertNull(due(5 * MIN + 1))
+        assertEquals(5, due(5 * MIN)?.minutes)
+        assertEquals(1, due(MIN)?.minutes)
+        assertEquals(1, due(MIN)?.minutes)
+        assertNull(due(0))
+    }
+
     @Test fun warningShowsTheTimeActuallyLeftNotTheThreshold() {
         // Avant : « il te reste 5 minutes » alors qu'il en restait 2 min 30.
         fun due(ms: Long) = UpcomingWarning.due(
@@ -340,6 +351,28 @@ class EnforcementLogicTest {
         val tomorrow = r.forDay(midnight + 86_400_000L)
         assertEquals("block", PolicyEngine.appRuleFor(tomorrow, "com.jeu")?.action)
         assertTrue(tomorrow.grantsToday.isEmpty())
+    }
+
+    @Test fun noteFacultativeDansLesReglesEtLesAnciensCaches() {
+        val json = org.json.JSONObject("""{"appRules":[
+            {"target_type":"category","target_value":"game","action":"limit","daily_limit_minutes":30,"parent_note":"Après le repas"},
+            {"target_type":"package","target_value":"fr.exemple.jeu","action":"block"},
+            {"target_type":"package","target_value":"fr.exemple.dessin","action":"always_allow","parent_note":null}]}""")
+        val rules = PolicyClient.parseRuleSet(json)
+        assertEquals(listOf("Après le repas", null, null), rules.appRules.map { it.parentNote })
+        val ui = fr.controleparental.child.ui.model.RulesSummary.of(rules, { null }, null)
+        assertEquals("Après le repas", (ui.apps.first().detail as fr.controleparental.child.ui.model.UiText.Res).args.single())
+        assertNull(ui.apps.last().detail)
+        assertNull(ui.alwaysAllowed.single().detail)
+    }
+
+    @Test fun laFelicitationEstAllumeeSaufChoixContraireDuParent() {
+        fun choix(politique: String) =
+            PolicyClient.parseRuleSet(org.json.JSONObject("""{"policy":$politique}""")).policy!!.finishPraise
+        assertTrue("serveur d'avant 0120", choix("{}"))
+        assertTrue(choix("""{"finish_praise":null}"""))
+        assertTrue(choix("""{"finish_praise":true}"""))
+        assertFalse(choix("""{"finish_praise":false}"""))
     }
 
     @Test fun anAppAllowedForTodayIsParsedAndAddsNoTime() {

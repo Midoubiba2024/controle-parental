@@ -269,6 +269,14 @@ export async function saveRule(target: RuleScope, action: RuleAction | null): Pr
   return { error: error ? errorMessage(error) : null };
 }
 
+/** Une note ne réécrit ni l’action ni le quota, et ne recrée pas une règle supprimée. */
+export async function saveRuleNote(rule: AppRule, text: string) {
+  const { data, error } = await supabase.from("app_rules").update({ parent_note: text.trim() || null })
+    .eq("id", rule.id).eq("child_id", rule.child_id).eq("action", rule.action).select("id");
+  if (error) return { error: errorMessage(error) };
+  return data?.length ? { error: null } : { error: t("views.rules.noteChanged"), gone: true };
+}
+
 /** Quotas conseillés de plusieurs catégories (préréglage), en une seule écriture. */
 export async function saveCategoryLimits(
   familyId: string, childId: string, limits: readonly { category: string; minutes: number }[],
@@ -322,7 +330,10 @@ export function useDailyLimits(childId: string, day: string) {
 }
 
 /** Même approximation des exemptions fixes que le téléphone, sans ses composants résolus dynamiquement. */
-export function dailyUsage(obs: ObservationData, rules: DailyRules) {
+/** Ce que le calcul du jour lit d'un enfant (la page détaillée et les cartes de l'accueil). */
+export type DailyObs = Pick<ObservationData, "usage" | "devices" | "inventory" | "anchorDay">;
+
+export function dailyUsage(obs: DailyObs, rules: DailyRules) {
   const separate = rules.policy?.shared_limit === false;
   const groups = new Map<string, ObservationData["usage"]>();
   for (const row of obs.usage) {
@@ -354,7 +365,7 @@ export function grantTargets(grants: TimeGrant[], inventory: ObservationData["in
   return { bonuses, targeted };
 }
 
-function scoreUsage(obs: ObservationData, rules: DailyRules, rows: ObservationData["usage"]) {
+function scoreUsage(obs: DailyObs, rules: DailyRules, rows: ObservationData["usage"]) {
   const apps = byApp(rows, obs.anchorDay, obs.anchorDay);
   const limit = effectiveDailyLimit(rules.policy, rules.limits, rules.grantsForDay, new Date(obs.anchorDay + "T12:00:00"));
   const { bonuses, targeted } = grantTargets(rules.grantsForDay, obs.inventory, apps);

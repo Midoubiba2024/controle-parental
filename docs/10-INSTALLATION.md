@@ -163,6 +163,9 @@ sécurité, ce paramètre n'est pas disponible » apparaît.
 1. Essayez d'abord d'activer l'autorisation (le message « Paramètre restreint » s'affiche :
    c'est ce qui débloque l'option suivante).
 2. Ouvrez **Paramètres → Applications → Supervision familiale** (l'app enfant).
+   Sur un téléphone Honor sous Android 16, vous pouvez aussi ouvrir la page des
+   informations de l'application en touchant le **ⓘ** à droite de son nom sur
+   l'écran de l'autorisation.
 3. Appuyez sur le menu **⋮** (en haut à droite) → **Autoriser les paramètres restreints**
    → confirmez (code du téléphone).
 4. Revenez dans l'app et accordez l'autorisation normalement.
@@ -178,9 +181,10 @@ sécurité, ce paramètre n'est pas disponible » apparaît.
    laissez le mode sur **Standard** (par défaut ; **Renforcé** seulement si vous avez
    suivi le §6) → **Générer un code d'appairage** → un **code de 10 caractères** s'affiche,
    en deux groupes (par exemple `7KQ2M-X9D4F`), valable **10 minutes**, usage unique.
-2. Sur le téléphone de l'enfant, ouvrez l'app **Supervision familiale** → saisissez le code
-   (majuscules ou minuscules, avec ou sans tiret) → **Associer**. L'app enregistre l'appareil
-   et affiche l'écran **« mes données »**.
+2. Sur le téléphone de l'enfant, ouvrez l'app **Supervision familiale**. Saisissez le code
+   (majuscules ou minuscules, avec ou sans tiret) ou **collez-le** dans le champ
+   **Code d'appairage**. Si vous le copiez depuis un message, copiez uniquement le code.
+   Appuyez sur **Associer**. L'app enregistre l'appareil et affiche l'écran **« mes données »**.
 3. Une **notification permanente** « Supervision parentale active » apparaît : elle doit
    rester visible (c'est volontaire, pour la transparence). Sur **Android 14 et plus**,
    Android permet de la balayer : l'app la **réaffiche** en quelques secondes.

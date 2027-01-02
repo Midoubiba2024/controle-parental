@@ -525,12 +525,29 @@ cas("Semaine et mois : du lundi au dimanche, le mois du calendrier, et l'allège
   egal(Date.parse(semaine.p_from) - Date.parse(derniere(s, "RPC location_track").p_from) >= 6.9 * 86_400_000, true, "une semaine plus tôt");
   egal(await fleche(page, "Semaine suivante").getAttribute("aria-disabled"), "false", "« Semaine suivante » doit ramener à cette semaine");
 
+  const avantMois = s.recues("RPC location_track").length;
   await choisir(page, "Ce mois-ci");
+  // La demande du mois part un instant après l'appui : sans attendre, on lirait encore celle de la semaine.
+  await jusquA(() => s.recues("RPC location_track").length > avantMois, "mois demandé");
   const mois = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long", year: "numeric" }).format(new Date(derniere(s, "RPC location_track").p_from));
   egal((await titreDePeriode(page)).toLowerCase(), mois, "mois affiché");
   await resultat(page).getByText(/une position toutes les 15 minutes est affichée/).waitFor();
   egal(jourLocal(derniere(s, "RPC location_track").p_from, FUSEAU).slice(8), "01", "le mois commence le 1er");
   await aucuneErreur(page, "semaine et mois");
+});
+
+cas("Ce mois-ci : toujours le mois en cours, même en venant d'une semaine du mois d'avant", "location", hierEtAujourdhui, async ({ page }) => {
+  const enCours = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU, month: "long", year: "numeric" }).format(new Date());
+  const bouton = periode(page).getByRole("button", { name: "Ce mois-ci", exact: true });
+  await choisir(page, "Semaine");
+  for (let n = 0; n < 5; n++) await fleche(page, "Semaine précédente").click();   // 35 jours : forcément un mois passé
+  await bouton.click();
+  egal((await titreDePeriode(page)).toLowerCase(), enCours, "mois affiché par « Ce mois-ci »");
+  egal(await bouton.getAttribute("aria-pressed"), "true", "« Ce mois-ci » est choisi");
+  await fleche(page, "Mois précédent").click();
+  verifier((await titreDePeriode(page)).toLowerCase() !== enCours, "la flèche mène au mois d'avant");
+  egal(await bouton.getAttribute("aria-pressed"), "false", "un autre mois n'est pas « Ce mois-ci »");
+  await aucuneErreur(page, "ce mois-ci");
 });
 
 /* ===================== Aujourd'hui : rien de figé ============================ */

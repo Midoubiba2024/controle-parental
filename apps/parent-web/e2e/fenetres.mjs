@@ -150,7 +150,7 @@ function alerte(id, child_id, heures) {
   return { id, family_id: FAM, child_id, device_id: DEV, type: "request", severity: "info", source_table: "requests", source_id: `rq-${id}`,
     detail: {}, repeat_count: 1, occurred_at: iso(heures * H), last_occurred_at: iso(heures * H), created_at: iso(heures * H),
     push_state: "sent", push_skip_reason: null, push_targets: 1, push_sent: 1, first_notified_at: iso(heures * H),
-    parent_alert_reads: [{ read_at: iso(0) }] };
+    parent_alert_reads: [] };
 }
 /** `tables` remplace une table des fixtures ; `effacer` répond à history_erase. */
 const etat = (over = {}) => ({ sos: [], tables: { usage_daily: USAGE }, erase: [], effacer: null, ...over });

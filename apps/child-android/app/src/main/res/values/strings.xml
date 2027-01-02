@@ -156,7 +156,7 @@
     <string name="block_reason_limit_global">Tu as utilisé tout ton temps d\'écran d\'aujourd\'hui.</string>
     <!-- Détail : fin du créneau (%1$s = heure) ou limite du jour (%1$s = durée) -->
     <string name="block_until">Ça reprend à %1$s.</string>
-    <string name="block_limit_today">Limite d\'aujourd\'hui : %1$s. Ça repart demain.</string>
+    <string name="block_limit_today">Limite d\'aujourd\'hui : %1$s. Le compteur repart demain.</string>
     <string name="block_duration_minutes">%1$d min</string>
     <string name="block_duration_hours">%1$d h</string>
     <string name="block_duration_hours_minutes">%1$d h %2$02d</string>
@@ -253,7 +253,7 @@
     <string name="sos_stage_recorded_sending">SOS enregistré. Envoi de l\'alerte à tes parents…</string>
     <string name="sos_stage_notified">SOS enregistré. L\'alerte est partie vers tes parents. On ne sait pas encore s\'ils l\'ont vue.</string>
     <string name="sos_stage_seen">Tes parents ont vu ton SOS.</string>
-    <string name="sos_stage_help">Aide en route. Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
+    <string name="sos_help_spoken">%1$s. %2$s</string>
     <string name="sos_stage_resolved">Ce SOS est terminé.</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_advice_call">Tes parents n\'ont pas encore confirmé avoir vu ton SOS. Appelle tout de suite un proche, ou le %1$s si tu es en danger.</string>
@@ -270,7 +270,7 @@
     <string name="sos_notif_seen_title">Tes parents ont vu ton SOS</string>
     <string name="sos_notif_seen_text">Ils savent que tu as besoin d\'aide.</string>
     <string name="sos_notif_help_title">Aide en route</string>
-    <string name="sos_notif_help_text">Tes parents ont vu ton SOS et t\'ont répondu « Aide en route ».</string>
+    <string name="sos_notif_help_text">Tes parents ont vu ton SOS. Ils s\'occupent de toi.</string>
     <!-- Ne jamais écrire le numéro en dur : il est injecté depuis EMERGENCY_NUMBER (%1$s). -->
     <string name="sos_failed">Impossible d\'envoyer le SOS (pas de réseau ?). Réessaie ou appelle le %1$s.</string>
     <!-- LOT 20 — Compléments du SOS (après l'envoi) : message, « Appeler papa / maman ». -->
@@ -784,6 +784,7 @@
     <string name="settings_wake_unavailable">Indisponible</string>
     <string name="settings_wake_reason_server">Le serveur n\'est pas encore prêt pour le réveil. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_gms">Services Google Play absents ou désactivés. Le relevé normal reste actif en secours.</string>
+    <string name="settings_wake_reason_google_timeout">Google n’a pas répondu. Un nouvel essai aura lieu automatiquement. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_distributor">Aucun service de réveil disponible. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_rejected">Adresse de réveil refusée par le serveur. Le relevé normal reste actif en secours.</string>
     <string name="settings_wake_reason_network">Réseau indisponible pour activer le réveil. Le relevé normal reste actif en secours.</string>
@@ -831,4 +832,34 @@
     <string name="update_tap_text">Android demande une confirmation pour installer la nouvelle version d’Amana. Touche ici puis « Mettre à jour ».</string>
     <!-- Valeur de la ligne « Version » de l'onglet Réglages : %1$s = version, %2$s = date. -->
     <string name="app_version_updated_value">%1$s · mise à jour le %2$s</string>
+    <string name="play_question">Est-ce que je peux jouer maintenant ?</string>
+    <string name="play_question_short">Jouer maintenant ?</string>
+    <string name="play_unknown">Je ne sais pas encore si tu peux jouer.</string>
+    <string name="play_yes">Oui, pour %1$s.</string>
+    <string name="play_no">Pas maintenant pour %1$s.</string>
+    <string name="play_budget">Temps disponible aujourd’hui pour cette appli : %1$s.</string>
+    <string name="play_pause_end">Fin de la pause à %1$s.</string>
+    <string name="play_unknown_end">Je ne connais pas encore l’heure de reprise.</string>
+    <string name="play_grace">Tu utilises ton petit délai en plus.</string>
+    <string name="play_pick_first">Choisis une application pour voir si tu peux l’utiliser.</string>
+    <string name="play_choose">Choisir une application</string>
+    <string name="play_close">Fermer la liste</string>
+    <string name="pause_breathe_young">On souffle un peu ? Pose ton écran et étire tes bras.</string>
+    <string name="pause_breathe">Tu peux poser ton écran et faire une pause.</string>
+    <string name="warning_gentle">Tu peux finir tranquillement.</string>
+    <string name="warning_save">Pense à sauvegarder ce que tu fais.</string>
+    <string name="rules_listen_today">Écouter mes règles du jour</string>
+    <string name="rules_unknown">Tes règles ne sont pas encore disponibles.</string>
+    <string name="rules_read_separator">". "</string>
+    <string name="rules_listen_line">Écouter : %1$s</string>
+    <string name="rules_parent_note">Un mot de tes parents : %1$s</string>
+    <string name="rules_read_window">%1$s de %2$s à %3$s</string>
+    <string name="rules_read_end">%1$s jusqu’à %2$s ce matin</string>
+    <string name="finish_early">J’ai fini</string>
+    <string name="finish_praise_young">Bravo ! Tu as choisi de faire une pause avant la fin.</string>
+    <string name="finish_praise">Bien joué, tu as choisi ton moment pour arrêter.</string>
+    <string name="arrival_when">On t’attend à %1$s</string>
+    <string name="arrival_zone">%1$s · heure de Paris</string>
+    <string name="arrival_hour">%1$d h</string>
+    <string name="arrival_time">%1$d h %2$02d</string>
 </resources>
