@@ -1,4 +1,7 @@
 // Gestes communs à plusieurs scénarios.
+import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { APPLI } from "../lib/telephone.mjs";
 import { dormir, jusqua, resteAbsent, normaliser, contient } from "../lib/outils.mjs";
 import { texteAppli as T, motifAppli as M, motifParmi, egal, estTexte, existe } from "../lib/textes.mjs";
@@ -281,4 +284,54 @@ export async function deconnecterVpn(tel, journal) {
   }
   await jusqua(async () => !(await tel.tunnelVpn()), { delai: 20_000, quoi: "la coupure du filtre depuis les réglages VPN d'Android" });
   await tel.accueil();
+}
+
+/** Insère après SOI un segment APP1 « Exif » valide (TIFF, une description ASCII). */
+export function avecExif(jpeg, texte) {
+  const chaine = Buffer.from(texte + "\0", "latin1");
+  const tiff = Buffer.alloc(26 + chaine.length);
+  tiff.write("II*\0", 0, "latin1"); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(1, 8);                                    // une entrée
+  tiff.writeUInt16LE(0x010e, 10); tiff.writeUInt16LE(2, 12);   // ImageDescription, ASCII
+  tiff.writeUInt32LE(chaine.length, 14); tiff.writeUInt32LE(26, 18);
+  tiff.writeUInt32LE(0, 22);                                   // pas d'IFD suivant
+  chaine.copy(tiff, 26);
+  const contenu = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const entete = Buffer.from([0xff, 0xe1, (contenu.length + 2) >> 8, (contenu.length + 2) & 0xff]);
+  return Buffer.concat([jpeg.subarray(0, 2), entete, contenu, jpeg.subarray(2)]);
+}
+
+/** Dépose une photo fictive dans la galerie du téléphone et la fait connaître au sélecteur. */
+export async function deposerPhoto(tel, jpeg, nom) {
+  const local = join(process.env.DOSSIER_SORTIE || tmpdir(), nom);
+  writeFileSync(local, jpeg);
+  await tel.adb(["push", local, `/sdcard/Pictures/${nom}`]);
+  await tel.shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/${nom}`, { tolere: true });
+  await tel.shell("content call --uri content://media --method scan_volume --arg external_primary", { tolere: true });
+  await dormir(3_000);
+}
+
+/**
+ * Sélecteur de photos DU SYSTÈME, déjà demandé par l'appli : l'enfant touche la première photo, puis
+ * « Ajouter » (« Terminé » sur Android 16). Rend la fonction qui le ferme s'il est resté ouvert (il
+ * recouvrirait l'appli dans tous les scénarios suivants) et dit s'il l'était.
+ */
+export async function choisirPhotoDuSysteme(tel, journal) {
+  const estSelecteur = (e) => /providers\.media|photopicker|documentsui/.test(e.paquet);
+  const fermer = async () => {
+    const ouvert = async () => estSelecteur({ paquet: await tel.premierPlan().catch(() => "") });
+    const reste = await ouvert();
+    for (let i = 0; i < 3 && (await ouvert()); i++) await tel.retour();
+    return reste;
+  };
+  const vignette = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
+    (/icon_thumbnail|thumbnail/.test(e.identifiant) || /^(Photo|Image)\b/i.test(e.description))), { delai: 30_000, quoi: "une vignette dans le sélecteur de photos du système" })
+    .catch(async (e) => { await fermer(); throw e; });
+  await tel.capture("selecteur-photos", "Sélecteur de photos du système (aucune autorisation demandée à l'appli)");
+  await tel.toucherPoint(vignette.x, vignette.y);
+  const ajouter = await jusqua(async () => (await tel.lireEcran()).find((e) => estSelecteur(e) &&
+    (/button_add/.test(e.identifiant) || /^(Add|Ajouter|Done|Terminé|OK)(\W|$)/i.test(e.texte))), { delai: 8_000, quoi: "le bouton « Ajouter » du sélecteur" }).catch(() => null);
+  if (ajouter) await tel.toucherPoint(ajouter.x, ajouter.y);
+  else journal(`      sélecteur de photos : aucun bouton de validation reconnu — écran : ${tel.resumeEcran(30)}`);
+  return fermer;
 }

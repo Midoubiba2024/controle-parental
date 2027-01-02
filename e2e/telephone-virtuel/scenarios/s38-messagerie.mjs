@@ -1,16 +1,17 @@
 // Nouvelle messagerie de l'enfant (docs/31-MESSAGERIE-ENFANT.md) : recevoir, répondre à un message
-// précis, réagir, chercher, effacer un message puis tout. « Effacer » côté enfant masque : le parent
+// précis, réagir, chercher, effacer un message puis tout, envoyer une image. « Effacer » côté enfant masque : le parent
 // garde sa copie. Joué sur le téléphone de Léa (6 ans), juste après S35 ; ses messages sont retirés
 // de la base à la fin.
 import { APPLI } from "../lib/telephone.mjs";
 import { jusqua, resteAbsent } from "../lib/outils.mjs";
 import { texteAppli as T, motifAppli as M } from "../lib/textes.mjs";
-import { exiger, ouvrirOnglet } from "./commun.mjs";
+import { exiger, ouvrirOnglet, avecExif, deposerPhoto, choisirPhotoDuSysteme } from "./commun.mjs";
 
 const QUESTION = "Tu viens a la piscine S38";
 const SAC = "Prends ton maillot S38";
 const REPONSE = "OuiS38";
 const ARRIVE = "Encore un mot S38";
+const PHOTO = "PhotoS38";
 
 export default {
   id: "S38",
@@ -22,6 +23,7 @@ export default {
     "S38.4": "Il cherche un mot sur son téléphone, puis revoit le message dans la conversation",
     "S38.5": "Il efface un message après la confirmation : plus sur le téléphone, toujours chez le parent",
     "S38.6": "Il efface tout : un message arrivé pendant la confirmation reste ; le parent garde tout",
+    "S38.7": "Il envoie une image choisie dans sa galerie : le parent la reçoit, réduite et sans métadonnées",
   },
 
   async executer(ctx) {
@@ -34,6 +36,13 @@ export default {
     const onglet = () => ouvrirOnglet(tel, "nav_messages");
     const masque = async (id) => (await base.lignes(`select child_hidden_at is not null as oui from public.messages where id = '${id}'`))[0]?.oui;
     const chezLeParent = (filtre) => parent.rest(`messages?child_id=eq.${lea.enfantId}&${filtre}&select=id,body,reply_to`);
+    const ecrireEtEnvoyer = async (texte) => {
+      const champ = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.identifiant.endsWith("messages-champ")), { delai: 10_000, quoi: "le champ « Ton message »" });
+      await tel.toucherPoint(champ.x, champ.y);
+      await tel.saisir(texte);
+      await tel.fermerClavier();
+      await toucher(T("messages_send"));
+    };
     let question;
     let sac;
 
@@ -61,11 +70,7 @@ export default {
       await verifier("S38.3", async () => {
         await toucher(QUESTION);
         await toucher(T("chat_reply"));
-        const champ = await jusqua(async () => (await tel.lireEcran()).find((e) => e.paquet === APPLI && e.identifiant.endsWith("messages-champ")), { delai: 10_000, quoi: "le champ « Ton message »" });
-        await tel.toucherPoint(champ.x, champ.y);
-        await tel.saisir(REPONSE);
-        await tel.fermerClavier();
-        await toucher(T("messages_send"));
+        await ecrireEtEnvoyer(REPONSE);
         const [reponse] = await jusqua(async () => { const l = await chezLeParent(`body=eq.${REPONSE}`); return l.length ? l : null; },
           { delai: 15_000, quoi: "la réponse chez le parent" });
         exiger(reponse.reply_to === question.id, `La réponse ne cite pas la question : ${reponse.reply_to}`);
@@ -127,6 +132,44 @@ export default {
         const reactions = await parent.rest(`message_reactions?message_id=eq.${question.id}&select=emoji`);
         exiger(reactions.some((r) => r.emoji === "👍"), "Le parent ne voit plus la réaction.");
         return "Tout est retiré du téléphone sauf le dernier arrivé ; le parent garde les quatre messages, la réponse et la réaction.";
+      });
+
+      await verifier("S38.7", async () => {
+        const page = ctx.console?.page;
+        exiger(page, "Pas de console ouverte pour fabriquer l'image fictive.");
+        const jpeg = avecExif(await page.screenshot({ type: "jpeg", quality: 80 }), "POSITION-FICTIVE 48.8566 2.3522");
+        await deposerPhoto(tel, jpeg, "message-photo-fictive.jpg");
+        await tel.lancerAppli();
+        await onglet();
+        await toucher(T("chat_attach"));
+        await toucher(T("chat_image"));
+        const fermerSelecteur = await choisirPhotoDuSysteme(tel, ctx.journal);
+        await jusqua(() => affiche(T("messages_attach_remove")), { delai: 30_000, pas: 1_000, quoi: "l'image prête à partir" })
+          .catch(async (e) => {
+            const reste = await fermerSelecteur();
+            throw new Error(`${e.message} — ${reste ? "le sélecteur de photos était encore ouvert ; " : ""}l'appli refuse l'image : ${await affiche(T("messages_attach_err_type"))}`);
+          });
+        await tel.capture("messagerie-image-prete", "Image choisie, prête à partir, avec « Retirer »");
+        await ecrireEtEnvoyer(PHOTO);
+        const [envoye] = await jusqua(async () => { const l = await chezLeParent(`body=eq.${PHOTO}`); return l.length ? l : null; },
+          { delai: 30_000, quoi: "le message avec l'image chez le parent" });
+        const [piece] = await jusqua(async () => {
+          const l = await parent.rest(`message_attachments?message_id=eq.${envoye.id}&select=kind,mime_type,size_bytes,storage_path,sender_role`);
+          return l.length ? l : null;
+        }, { delai: 30_000, quoi: "l'image rattachée au message" });
+        exiger(piece.kind === "image" && piece.mime_type === "image/jpeg" && piece.sender_role === "child", `Pièce inattendue : ${JSON.stringify(piece)}`);
+        const reponse = await fetch(`${parent.url}/storage/v1/object/message-attachments/${piece.storage_path}`, {
+          headers: { apikey: parent.cle, Authorization: `Bearer ${await parent.jeton()}` },
+        });
+        exiger(reponse.ok, `Le parent ne peut pas lire l'image : HTTP ${reponse.status}`);
+        const recu = Buffer.from(await reponse.arrayBuffer());
+        exiger(recu[0] === 0xff && recu[1] === 0xd8, "L'image reçue n'est pas un JPEG.");
+        const brut = recu.toString("latin1");
+        exiger(!brut.includes("Exif") && !brut.includes("POSITION-FICTIVE"), "Des métadonnées EXIF sont encore dans l'image envoyée.");
+        exiger(recu.length <= 600 * 1024, `Image trop lourde : ${recu.length} octets.`);
+        await jusqua(() => affiche(PHOTO), { delai: 20_000, pas: 1_000, quoi: "l'image dans la conversation" });
+        await tel.capture("messagerie-image-envoyee", "L'image envoyée, dans la conversation de l'enfant");
+        return `Image reçue par le parent (${Math.round(recu.length / 1024)} Ko), sans métadonnées.`;
       });
     } finally {
       // Nettoyage : les messages et réactions de cet essai quittent la base (les réactions suivent).
