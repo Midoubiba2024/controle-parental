@@ -79,7 +79,8 @@
       --lea-bg: #362856; --lea-ink: #E6DCFF; --lea-bd: #695499;
       --bubble-parent: #5E4399; --bubble-parent-ink: #FFFFFF;
       --bubble-child: #273D48; --bubble-child-ink: #FBF3E6;
-      --locked-bg: #243742; --locked-bd: #4E6A78;
+      --bubble-old: #23333D; --bubble-old-bd: #465F6D;
+      --locked-bg: #243742; --locked-bd: #567382;
       --strip: #0E1920;
      }
   html, body {
@@ -115,7 +116,7 @@
 
   .main { padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-  .page-title { font-family: "Fraunces", Georgia, serif; font-size: 25px; font-weight: 700; color: var(--ink); margin: 0; line-height: 1.15; }
+  .page-title { font-family: "Fraunces", Georgia, serif; font-size: 24px; font-weight: 700; color: var(--ink); margin: 0; line-height: 1.15; }
   .page-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
   .topbar-right { display: flex; align-items: center; gap: 8px; }
   .icon-pill {
@@ -129,8 +130,8 @@
     background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
     padding: 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
   }
-  .h2 { font-family: "Fraunces", Georgia, serif; font-size: 18px; font-weight: 700; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; color: var(--ink); }
-  .sub { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.45; }
+  .h2 { font-family: "Fraunces", Georgia, serif; font-size: 17.5px; font-weight: 700; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; color: var(--ink); }
+  .sub { font-size: 12.8px; color: var(--muted); margin: 0; line-height: 1.45; }
 
   .btn-primary {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -171,19 +172,17 @@
   .box.neutral { background: var(--surface-2); border: 1px solid var(--border); color: var(--ink); }
 
   /* Grille 12 mots fictifs */
-  .words-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 10px 0; }
+  .words-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 8px 0; }
   .word-cell {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
     padding: 7px 9px; display: flex; align-items: center; gap: 6px; font-size: 13px;
   }
+  .word-cell.verify {
+    background: var(--neutral-bg); border: 1.5px solid var(--border-strong); padding: 6px 8px; justify-content: space-between;
+  }
   .word-num { font-size: 11px; font-weight: 800; color: var(--muted); min-width: 18px; }
   .word-txt { font-weight: 700; color: var(--ink); }
 
-  .input-slot {
-    min-height: 44px; padding: 0 12px; border-radius: 11px; border: 1.5px solid var(--border-strong);
-    background: var(--neutral-bg); color: var(--ink); font-size: 14px; font-weight: 700;
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  }
   .check-line {
     display: flex; align-items: flex-start; gap: 10px; padding: 10px 11px; border-radius: 12px;
     background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; line-height: 1.4;
@@ -207,32 +206,36 @@
   .mob-btn {
     width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--border);
     background: var(--neutral-bg); color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
   }
   .stage-sep {
     background: var(--strip); color: #FBF3E6; padding: 7px 14px; font-size: 12px; font-weight: 700;
     display: flex; align-items: center; justify-content: space-between;
   }
+  .code-box {
+    padding: 8px 10px; border-radius: 10px; background: var(--neutral-bg); border: 1.5px solid var(--border-strong);
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--ink);
+    letter-spacing: 0.03em; word-break: break-all; line-height: 1.4;
+  }
 
-  body { width: 390px; min-height: 680px; display: flex; flex-direction: column; }
-  .chat-wrap { padding: 12px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  body { width: 390px; min-height: 760px; display: flex; flex-direction: column; }
+  .chat-wrap { padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; flex: 1; }
   .day-sep { text-align: center; font-size: 11.5px; font-weight: 700; color: var(--muted); padding: 2px 0; }
-  .b-row { display: flex; flex-direction: column; max-width: 85%; }
+  .b-row { display: flex; flex-direction: column; max-width: 86%; }
   .b-row.me { align-self: flex-end; align-items: flex-end; }
   .b-row.kid { align-self: flex-start; align-items: flex-start; }
-  .bubble {
-    padding: 10px 13px; border-radius: 16px; font-size: 13.5px; line-height: 1.4;
-    border: 1px solid var(--border);
-  }
+  .bubble { padding: 9px 12px; border-radius: 16px; font-size: 13.5px; line-height: 1.4; border: 1px solid var(--border); }
   .b-row.me .bubble { background: var(--bubble-parent); color: var(--bubble-parent-ink); border-color: transparent; border-bottom-right-radius: 5px; }
   .b-row.kid .bubble { background: var(--bubble-child); color: var(--bubble-child-ink); border-bottom-left-radius: 5px; }
+  .b-row.old .bubble { background: var(--bubble-old); color: var(--ink); border-color: var(--bubble-old-bd); }
   .b-meta { font-size: 11px; color: var(--muted); margin-top: 3px; display: inline-flex; align-items: center; gap: 4px; }
   .locked-msg {
-    background: var(--locked-bg); border: 1.5px dashed var(--locked-bd); border-radius: 16px;
-    padding: 11px 13px; display: flex; flex-direction: column; gap: 7px; max-width: 90%;
+    background: var(--locked-bg); border: 1.5px dashed var(--locked-bd); border-radius: 15px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; max-width: 94%;
   }
   .composer {
-    background: var(--surface); border-top: 1px solid var(--border); padding: 10px 12px 14px;
-    display: flex; align-items: center; gap: 8px;
+    background: var(--surface); border-top: 1px solid var(--border); padding: 10px 12px 12px;
+    display: flex; align-items: center; gap: 7px;
   }
   .comp-field {
     flex: 1; min-height: 44px; padding: 0 12px; border-radius: 12px;
@@ -242,7 +245,7 @@
 </style></head><body>
   <div class="mockup-strip">
     <span>MAQUETTE · 3a Messagerie parent (sombre · 390 px)</span>
-    <span class="mockup-pill">Cadenas discret</span>
+    <span class="mockup-pill">3 types de bulles</span>
   </div>
 
   <div class="mob-top">
@@ -271,32 +274,39 @@
       <div>
         <div style="font-size:15.5px;font-weight:800;display:flex;align-items:center;gap:6px">
           <span>Léa</span>
-          <span style="color:var(--green-ink);display:inline-flex" title="Messages verrouillés"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+          <span style="color:var(--green-ink);display:inline-flex"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
         </div>
-        <div style="font-size:11.5px;color:var(--muted)">Messages verrouillés en famille</div>
+        <div style="font-size:11.5px;color:var(--muted)">Conversation protégée</div>
       </div>
     </div>
     <div class="mob-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg></div>
   </div>
 
   <div class="chat-wrap">
-    <div class="day-sep">Vendredi 1er janvier</div>
+    <!-- 1. Bulle AVANT LE CHIFFREMENT -->
+    <div class="day-sep">Jeudi 31 décembre</div>
+    <div class="b-row kid old">
+      <div class="bubble">Coucou, je suis bien arrivée chez Mamie !</div>
+      <div class="b-meta">16:20 · <strong>Avant le chiffrement</strong></div>
+    </div>
 
-    <!-- Message pas encore lisible sur cet appareil -->
+    <!-- 2. Bulle IMPOSSIBLE À OUVRIR (phrase exacte §9) -->
+    <div class="day-sep">Vendredi 1er janvier</div>
     <div class="locked-msg">
-      <div style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--ink)">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Message pas encore lisible ici
+      <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--ink)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Impossible d’ouvrir ce message ici
       </div>
-      <div style="font-size:12.5px;color:var(--muted);line-height:1.4">
-        Il s’ouvrira dès que cet appareil aura reçu la clé depuis un appareil déjà en règle ou votre phrase de secours.
+      <div style="font-size:12px;color:var(--muted);line-height:1.42">
+        Ce message est arrivé, mais cet appareil ne peut pas encore l’ouvrir. Réessayez ou utilisez un autre appareil déjà relié ou votre phrase de secours.
       </div>
-      <div>
-        <span class="btn-primary" style="min-height:40px;padding:0 12px;font-size:12.5px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/></svg> Ouvrir les anciens messages</span>
+      <div style="display:flex;gap:7px">
+        <span class="btn-primary" style="min-height:38px;padding:0 11px;font-size:12px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg> Réessayer</span>
+        <span class="btn-neutral" style="min-height:38px;padding:0 11px;font-size:12px">Relier / 12 mots</span>
       </div>
     </div>
 
+    <!-- 3. Bulles PROTÉGÉES (petit cadenas discret) -->
     <div class="day-sep">Samedi 2 janvier</div>
-
     <div class="b-row me">
       <div class="bubble">Coucou Léa, on part au parc à 16 h !</div>
       <div class="b-meta"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 10:02 · lu ✓✓</div>
@@ -307,20 +317,15 @@
       <div class="b-meta"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 10:04</div>
     </div>
 
-    <div class="b-row me">
-      <div class="bubble">Oui, n’oublie pas ton casque.</div>
-      <div class="b-meta"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 10:05 · lu ✓✓</div>
-    </div>
-
-    <div style="text-align:center;font-size:11.5px;color:var(--muted);padding:4px 6px">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Verrouillé entre vos appareils · Le SOS reste toujours libre
+    <div style="text-align:center;font-size:11px;color:var(--muted);padding-top:2px">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Messages protégés · Le SOS fonctionne séparément
     </div>
   </div>
 
   <div class="composer">
-    <div class="mob-btn"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div>
+    <div class="mob-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div>
     <div class="comp-field">Écrire à Léa…</div>
-    <div class="mob-btn"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></div>
-    <div class="mob-btn" style="background:var(--btn-bg);color:var(--btn-ink);border-color:var(--btn-bd)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></div>
+    <div class="mob-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></div>
+    <div class="mob-btn" style="background:var(--btn-bg);color:var(--btn-ink);border-color:var(--btn-bd)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></div>
   </div>
 </body></html>

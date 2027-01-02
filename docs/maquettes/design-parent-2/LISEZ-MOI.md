@@ -84,16 +84,16 @@ Conçues pour 3 enfants (Léa 6 ans, Inès 9 ans, Hugo 12 ans), avec la règle c
 
 ## 3a. Messagerie chiffrée de bout en bout (dessin pour décision)
 
-Messages, photos, vidéos, documents et vocaux lisibles uniquement sur les appareils de la famille ; le serveur ne garde qu'une version illisible. **Le SOS reste hors chiffrement** pour partir toujours, et la **limite honnête de la page web** est annoncée avant activation :
+Alignée sur les remarques de `docs/32-MESSAGERIE-CHIFFREE.md` (§1 et §9) et sur la vraie barre de saisie de l'application enfant (aucun bouton micro direct : l'enfant passe par `+` puis le dictaphone du téléphone). **Le SOS fonctionne séparément**, même sans clé de messagerie, et la **limite de la page web** est annoncée avant activation :
 
-- **Première mise en route en 3 étapes** (à quoi ça sert, 12 mots **fictifs d'exemple** à recopier sur papier sans copie automatique ni e-mail + bouton « Imprimer », contrôle de 3 mots) :
+- **Première mise en route en 3 étapes** (avertissement complet avant activation, 12 mots **fictifs d'exemple** à recopier à la main sans bouton « Imprimer » ni copie automatique ni e-mail, vérification des **12 mots en entier** + confirmation distincte) :
   [`mise-en-route-ordinateur.png`](3a-messagerie-chiffree/mise-en-route-ordinateur.png) ([HTML](3a-messagerie-chiffree/mise-en-route-ordinateur.html)) ·
   [`mise-en-route-ordinateur-sombre.png`](3a-messagerie-chiffree/mise-en-route-ordinateur-sombre.png) ([HTML](3a-messagerie-chiffree/mise-en-route-ordinateur-sombre.html)) ·
   [`mise-en-route-telephone.png`](3a-messagerie-chiffree/mise-en-route-telephone.png) ([HTML](3a-messagerie-chiffree/mise-en-route-telephone.html))
-- **Nouvel appareil, deuxième adulte par QR code et phrase perdue** (créer une nouvelle phrase tant qu'un appareil marche, ou repartir à zéro en rouge avec perte définitive annoncée avant) :
+- **Relier un nouvel appareil et phrase de secours** (même parcours quel que soit l'adulte avec QR code + code à copier toujours proposé sans appareil photo + confirmation réciproque ; remplacement ou nouveau départ avec les textes exacts) :
   [`nouvel-appareil-et-secours-ordinateur.png`](3a-messagerie-chiffree/nouvel-appareil-et-secours-ordinateur.png) ([HTML](3a-messagerie-chiffree/nouvel-appareil-et-secours-ordinateur.html)) ·
   [`nouvel-appareil-et-secours-telephone.png`](3a-messagerie-chiffree/nouvel-appareil-et-secours-telephone.png) ([HTML](3a-messagerie-chiffree/nouvel-appareil-et-secours-telephone.html))
-- **Dans la conversation, des deux côtés** (petit cadenas discret, message pas encore lisible sur cet appareil, 1 phrase à 6 ans / 2 phrases à 12 ans côté enfant sans rien à régler et transparence sur la lecture par les parents) :
+- **Dans la conversation, des deux côtés** (trois sortes de bulles — *Avant le chiffrement*, *Protégée* avec petit cadenas discret, *Impossible à ouvrir* avec les phrases exactes ; 1 phrase à 6 ans / 2 phrases à 12 ans côté enfant sans bouton micro direct) :
   - Parent : [`conversation-parent-ordinateur.png`](3a-messagerie-chiffree/conversation-parent-ordinateur.png) ([HTML](3a-messagerie-chiffree/conversation-parent-ordinateur.html)) · [`conversation-parent-telephone.png`](3a-messagerie-chiffree/conversation-parent-telephone.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone.html)) · [`conversation-parent-telephone-sombre.png`](3a-messagerie-chiffree/conversation-parent-telephone-sombre.png) ([HTML](3a-messagerie-chiffree/conversation-parent-telephone-sombre.html))
   - Enfant (6 ans et 12 ans) : [`conversation-enfant-6-et-12-ans.png`](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.png) ([HTML](3a-messagerie-chiffree/conversation-enfant-6-et-12-ans.html))
 
