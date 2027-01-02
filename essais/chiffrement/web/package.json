@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "verifier:rfc9180": "node scripts/verifier-rfc9180.mjs",
     "verifier:croises": "node scripts/verifier-croises.mjs",
+    "verifier:relecture": "node scripts/verifier-relecture.mjs",
     "mesurer:tailles": "node scripts/mesurer-tailles.mjs",
     "generer:vecteurs": "node scripts/generer-vecteurs-croises.mjs",
     "executer:navigateurs": "node scripts/executer-navigateurs.mjs"

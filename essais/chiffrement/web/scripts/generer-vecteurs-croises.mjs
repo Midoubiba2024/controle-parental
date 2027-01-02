@@ -145,6 +145,7 @@ const resultat = {
       role_destinataire: "enfant",
       auteur_id: "parent-maman-durand",
       role_auteur: "parent",
+      installation_signataire: "inst-web-maman-1",
     },
     destinataire_ecdh: {
       pk_hex: octetsVersHex(destAndroid.pk65),
@@ -181,6 +182,8 @@ const resultat = {
             role_destinataire: "parent",
             auteur_id: "enfant-lea-durand",
             role_auteur: "enfant",
+            installation_signataire: "inst-android-lea-1",
+            appairage_uuid: "20000000-0000-4000-8000-000000000002",
           },
           destinataire_ecdh: {
             pk_hex: octetsVersHex(destWeb.pk65),

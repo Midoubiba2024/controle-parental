@@ -148,7 +148,12 @@ async function phase2RelireVerifierEtMesurer(vecteursCroises: any) {
       enfantUuid: v.contexte.enfant_uuid,
       epoque: v.contexte.epoque,
       empreinteRegistre: hexVersOctets(v.contexte.empreinte_registre_hex),
-      auteurId: v.contexte.auteur_id,
+      signataire: {
+        auteurId: v.contexte.auteur_id,
+        role: v.contexte.role_auteur,
+        installation: v.contexte.installation_signataire,
+        appairageUuid: v.contexte.appairage_uuid ?? null,
+      },
     });
     verifCroises[`${nom}_hpke_A`] = egalOctets(kA, cleEpoqueV);
     verifCroises[`${nom}_hpke_B`] = egalOctets(kB, cleEpoqueV);
@@ -209,7 +214,12 @@ async function phase2RelireVerifierEtMesurer(vecteursCroises: any) {
     enfantUuid: ENFANT_UUID,
     epoque: 1,
     empreinteRegistre: EMPREINTE_REGISTRE,
-    auteurId: "parent-maman-durand",
+    signataire: {
+      auteurId: "parent-maman-durand",
+      role: "parent" as const,
+      installation: ID_INSTALLATION,
+      appairageUuid: null,
+    },
   };
 
   // Chauffe

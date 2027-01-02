@@ -44,6 +44,7 @@ jobs:
           npm run typecheck
           npm run verifier:rfc9180 | tee "$RUNNER_TEMP/rfc9180-web.json"
           npm run verifier:croises | tee "$RUNNER_TEMP/croises-web.json"
+          npm run verifier:relecture
           npm run mesurer:tailles | tee "$RUNNER_TEMP/tailles-web.json"
 
       - name: Installer Chromium et WebKit pour Playwright

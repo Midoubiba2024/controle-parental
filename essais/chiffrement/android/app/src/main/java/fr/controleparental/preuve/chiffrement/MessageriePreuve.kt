@@ -144,12 +144,23 @@ object MessageriePreuve {
         return ResultatMessageChiffre(paquetOctets, iv12, enteteOctets)
     }
 
+    /**
+     * Ligne du registre approuvé qui correspond à la clé publique passée à la vérification.
+     * Jamais recopiée depuis l'en-tête reçu : sinon un parent pourrait signer au nom de l'enfant.
+     */
+    data class SignataireApprouve(
+        val auteurId: String,
+        val role: String,
+        val installation: String,
+        val appairageUuid: String?,
+    )
+
     data class ContexteAttenduMessage(
         val familleUuid: String,
         val enfantUuid: String,
         val epoque: Long,
         val empreinteRegistre: ByteArray,
-        val auteurId: String? = null,
+        val signataire: SignataireApprouve,
     )
 
     data class ResultatMessageOuvert(
@@ -173,9 +184,12 @@ object MessageriePreuve {
         require(FormatBinaire.egaliteConstante(entete.empreinteRegistre, attendu.empreinteRegistre)) {
             "Empreinte de registre différente du contexte attendu"
         }
-        if (attendu.auteurId != null) {
-            require(entete.auteurId == attendu.auteurId) { "Auteur différent du contexte attendu" }
-        }
+        val signataire = attendu.signataire
+        require(entete.auteurId == signataire.auteurId) { "Auteur différent du signataire approuvé" }
+        require(entete.roleAuteur == signataire.role) { "Rôle différent du signataire approuvé" }
+        require(entete.installationSignataire == signataire.installation) { "Installation différente du signataire approuvé" }
+        require(entete.appairageUuid == signataire.appairageUuid) { "Appairage différent du signataire approuvé" }
+        require(entete.piecesUuids.size == paquet.empreintesDescripteurs.size) { "Pièces et empreintes en nombre différent" }
 
         val entreeSignature = FormatBinaire.encoderEntreeSignatureMessage(
             paquet.enteteOctets,
@@ -193,7 +207,7 @@ object MessageriePreuve {
         cipher.init(Cipher.DECRYPT_MODE, cleAes, GCMParameterSpec(128, paquet.iv12))
         cipher.updateAAD(paquet.enteteOctets)
         val clair = cipher.doFinal(paquet.chiffreAvecTag)
-        return ResultatMessageOuvert(String(clair, Charsets.UTF_8), entete, paquet.iv12)
+        return ResultatMessageOuvert(FormatBinaire.texteUtf8Strict(clair), entete, paquet.iv12)
     }
 
     data class ResultatFichierChiffre(

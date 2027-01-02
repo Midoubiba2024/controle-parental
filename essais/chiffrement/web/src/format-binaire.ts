@@ -15,7 +15,8 @@ export const DOMAINE_SIGNATURE_MESSAGE = 0x11;
 export const DOMAINE_PAQUET_MESSAGE = 0x21;
 
 const encodeurUtf8 = new TextEncoder();
-const decodeurUtf8 = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM : sans lui, une marque invisible en tête disparaîtrait ici, mais pas sur Android.
+const decodeurUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export class EcrivainBinaire {
   private morceaux: Uint8Array[] = [];

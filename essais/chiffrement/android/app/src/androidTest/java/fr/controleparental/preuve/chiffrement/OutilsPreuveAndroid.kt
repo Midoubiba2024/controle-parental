@@ -85,7 +85,12 @@ internal object OutilsPreuveAndroid {
                 enfantUuid = temoin.getString("enfant_uuid"),
                 epoque = 1L,
                 empreinteRegistre = FormatBinaire.hexVersOctets(temoin.getString("empreinte_registre_hex")),
-                auteurId = "enfant-lea-durand",
+                signataire = MessageriePreuve.SignataireApprouve(
+                    auteurId = "enfant-lea-durand",
+                    role = "enfant",
+                    installation = "inst-android-survie",
+                    appairageUuid = "20000000-0000-4000-8000-000000000002",
+                ),
             ),
         )
         require(ouvert.texte == temoin.getString("texte_temoin")) { "$phase : texte témoin différent" }
@@ -109,7 +114,12 @@ internal object OutilsPreuveAndroid {
                 enfantUuid = temoin.getString("enfant_uuid"),
                 epoque = 1L,
                 empreinteRegistre = FormatBinaire.hexVersOctets(temoin.getString("empreinte_registre_hex")),
-                auteurId = "enfant-lea-durand",
+                signataire = MessageriePreuve.SignataireApprouve(
+                    auteurId = "enfant-lea-durand",
+                    role = "enfant",
+                    installation = "inst-android-survie",
+                    appairageUuid = "20000000-0000-4000-8000-000000000002",
+                ),
             ),
         )
         require(verifDefi.texte == "Défi signé après $phase")

@@ -74,6 +74,6 @@
 3. **Performances sur téléphone ARM réel** : les temps Android ci-dessus viennent d'émulateurs x86_64 KVM, pas d'un smartphone enfant d'entrée de gamme (notamment pour la vidéo de 20 Mio et le PBKDF2 de la feuille de secours).
 4. **Vrai Safari iOS / macOS et éviction ITP à 7 jours** : Playwright sous Linux teste WebKitGTK/WPE (`navigator.storage` y est absent). L'octroi effectif de `navigator.storage.persist()` en application ajoutée à l'écran d'accueil et la survie réelle après 7 jours d'inactivité dans Safari iOS restent à confirmer sur un iPhone/Mac réel ; seule la détection logicielle d'une base IndexedDB effacée a été prouvée.
 5. **Clé de signature release de production** : la survie après `adb install -r` a été prouvée avec la clé debug jetable du banc d'essai, pas avec le keystore release de `apps/child-android` (intact dans ce lot).
-6. **Revue cryptographique indépendante** : la conformité aux vecteurs officiels RFC 9180 prouve la correction fonctionnelle, mais ne remplace pas une relecture humaine dédiée des ~220–240 lignes de `HpkeSolutionB` avant mise en production.
+6. **Revue cryptographique indépendante** : faite le 2 janvier 2027 par une autre IA que l'auteur, voir [RELECTURE-CRYPTO.md](RELECTURE-CRYPTO.md) (5 défauts corrigés, 4 points à traiter avant activation). Elle ne remplace pas un audit par un spécialiste.
 
 **PREUVE CHIFFREMENT : À RELIRE**

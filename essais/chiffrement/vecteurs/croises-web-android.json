@@ -11,7 +11,8 @@
       "destinataire_id": "enfant-lea-durand",
       "role_destinataire": "enfant",
       "auteur_id": "parent-maman-durand",
-      "role_auteur": "parent"
+      "role_auteur": "parent",
+      "installation_signataire": "inst-web-maman-1"
     },
     "destinataire_ecdh": {
       "pk_hex": "0482b01fb529af3fef917fa0dac99e03fcc186a8b6b5a24ba5dc7dc2446783664fdd27771ffaa7646b10a2cd705207de30af3d41ae768e56c153451a81e9fdea9d",
@@ -44,7 +45,9 @@
       "destinataire_id": "parent-papa-durand",
       "role_destinataire": "parent",
       "auteur_id": "enfant-lea-durand",
-      "role_auteur": "enfant"
+      "role_auteur": "enfant",
+      "installation_signataire": "inst-android-api34",
+      "appairage_uuid": "20000000-0000-4000-8000-000000000002"
     },
     "destinataire_ecdh": {
       "pk_hex": "04354d046bcfe1b4f833d1486edba2f862f466381b2aea2546f7a3bc009a11ed94d3250a475d033f123209d87c96ae64cc7d7d42aa685f3fe07d97fa34924b9b04",

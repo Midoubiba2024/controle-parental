@@ -69,6 +69,8 @@ export async function creerEtEnregistrerCles(idInstallation: string): Promise<En
       tx.objectStore(NOM_MAGASIN).put(enr);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("Écriture IndexedDB impossible"));
+      // Disque plein : le navigateur peut annuler sans « error ». Sans cette ligne, l'attente serait sans fin.
+      tx.onabort = () => reject(tx.error ?? new Error("Écriture IndexedDB annulée"));
     });
   } finally {
     db.close();

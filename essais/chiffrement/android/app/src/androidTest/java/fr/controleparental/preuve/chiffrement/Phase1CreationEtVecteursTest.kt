@@ -103,7 +103,12 @@ class Phase1CreationEtVecteursTest {
             enfantUuid = waCtx.getString("enfant_uuid"),
             epoque = waCtx.getLong("epoque"),
             empreinteRegistre = FormatBinaire.hexVersOctets(waCtx.getString("empreinte_registre_hex")),
-            auteurId = waCtx.getString("auteur_id"),
+            signataire = MessageriePreuve.SignataireApprouve(
+                auteurId = waCtx.getString("auteur_id"),
+                role = waCtx.getString("role_auteur"),
+                installation = waCtx.getString("installation_signataire"),
+                appairageUuid = waCtx.optString("appairage_uuid").ifEmpty { null },
+            ),
         )
         val waOuvert = MessageriePreuve.dechiffrerEtVerifierMessage(waCleB, waPkSig, waPaquet, waAttendu)
         assertEquals(waMsg.getString("texte_clair"), waOuvert.texte)
@@ -325,7 +330,12 @@ class Phase1CreationEtVecteursTest {
             enfantUuid = enfantUuid,
             epoque = 1L,
             empreinteRegistre = empreinteRegistre,
-            auteurId = "enfant-lea-durand",
+            signataire = MessageriePreuve.SignataireApprouve(
+                auteurId = "enfant-lea-durand",
+                role = "enfant",
+                installation = "inst-android-survie",
+                appairageUuid = "20000000-0000-4000-8000-000000000002",
+            ),
         )
         val tMsgD0 = System.nanoTime()
         repeat(nIter) {

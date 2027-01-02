@@ -18,7 +18,7 @@ export const TAILLE_VIDEO_20_MIO = 20 * 1024 * 1024; // 20 971 520 octets = 80 b
 export const SURCOUT_BLOC = 12 + 16; // IV 96 bits + étiquette GCM 128 bits
 
 const encodeurUtf8 = new TextEncoder();
-const decodeurUtf8 = new TextDecoder("utf-8", { fatal: true });
+const decodeurUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function copieTampon(u: Uint8Array): ArrayBuffer {
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
@@ -101,12 +101,23 @@ export async function chiffrerMessage(
   return { paquetOctets, iv12, enteteOctets };
 }
 
+/**
+ * Ligne du registre approuvé qui correspond à la clé publique passée à la vérification.
+ * Jamais recopiée depuis l'en-tête reçu : sinon un parent pourrait signer au nom de l'enfant.
+ */
+export interface SignataireApprouve {
+  auteurId: string;
+  role: "parent" | "enfant";
+  installation: string;
+  appairageUuid: string | null;
+}
+
 export interface ContexteAttenduMessage {
   familleUuid: string;
   enfantUuid: string;
   epoque: number;
   empreinteRegistre: Uint8Array;
-  auteurId?: string;
+  signataire: SignataireApprouve;
 }
 
 export async function dechiffrerEtVerifierMessage(
@@ -124,8 +135,17 @@ export async function dechiffrerEtVerifierMessage(
   if (!egaliteConstante(entete.empreinteRegistre, attendu.empreinteRegistre)) {
     throw new Error("Empreinte de registre différente du contexte attendu");
   }
-  if (attendu.auteurId !== undefined && entete.auteurId !== attendu.auteurId) {
-    throw new Error("Auteur différent du contexte attendu");
+  const { signataire } = attendu;
+  if (entete.auteurId !== signataire.auteurId) throw new Error("Auteur différent du signataire approuvé");
+  if (entete.roleAuteur !== signataire.role) throw new Error("Rôle différent du signataire approuvé");
+  if (entete.installationSignataire !== signataire.installation) {
+    throw new Error("Installation différente du signataire approuvé");
+  }
+  if (entete.appairageUuid !== signataire.appairageUuid) {
+    throw new Error("Appairage différent du signataire approuvé");
+  }
+  if (entete.piecesUuids.length !== paquet.empreintesDescripteurs.length) {
+    throw new Error("Pièces et empreintes en nombre différent");
   }
 
   const entreeSignature = encoderEntreeSignatureMessage(

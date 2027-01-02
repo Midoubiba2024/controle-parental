@@ -199,7 +199,12 @@ class PreuveJvmTest {
                 enfantUuid = ctx.getString("enfant_uuid"),
                 epoque = ctx.getLong("epoque"),
                 empreinteRegistre = empreinteRegistre,
-                auteurId = ctx.getString("auteur_id"),
+                signataire = MessageriePreuve.SignataireApprouve(
+                    auteurId = ctx.getString("auteur_id"),
+                    role = ctx.getString("role_auteur"),
+                    installation = ctx.getString("installation_signataire"),
+                    appairageUuid = ctx.optString("appairage_uuid").ifEmpty { null },
+                ),
             )
             val ouvert = MessageriePreuve.dechiffrerEtVerifierMessage(kB, pkSig, paquet, contexteAttendu)
             assertEquals("$sens texte clair", msg.getString("texte_clair"), ouvert.texte)
@@ -273,7 +278,12 @@ class PreuveJvmTest {
                     enfantUuid = entete.enfantUuid,
                     epoque = entete.epoque,
                     empreinteRegistre = entete.empreinteRegistre,
-                    auteurId = entete.auteurId,
+                    signataire = MessageriePreuve.SignataireApprouve(
+                        auteurId = entete.auteurId,
+                        role = entete.roleAuteur,
+                        installation = entete.installationSignataire,
+                        appairageUuid = entete.appairageUuid,
+                    ),
                 ),
             )
             assertEquals("Test Léa #$it", ouvert.texte)

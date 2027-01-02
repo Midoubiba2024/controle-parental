@@ -1,6 +1,9 @@
 package fr.controleparental.preuve.chiffrement
 
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 
 /**
@@ -137,7 +140,7 @@ object FormatBinaire {
             return octetsFixes(taille.toInt())
         }
 
-        fun texte(): String = String(octets(), Charsets.UTF_8)
+        fun texte(): String = texteUtf8Strict(octets())
 
         fun <T> optionnel(lire: (LecteurBinaire) -> T): T? = when (val d = u8()) {
             0 -> null
@@ -157,10 +160,22 @@ object FormatBinaire {
         }
 
         private fun exiger(n: Int) {
-            require(n >= 0 && pos + n <= buf.size) {
+            // Soustraction, jamais `pos + n` : une longueur annoncée de 2 Go déborderait et passerait le contrôle.
+            require(n >= 0 && n <= buf.size - pos) {
                 "Flux tronqué (position $pos, besoin $n, taille ${buf.size})"
             }
         }
+    }
+
+    /** UTF-8 strict, comme `TextDecoder(fatal)` côté web : jamais de caractère remplacé en silence. */
+    fun texteUtf8Strict(octets: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(octets))
+            .toString()
+    } catch (e: CharacterCodingException) {
+        throw IllegalArgumentException("Texte UTF-8 invalide", e)
     }
 
     fun uuidVersOctets(uuid: String): ByteArray {

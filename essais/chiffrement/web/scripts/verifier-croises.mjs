@@ -98,7 +98,12 @@ for (const sens of ["web_vers_android", "android_vers_web"]) {
     enfantUuid: v.contexte.enfant_uuid,
     epoque: v.contexte.epoque,
     empreinteRegistre: hexVersOctets(v.contexte.empreinte_registre_hex),
-    auteurId: v.contexte.auteur_id,
+    signataire: {
+      auteurId: v.contexte.auteur_id,
+      role: v.contexte.role_auteur,
+      installation: v.contexte.installation_signataire,
+      appairageUuid: v.contexte.appairage_uuid ?? null,
+    },
   };
   const msg = await dechiffrerEtVerifierMessage(kB, pkSig, paquet, contexteAttendu);
   assert.equal(msg.texte, v.message.texte_clair, `${sens} texte clair`);
