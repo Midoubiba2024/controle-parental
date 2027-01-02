@@ -1564,6 +1564,30 @@ essai("Note pour Léa sur une catégorie et une application", async () => {
   });
 });
 
+essai("« Bravo ! » : le parent choisit, allumé au départ", async () => {
+  const serveur = new ServeurRegles();
+  await avecPage(serveur, async (page) => {
+    await ouvrir(page, "time");
+    const bravo = temps(page).getByLabel("Féliciter l’enfant qui s’arrête avant la fin de son temps");
+    const politique = () => serveur.ligne("access_policies", { child_id: LEA });
+    assert.equal(politique().finish_praise, undefined, "serveur d'avant 0120 : colonne absente");
+    assert.ok(await bravo.isChecked(), "allumé quand rien n'est enregistré");
+    await temps(page).getByText(/Décoché : ni bouton ni message/).waitFor();
+    const limite = politique().daily_limit_minutes;
+    await bravo.click();
+    await jusqua(() => politique().finish_praise === false, "félicitation éteinte");
+    await serveur.calme(page);
+    assert.equal(politique().daily_limit_minutes, limite, "les limites ne bougent pas");
+    await fermerPuisRevenir(page, serveur);
+    await ouvrir(page, "time");
+    assert.equal(await bravo.isChecked(), false);
+    await bravo.click();
+    await jusqua(() => politique().finish_praise === true, "félicitation rallumée");
+    await serveur.calme(page);
+    ok("interrupteur par enfant : allumé au départ, éteint puis rallumé, relu après rechargement");
+  });
+});
+
 essai("Catégories sur une ligne, quota à côté du choix", async () => {
   await avecPage(new ServeurRegles(), async (page) => {
     const panneau = await ouvrir(page, "categories");

@@ -431,8 +431,8 @@ const RPC_AVEC_ETAT = {
   /** Réglages dans un fichier (0103) : lus, puis remis tout ou rien. */
   settings_export(args, tables) {
     const a = (table) => tables[table].filter((l) => l.child_id === args.p_child);
-    const { daily_limit_minutes } = a("access_policies")[0] ?? {};
-    return { version: 1, rules: { daily_limit_minutes }, day_limits: [], schedules: [], places: [], filter: null,
+    const { daily_limit_minutes, finish_praise = true } = a("access_policies")[0] ?? {};
+    return { version: 1, rules: { daily_limit_minutes, finish_praise }, day_limits: [], schedules: [], places: [], filter: null,
       apps: a("app_rules").map(({ target_type, target_value, action, daily_limit_minutes, parent_note }) =>
         ({ target_type, target_value, action, daily_limit_minutes, parent_note: parent_note ?? null })),
       sites: a("filter_rules").map(({ domain, action, note }) => ({ domain, action, note })) };

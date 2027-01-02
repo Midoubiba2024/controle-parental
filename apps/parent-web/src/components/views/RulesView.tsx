@@ -329,6 +329,14 @@ function TimeLimitsCard({ r, w, familyId, childId, advised, today, offered }: Ca
       <p className="muted small">{t("views.rules.timeLimits.sharedHint")}</p>
       <SettingNotes w={w} spot="time:shared" />
 
+      <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.praiseTitle")}</h3>
+      <SettingCheck w={w} spot="time:praise" saved={policy?.finish_praise ?? true}
+        save={(on) => savePolicy(familyId, childId, { finish_praise: on })}>
+        <span>{t("views.rules.timeLimits.praiseToggle")}</span>
+      </SettingCheck>
+      <p className="muted small">{t("views.rules.timeLimits.praiseHint")}</p>
+      <SettingNotes w={w} spot="time:praise" />
+
       <h3 style={{ marginTop: 18 }}>{t("views.rules.timeLimits.graceTitle")}</h3>
       <label className="check">
         <input type="checkbox" checked={grace} onChange={(e) => setGrace(e.target.checked)} />
