@@ -105,6 +105,8 @@ class LocalDnsVpnService : VpnService() {
     /** Synchro avec le serveur seulement : jamais sur le chemin d'une requête DNS. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clock: () -> Long = SystemClock::elapsedRealtime
+    /** Surveillance de vivacité seulement : ne compte pas la veille du téléphone. */
+    private val awake: () -> Long = AwakeClock::now
 
     // --- Fils d'exécution DÉDIÉS (LOT 23) ------------------------------------
     /** Requêtes DNS en cours : au plus MAX_INFLIGHT (sémaphore), fils créés à la demande. */
@@ -115,7 +117,7 @@ class LocalDnsVpnService : VpnService() {
     private var monitorTask: ScheduledFuture<*>? = null
 
     private val engine = DnsFilterEngine(FilterConfig.EMPTY)
-    private val upstreamHealth = UpstreamHealth(clock)
+    private val upstreamHealth = UpstreamHealth(awake)
     private val upstreamOrder = UpstreamOrder(clock)
     private val answerCache = DnsAnswerCache(clock)
     private val race = UpstreamRace({ query, server -> exchangeOne(query, server) }, racers)
@@ -159,7 +161,10 @@ class LocalDnsVpnService : VpnService() {
     @Volatile private var upstreamRebuildAt: Long? = null
     private val loopRebuilds = ArrayDeque<Long>()
     @Volatile private var retryAttempt = 0
+    /** Sur [clock] : après une longue veille, on réessaie dès le réveil. */
     @Volatile private var nextRetryAt = 0L
+    /** Fin du dernier passage de la veille (temps éveillé). */
+    @Volatile private var monitorRestSince = 0L
 
     /** Un tunnel établi et son fil de lecture. */
     private inner class Tunnel(val pfd: ParcelFileDescriptor, val generation: Int) {
@@ -204,7 +209,7 @@ class LocalDnsVpnService : VpnService() {
     /** Un fil de lecture d'un tunnel, avec sa propre vivacité. */
     private inner class Reader(val tunnel: Tunnel, val index: Int) {
         @Volatile var stopped = false
-        val liveness = Liveness(clock())
+        val liveness = Liveness()
         val thread = Thread({ readLoop(tunnel, this) }, "dns-tunnel-${tunnel.generation}-$index").apply { isDaemon = true }
         fun start() = thread.start()
     }
@@ -453,7 +458,7 @@ class LocalDnsVpnService : VpnService() {
         var errors = 0
         try {
             while (!t.closing && !r.stopped) {
-                live.lastBeat = clock()
+                live.beat()
                 val n = try {
                     hooks.beforeRead(t.generation)
                     readOnce(fd, poll, buffer)
@@ -477,7 +482,7 @@ class LocalDnsVpnService : VpnService() {
                 }
                 if (errors > 0) Log.i(TAG, "tunnel ${t.generation} : lecture rétablie après $errors échec(s)")
                 errors = 0
-                live.lastPacketAt = clock()
+                live.lastPacketAt = awake()
                 onPacket(buffer.copyOf(n))           // copie avant réécriture du buffer
             }
         } catch (e: Throwable) {
@@ -707,7 +712,8 @@ class LocalDnsVpnService : VpnService() {
     private fun startMonitor() {
         synchronized(tunnelLock) {
             if (monitorTask?.isDone == false) return
-            lastMonitorTickAt = clock()
+            lastMonitorTickAt = awake()
+            monitorRestSince = lastMonitorTickAt
             monitorTask = runCatching {
                 monitor.scheduleWithFixedDelay(
                     Runnable { healthTickSafe() }, TunnelHealthPolicy.CHECK_EVERY_MS, TunnelHealthPolicy.CHECK_EVERY_MS, TimeUnit.MILLISECONDS,
@@ -721,16 +727,18 @@ class LocalDnsVpnService : VpnService() {
             healthTick()
         } catch (e: Throwable) {
             Log.e(TAG, "veille du tunnel : passage en échec", e)
+        } finally {
+            monitorRestSince = awake()
         }
     }
 
     private fun healthTick() {
-        val now = clock()
+        val now = awake()
         lastMonitorTickAt = now
         when (phase) {
             Phase.STOPPED -> return
             Phase.SUSPENDED_UPSTREAM -> {
-                if (now >= nextRetryAt) retryFromSuspension(now)
+                clock().let { if (it >= nextRetryAt) retryFromSuspension(it) }
                 return
             }
             Phase.RUNNING -> Unit
@@ -742,7 +750,8 @@ class LocalDnsVpnService : VpnService() {
         val facts = TunnelHealthPolicy.Facts(
             nowMs = now,
             loopAlive = t.liveness.alive,
-            lastLoopBeatMs = t.liveness.lastBeat,
+            loopSilentMs = t.liveness.silentMs(),
+            monitorRestMs = now - monitorRestSince,
             upstreamOkMs = upstreamHealth.lastOkAt,
             upstreamFailures = upstreamHealth.failuresSinceOk,
             underlyingValidated = underlyingValidated(),
@@ -783,10 +792,11 @@ class LocalDnsVpnService : VpnService() {
     }
 
     private fun describe(t: Tunnel, f: TunnelHealthPolicy.Facts): String =
-        "tunnel ${t.generation}, boucle ${if (f.loopAlive) "vivante" else "MORTE"} (battement il y a ${f.nowMs - f.lastLoopBeatMs} ms, " +
+        "tunnel ${t.generation}, boucle ${if (f.loopAlive) "vivante" else "MORTE"} (battement il y a ${f.loopSilentMs} ms, " +
             "dernier paquet il y a ${if (t.liveness.lastPacketAt == 0L) "—" else "${f.nowMs - t.liveness.lastPacketAt} ms"}), " +
             "amont : dernière réponse il y a ${f.nowMs - f.upstreamOkMs} ms, ${f.upstreamFailures} échec(s) depuis, " +
-            "Internet validé : ${f.underlyingValidated}, reconstructions récentes : ${f.recentLoopRebuilds}"
+            "Internet validé : ${f.underlyingValidated}, reconstructions récentes : ${f.recentLoopRebuilds}, " +
+            "veille précédente il y a ${f.monitorRestMs} ms"
 
     /** Reconstruit le tunnel (fermer + rétablir ; le consentement existe). */
     private fun rebuild(reason: String) {
@@ -802,7 +812,7 @@ class LocalDnsVpnService : VpnService() {
 
     /** Relance demandée par FilterWatchdog : la veille ne passait plus. */
     private fun heal() {
-        Log.w(TAG, "veille du tunnel relancée (dernier passage il y a ${clock() - lastMonitorTickAt} ms)")
+        Log.w(TAG, "veille du tunnel relancée (dernier passage il y a ${awake() - lastMonitorTickAt} ms)")
         synchronized(tunnelLock) {
             monitorTask?.cancel(true)
             monitorTask = null
@@ -1064,10 +1074,17 @@ class LocalDnsVpnService : VpnService() {
     }.isSuccess
 
     /** Vivacité d'un fil de lecture, lisible hors du service (veille, écrans). */
-    class Liveness(start: Long) {
+    class Liveness {
         @Volatile var alive = true
-        @Volatile var lastBeat = start
+        @Volatile private var lastBeat = AwakeClock.now()
         @Volatile var lastPacketAt = 0L
+
+        fun beat() {
+            lastBeat = AwakeClock.now()
+        }
+
+        /** Temps ÉVEILLÉ depuis le dernier battement : la veille du téléphone n'y compte pas. */
+        fun silentMs(): Long = AwakeClock.now() - lastBeat
     }
 
     /** Où en est le service de filtrage dans ce processus. */
@@ -1119,7 +1136,7 @@ class LocalDnsVpnService : VpnService() {
 
         @Volatile private var liveness: Liveness? = null
 
-        /** Dernier passage de la veille du tunnel (horloge depuis le démarrage). */
+        /** Dernier passage de la veille du tunnel (temps éveillé, [AwakeClock]). */
         @Volatile
         var lastMonitorTickAt: Long = 0L
             private set
@@ -1133,8 +1150,7 @@ class LocalDnsVpnService : VpnService() {
         val isRunning: Boolean
             get() {
                 val l = liveness ?: return false
-                return phase == Phase.RUNNING && l.alive &&
-                    SystemClock.elapsedRealtime() - l.lastBeat < TunnelHealthPolicy.LOOP_STALE_MS
+                return phase == Phase.RUNNING && l.alive && l.silentMs() < TunnelHealthPolicy.LOOP_STALE_MS
             }
 
         /** Le service de filtrage est en vie (tunnel en service, ou suspendu faute d'amont). */

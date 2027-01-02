@@ -22,8 +22,9 @@ class TunnelHealthPolicyTest {
         lockdown: Boolean = false,
         rebuiltAgo: Long? = null,
         loopRebuilds: Int = 0,
+        monitorRest: Long = TunnelHealthPolicy.CHECK_EVERY_MS,
     ) = TunnelHealthPolicy.Facts(
-        nowMs = now, loopAlive = loopAlive, lastLoopBeatMs = now - beatAgo, upstreamOkMs = now - okAgo,
+        nowMs = now, loopAlive = loopAlive, loopSilentMs = beatAgo, monitorRestMs = monitorRest, upstreamOkMs = now - okAgo,
         upstreamFailures = failures, underlyingValidated = validated, lockdown = lockdown,
         upstreamRebuildAtMs = rebuiltAgo?.let { now - it }, recentLoopRebuilds = loopRebuilds,
     )
@@ -46,6 +47,20 @@ class TunnelHealthPolicyTest {
     fun aFrozenReadLoopRebuildsTheTunnel() {
         assertEquals(Action.OK, TunnelHealthPolicy.decide(facts(beatAgo = TunnelHealthPolicy.LOOP_STALE_MS - 1)))
         assertEquals(Action.REBUILD_LOOP, TunnelHealthPolicy.decide(facts(beatAgo = TunnelHealthPolicy.LOOP_STALE_MS)))
+    }
+
+    @Test
+    fun aFrozenAppIsNotAFrozenLoop() {
+        // Android a gelé toute l'application : veille ET fil de lecture. Au dégel, le silence
+        // du fil ne prouve rien, même après trois dégels rapprochés.
+        val late = TunnelHealthPolicy.CHECK_EVERY_MS + TunnelHealthPolicy.MONITOR_LATE_MS
+        for (rebuilds in 0..TunnelHealthPolicy.MAX_LOOP_REBUILDS) {
+            assertEquals(Action.OK, TunnelHealthPolicy.decide(facts(beatAgo = 600_000, monitorRest = late, loopRebuilds = rebuilds)))
+        }
+        assertEquals("à l'heure, un fil muet est bien une panne", Action.REBUILD_LOOP,
+            TunnelHealthPolicy.decide(facts(beatAgo = 600_000, monitorRest = late - 1)))
+        assertEquals("un fil SORTI reste une panne, même au dégel", Action.REBUILD_LOOP,
+            TunnelHealthPolicy.decide(facts(loopAlive = false, monitorRest = 600_000)))
     }
 
     @Test

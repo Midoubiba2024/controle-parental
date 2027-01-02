@@ -90,7 +90,7 @@ class UnderlyingNetworksTest {
             if (now % TunnelHealthPolicy.CHECK_EVERY_MS != 0L) continue
             rebuiltAt?.let { if (health.lastOkAt > it) rebuiltAt = null }
             val action = TunnelHealthPolicy.decide(TunnelHealthPolicy.Facts(
-                nowMs = now, loopAlive = true, lastLoopBeatMs = now, upstreamOkMs = health.lastOkAt,
+                nowMs = now, loopAlive = true, loopSilentMs = 0, monitorRestMs = TunnelHealthPolicy.CHECK_EVERY_MS, upstreamOkMs = health.lastOkAt,
                 upstreamFailures = health.failuresSinceOk, underlyingValidated = n.anyValidated,
                 lockdown = false, upstreamRebuildAtMs = rebuiltAt, recentLoopRebuilds = 0,
             ))
